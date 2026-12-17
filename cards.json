@@ -1,0 +1,1894 @@
+{
+ "meta": {
+  "schema_version": "1.0",
+  "data_version": "2026-12-17",
+  "last_verified": "2026-12-17",
+  "stale_after_days": 90,
+  "currency": "INR",
+  "rate_unit": "percent of spend returned as rewards",
+  "conf_levels": {
+   "confirmed": "Stated in a bank document",
+   "assumed": "Inferred, not stated by the bank",
+   "unverified": "From a third party or unclear"
+  },
+  "owner_note": "Edit this file when a bank changes rules, update data_version and last_verified, then redeploy."
+ },
+ "cards": [
+  {
+   "id": "axis",
+   "name": "Axis Bank REWARDS",
+   "short": "Axis",
+   "network": "American Express",
+   "form": "physical",
+   "role": "Apparel and department stores",
+   "theme": {
+    "from": "#2b0d22",
+    "to": "#8a2358",
+    "accent": "#ff8fc4"
+   },
+   "supports": [
+    "swipe",
+    "online"
+   ],
+   "limit_group": "axis",
+   "reward_currency": "EDGE Points, Rs0.20 each",
+   "acceptance": "limited",
+   "acceptance_note": "Amex is accepted at far fewer shops than Visa or RuPay. Ask before swiping.",
+   "fees": {
+    "joining": 1000,
+    "annual": 1000,
+    "waiver": "Rs2 lakh spend in a card year",
+    "conf": "unverified"
+   },
+   "notes": [
+    "Base earn is low (about 0.32%). Use this card only for its special categories.",
+    "Terms may differ for your exact variant; check the Axis app."
+   ]
+  },
+  {
+   "id": "millennia",
+   "name": "IDFC FIRST Millennia",
+   "short": "Millennia",
+   "network": "Visa",
+   "form": "physical",
+   "role": "Dining and travel",
+   "theme": {
+    "from": "#9c2f14",
+    "to": "#e0603a",
+    "accent": "#ffd2b8"
+   },
+   "supports": [
+    "swipe",
+    "online"
+   ],
+   "limit_group": "millennia",
+   "reward_currency": "IDFC Reward Points, Rs0.25 each",
+   "acceptance": "wide",
+   "fees": {
+    "joining": 0,
+    "annual": 0,
+    "waiver": "Lifetime free",
+    "conf": "confirmed"
+   },
+   "notes": [
+    "Pay at least the minimum due every cycle or that cycle's points are lost.",
+    "Points stop at your credit limit each cycle; redeeming costs Rs99 plus GST.",
+    "No UPI on this card unless the optional digital card is enabled (not set up).",
+    "No points on international spends since 26 Oct 2026 (verify in IDFC app); forex markup is zero."
+   ]
+  },
+  {
+   "id": "power",
+   "name": "IDFC FIRST Power+",
+   "short": "Power+",
+   "network": "RuPay",
+   "form": "physical",
+   "role": "Groceries, bills and HPCL fuel",
+   "theme": {
+    "from": "#07110d",
+    "to": "#0f6b4a",
+    "accent": "#5df2b0"
+   },
+   "supports": [
+    "swipe",
+    "online",
+    "upi"
+   ],
+   "limit_group": "power",
+   "reward_currency": "IDFC Reward Points, Rs0.25 each (Happy Coins via HP Pay)",
+   "acceptance": "wide",
+   "min_txn": 150,
+   "fees": {
+    "joining": 499,
+    "annual": 499,
+    "waiver": "Rs1.5 lakh yearly spend",
+    "conf": "confirmed"
+   },
+   "notes": [
+    "Pay at least the minimum due every cycle or that cycle's points are lost.",
+    "Rewards need a transaction of Rs150 or more.",
+    "Caps come from an older product guide; confirm in the IDFC app.",
+    "Candidate to close if groceries and bills on it stay under about Rs1,000 a month."
+   ]
+  },
+  {
+   "id": "goldx",
+   "name": "BOB Uni GoldX",
+   "short": "GoldX",
+   "network": "Visa",
+   "form": "physical",
+   "role": "Everyday default",
+   "theme": {
+    "from": "#0b0b0c",
+    "to": "#1c2a1f",
+    "accent": "#c8f23a"
+   },
+   "supports": [
+    "swipe",
+    "online"
+   ],
+   "limit_group": "goldx",
+   "reward_currency": "Uni Coins, Rs0.01 each (1 coin per Rs1)",
+   "acceptance": "wide",
+   "fees": {
+    "joining": 0,
+    "annual": 0,
+    "waiver": "Lifetime free",
+    "conf": "confirmed"
+   },
+   "notes": [
+    "Shares one credit limit with the virtual GoldX UPI card.",
+    "Zero forex markup, but no rewards on international spends.",
+    "Fees: rent 1.25%, fuel 1% on Rs10,000+, education 1% via third-party apps, utilities 1% on Rs50,000+."
+   ]
+  },
+  {
+   "id": "goldx_upi",
+   "name": "BOB Uni GoldX UPI",
+   "short": "GoldX UPI",
+   "network": "RuPay",
+   "form": "virtual",
+   "role": "UPI QR payments",
+   "theme": {
+    "from": "#102014",
+    "to": "#2f7d32",
+    "accent": "#a6ff5c"
+   },
+   "supports": [
+    "upi",
+    "online"
+   ],
+   "limit_group": "goldx",
+   "min_txn": 100,
+   "reward_currency": "Uni Coins, Rs0.01 each",
+   "acceptance": "upi_only",
+   "fees": {
+    "joining": 0,
+    "annual": 0,
+    "waiver": "Lifetime free",
+    "conf": "confirmed"
+   },
+   "notes": [
+    "Virtual card. Works for UPI at merchant QR codes and online checkout only; no swipe, tap or ATM.",
+    "Rewards need a payment of Rs100 or more.",
+    "Credit card UPI works only for merchants, never for sending money to a person (rent to a personal QR will fail)."
+   ]
+  }
+ ],
+ "categories": [
+  {
+   "id": "groceries",
+   "label": "Groceries",
+   "group": "Food and groceries",
+   "icon": "basket",
+   "mcc": "5411",
+   "rates": {
+    "axis": {
+     "rate": 0.32,
+     "conf": "confirmed"
+    },
+    "millennia": {
+     "rate": 0.375,
+     "conf": "confirmed"
+    },
+    "power": {
+     "rate": 5,
+     "conf": "confirmed",
+     "note": "5% up to Rs2,000 a month, shared with bills",
+     "cap_spend": 2000,
+     "cap_group": "power_grocery_utility",
+     "after_rate": 0.5
+    },
+    "goldx": {
+     "rate": 1.0,
+     "conf": "confirmed"
+    },
+    "goldx_upi": {
+     "rate": 1.0,
+     "conf": "confirmed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "food_delivery",
+   "label": "Food delivery",
+   "group": "Food and groceries",
+   "icon": "bag",
+   "mcc": "5812 or 5814",
+   "note": "Coded as restaurant or fast food. Instamart is coded fast food, not grocery.",
+   "rates": {
+    "axis": {
+     "rate": 0.32,
+     "conf": "confirmed"
+    },
+    "millennia": {
+     "rate": 1.25,
+     "conf": "assumed",
+     "note": "10X if the merchant is coded dining; confirm on first statement"
+    },
+    "power": {
+     "rate": 0.5,
+     "conf": "confirmed"
+    },
+    "goldx": {
+     "rate": 1,
+     "conf": "assumed",
+     "note": "A tracker lists fast food (5814) as excluded on BOBCARD; unconfirmed for GoldX"
+    },
+    "goldx_upi": {
+     "rate": 1,
+     "conf": "assumed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "dining",
+   "label": "Restaurants and cafes",
+   "group": "Food and groceries",
+   "icon": "fork",
+   "mcc": "5811-5814",
+   "rates": {
+    "axis": {
+     "rate": 0.32,
+     "conf": "confirmed"
+    },
+    "millennia": {
+     "rate": 1.25,
+     "conf": "confirmed"
+    },
+    "power": {
+     "rate": 0.5,
+     "conf": "confirmed"
+    },
+    "goldx": {
+     "rate": 1.0,
+     "conf": "confirmed"
+    },
+    "goldx_upi": {
+     "rate": 1.0,
+     "conf": "confirmed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "apparel",
+   "label": "Clothing and department stores",
+   "group": "Shopping",
+   "icon": "shirt",
+   "mcc": "5311, 5651 etc.",
+   "rates": {
+    "axis": {
+     "rate": 3.2,
+     "conf": "confirmed",
+     "note": "3.2% on the first Rs7,000 a month, then 0.32%",
+     "cap_spend": 7000,
+     "cap_group": "axis_apparel",
+     "after_rate": 0.32
+    },
+    "millennia": {
+     "rate": 0.375,
+     "conf": "confirmed"
+    },
+    "power": {
+     "rate": 0.5,
+     "conf": "confirmed"
+    },
+    "goldx": {
+     "rate": 1.0,
+     "conf": "confirmed"
+    },
+    "goldx_upi": {
+     "rate": 1.0,
+     "conf": "confirmed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "shopping",
+   "label": "Online and general shopping",
+   "group": "Shopping",
+   "icon": "cart",
+   "rates": {
+    "axis": {
+     "rate": 0.32,
+     "conf": "confirmed"
+    },
+    "millennia": {
+     "rate": 0.375,
+     "conf": "confirmed"
+    },
+    "power": {
+     "rate": 0.5,
+     "conf": "confirmed"
+    },
+    "goldx": {
+     "rate": 1.0,
+     "conf": "confirmed"
+    },
+    "goldx_upi": {
+     "rate": 1.0,
+     "conf": "confirmed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "local_shops",
+   "label": "Local shops and kirana",
+   "group": "Shopping",
+   "icon": "store",
+   "note": "UPI works only if the shop has a merchant QR, not a personal QR.",
+   "rates": {
+    "axis": {
+     "rate": 0.32,
+     "conf": "confirmed"
+    },
+    "millennia": {
+     "rate": 0.375,
+     "conf": "confirmed"
+    },
+    "power": {
+     "rate": 0.5,
+     "conf": "confirmed"
+    },
+    "goldx": {
+     "rate": 1.0,
+     "conf": "confirmed"
+    },
+    "goldx_upi": {
+     "rate": 1.0,
+     "conf": "confirmed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "health",
+   "label": "Pharmacy and health",
+   "group": "Shopping",
+   "icon": "pill",
+   "rates": {
+    "axis": {
+     "rate": 0.32,
+     "conf": "assumed"
+    },
+    "millennia": {
+     "rate": 0.375,
+     "conf": "assumed"
+    },
+    "power": {
+     "rate": 0.5,
+     "conf": "assumed"
+    },
+    "goldx": {
+     "rate": 1,
+     "conf": "assumed"
+    },
+    "goldx_upi": {
+     "rate": 1,
+     "conf": "assumed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "subscriptions",
+   "label": "Subscriptions and app stores",
+   "group": "Entertainment",
+   "icon": "play",
+   "rates": {
+    "axis": {
+     "rate": 0.32,
+     "conf": "assumed"
+    },
+    "millennia": {
+     "rate": 0.375,
+     "conf": "confirmed"
+    },
+    "power": {
+     "rate": 0.5,
+     "conf": "confirmed"
+    },
+    "goldx": {
+     "rate": 1.0,
+     "conf": "confirmed"
+    },
+    "goldx_upi": {
+     "rate": 1.0,
+     "conf": "confirmed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "movies",
+   "label": "Movies and events",
+   "group": "Entertainment",
+   "icon": "ticket",
+   "note": "Millennia and Power+ give 25% off up to Rs100 once a month (needs a transaction on the card last month).",
+   "rates": {
+    "axis": {
+     "rate": 0.32,
+     "conf": "confirmed"
+    },
+    "millennia": {
+     "rate": 0.375,
+     "conf": "confirmed"
+    },
+    "power": {
+     "rate": 0.5,
+     "conf": "confirmed"
+    },
+    "goldx": {
+     "rate": 1.0,
+     "conf": "confirmed"
+    },
+    "goldx_upi": {
+     "rate": 1.0,
+     "conf": "confirmed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "travel",
+   "label": "Flights and hotels",
+   "group": "Travel",
+   "icon": "plane",
+   "note": "Booking in the IDFC FIRST mobile app adds bonus points on Millennia and Power+.",
+   "rates": {
+    "axis": {
+     "rate": 0.32,
+     "conf": "assumed"
+    },
+    "millennia": {
+     "rate": 1.25,
+     "conf": "assumed",
+     "note": "10X on domestic travel; confirm merchant coding"
+    },
+    "power": {
+     "rate": 0.5,
+     "conf": "confirmed"
+    },
+    "goldx": {
+     "rate": 1.0,
+     "conf": "confirmed"
+    },
+    "goldx_upi": {
+     "rate": 1.0,
+     "conf": "confirmed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "railways",
+   "label": "Trains (IRCTC)",
+   "group": "Travel",
+   "icon": "train",
+   "rates": {
+    "axis": {
+     "rate": 0,
+     "conf": "assumed",
+     "note": "Transport is excluded on Axis"
+    },
+    "millennia": {
+     "rate": 0.125,
+     "conf": "confirmed",
+     "note": "1X on railways"
+    },
+    "power": {
+     "rate": 0.5,
+     "conf": "assumed"
+    },
+    "goldx": {
+     "rate": 1,
+     "conf": "assumed"
+    },
+    "goldx_upi": {
+     "rate": 1,
+     "conf": "assumed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "cabs_transit",
+   "label": "Cabs, bus and metro",
+   "group": "Travel",
+   "icon": "car",
+   "note": "Small fares under Rs100 earn nothing on GoldX UPI.",
+   "rates": {
+    "axis": {
+     "rate": 0,
+     "conf": "assumed",
+     "note": "Transport is excluded on Axis"
+    },
+    "millennia": {
+     "rate": 0.375,
+     "conf": "assumed"
+    },
+    "power": {
+     "rate": 0.5,
+     "conf": "assumed"
+    },
+    "goldx": {
+     "rate": 1,
+     "conf": "assumed"
+    },
+    "goldx_upi": {
+     "rate": 1,
+     "conf": "assumed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "international",
+   "label": "Abroad (foreign currency)",
+   "group": "Travel",
+   "icon": "globe",
+   "note": "No card earns here. IDFC cards and GoldX have zero forex markup. Axis forex markup is not confirmed; avoid it abroad.",
+   "rates": {
+    "axis": {
+     "rate": null,
+     "conf": "unverified",
+     "note": "Unknown rewards and fees"
+    },
+    "millennia": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Zero forex, no points"
+    },
+    "power": {
+     "rate": 0,
+     "conf": "assumed",
+     "note": "Zero forex, no points; verify"
+    },
+    "goldx": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Zero forex, no points"
+    },
+    "goldx_upi": {
+     "rate": 0,
+     "conf": "confirmed"
+    }
+   }
+  },
+  {
+   "id": "utilities",
+   "label": "Electricity, gas and water bills",
+   "group": "Bills",
+   "icon": "bolt",
+   "rates": {
+    "axis": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Utilities excluded"
+    },
+    "millennia": {
+     "rate": 0.125,
+     "conf": "confirmed",
+     "note": "1X"
+    },
+    "power": {
+     "rate": 5,
+     "conf": "confirmed",
+     "note": "5% up to Rs2,000 a month, shared with groceries",
+     "cap_spend": 2000,
+     "cap_group": "power_grocery_utility",
+     "after_rate": 0.5
+    },
+    "goldx": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Utilities excluded"
+    },
+    "goldx_upi": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Utilities excluded"
+    }
+   }
+  },
+  {
+   "id": "recharge",
+   "label": "Mobile and broadband recharge",
+   "group": "Bills",
+   "icon": "phone",
+   "note": "Recharges through UPI apps are usually coded as bill payments or wallets and earn nothing. Pay by bank UPI.",
+   "rates": {
+    "axis": {
+     "rate": 0,
+     "conf": "unverified"
+    },
+    "millennia": {
+     "rate": 0.125,
+     "conf": "unverified"
+    },
+    "power": {
+     "rate": 0.5,
+     "conf": "unverified",
+     "note": "May count as utility (5%); unconfirmed"
+    },
+    "goldx": {
+     "rate": 0,
+     "conf": "unverified"
+    },
+    "goldx_upi": {
+     "rate": 0,
+     "conf": "unverified"
+    }
+   }
+  },
+  {
+   "id": "insurance",
+   "label": "Insurance premiums",
+   "group": "Bills",
+   "icon": "shield",
+   "rates": {
+    "axis": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Excluded"
+    },
+    "millennia": {
+     "rate": 0.125,
+     "conf": "confirmed",
+     "note": "1X"
+    },
+    "power": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Excluded"
+    },
+    "goldx": {
+     "rate": 1,
+     "conf": "assumed",
+     "note": "Not on GoldX exclusion list; unconfirmed"
+    },
+    "goldx_upi": {
+     "rate": 1,
+     "conf": "assumed",
+     "min_txn": 100
+    }
+   }
+  },
+  {
+   "id": "fuel_hpcl",
+   "label": "HPCL petrol pump",
+   "group": "Fuel and tolls",
+   "icon": "fuel",
+   "note": "Pay by card swipe, or by QR in the HP Pay app for an extra 1.5% in Happy Coins (up to 6.5% total).",
+   "rates": {
+    "axis": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "No points; 1% surcharge waiver on Rs400-5,000"
+    },
+    "millennia": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "No points on fuel"
+    },
+    "power": {
+     "rate": 5,
+     "conf": "confirmed",
+     "note": "5% up to Rs12,000 a month",
+     "cap_spend": 12000,
+     "cap_group": "power_fuel",
+     "after_rate": 0
+    },
+    "goldx": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Fuel excluded; 1% fee on Rs10,000+"
+    },
+    "goldx_upi": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Fuel excluded"
+    }
+   }
+  },
+  {
+   "id": "fuel_other",
+   "label": "Other petrol pumps",
+   "group": "Fuel and tolls",
+   "icon": "fuel",
+   "note": "No card earns on fuel here. Axis and Millennia waive the 1% surcharge on small fills; otherwise pay by bank UPI.",
+   "rates": {
+    "axis": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "1% surcharge waiver Rs400-5,000"
+    },
+    "millennia": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Surcharge waiver only"
+    },
+    "power": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Non-HPCL fuel excluded"
+    },
+    "goldx": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Fuel excluded; 1% fee on Rs10,000+"
+    },
+    "goldx_upi": {
+     "rate": 0,
+     "conf": "confirmed"
+    }
+   }
+  },
+  {
+   "id": "fastag",
+   "label": "FASTag recharge",
+   "group": "Fuel and tolls",
+   "icon": "road",
+   "rates": {
+    "axis": {
+     "rate": 0,
+     "conf": "assumed",
+     "note": "Tolls excluded"
+    },
+    "millennia": {
+     "rate": 0.125,
+     "conf": "confirmed",
+     "note": "1X"
+    },
+    "power": {
+     "rate": 5,
+     "conf": "confirmed",
+     "note": "5% only when recharged in the IDFC FIRST app, up to Rs1,000 a month",
+     "cap_spend": 1000,
+     "cap_group": "power_fastag",
+     "after_rate": 0
+    },
+    "goldx": {
+     "rate": 0,
+     "conf": "assumed"
+    },
+    "goldx_upi": {
+     "rate": 0,
+     "conf": "assumed"
+    }
+   }
+  },
+  {
+   "id": "vouchers",
+   "label": "Brand vouchers (Uni Store)",
+   "group": "Planned buys",
+   "icon": "gift",
+   "note": "Buy vouchers inside the Uni app. Check which brands are listed and any limit.",
+   "rates": {
+    "axis": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "millennia": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "power": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "goldx": {
+     "rate": 5,
+     "conf": "assumed",
+     "note": "5% on Uni Store vouchers only; caps unknown"
+    },
+    "goldx_upi": {
+     "rate": 0,
+     "conf": "confirmed",
+     "note": "Use the physical GoldX card in the Uni app"
+    }
+   }
+  },
+  {
+   "id": "avoid_rent",
+   "label": "Rent",
+   "group": "Do not use a card",
+   "icon": "stop",
+   "avoid": true,
+   "note": "Cards give no rewards and charge 1-1.25% fees. A personal QR also fails on credit card UPI. Pay from your bank.",
+   "rates": {
+    "axis": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "millennia": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "power": {
+     "rate": 0,
+     "conf": "unverified"
+    },
+    "goldx": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "goldx_upi": {
+     "rate": 0,
+     "conf": "confirmed"
+    }
+   }
+  },
+  {
+   "id": "avoid_fees",
+   "label": "School, exam and government fees",
+   "group": "Do not use a card",
+   "icon": "stop",
+   "avoid": true,
+   "note": "No rewards and often a 1% surcharge. Pay from your bank.",
+   "rates": {
+    "axis": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "millennia": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "power": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "goldx": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "goldx_upi": {
+     "rate": 0,
+     "conf": "confirmed"
+    }
+   }
+  },
+  {
+   "id": "avoid_wallet",
+   "label": "Wallet top-up, EMI, cash, investments",
+   "group": "Do not use a card",
+   "icon": "stop",
+   "avoid": true,
+   "note": "No rewards. Cash and wallet loads can carry fees and interest from day one.",
+   "rates": {
+    "axis": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "millennia": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "power": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "goldx": {
+     "rate": 0,
+     "conf": "confirmed"
+    },
+    "goldx_upi": {
+     "rate": 0,
+     "conf": "confirmed"
+    }
+   }
+  }
+ ],
+ "merchants": [
+  {
+   "name": "Blinkit",
+   "aliases": [
+    "grofers"
+   ],
+   "category": "groceries",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Zepto",
+   "aliases": [],
+   "category": "groceries",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "BigBasket",
+   "aliases": [
+    "big basket",
+    "bb"
+   ],
+   "category": "groceries",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "DMart",
+   "aliases": [
+    "d mart",
+    "avenue supermarts"
+   ],
+   "category": "groceries",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Reliance Smart",
+   "aliases": [
+    "reliance fresh",
+    "smart bazaar"
+   ],
+   "category": "groceries",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Swiggy Instamart",
+   "aliases": [
+    "instamart"
+   ],
+   "category": "food_delivery",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Zomato",
+   "aliases": [
+    "zomato"
+   ],
+   "category": "food_delivery",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Swiggy",
+   "aliases": [
+    "swiggy food"
+   ],
+   "category": "food_delivery",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "EatSure",
+   "aliases": [],
+   "category": "food_delivery",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Domino's",
+   "aliases": [
+    "dominos",
+    "pizza"
+   ],
+   "category": "dining",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "McDonald's",
+   "aliases": [
+    "mcd",
+    "burger"
+   ],
+   "category": "dining",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Starbucks",
+   "aliases": [
+    "cafe",
+    "coffee"
+   ],
+   "category": "dining",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Restaurant",
+   "aliases": [
+    "hotel",
+    "dhaba",
+    "canteen"
+   ],
+   "category": "dining",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Dineout",
+   "aliases": [
+    "district"
+   ],
+   "category": "dining",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Amazon",
+   "aliases": [
+    "amazon in",
+    "amazon shopping"
+   ],
+   "category": "shopping",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Flipkart",
+   "aliases": [
+    "fk"
+   ],
+   "category": "shopping",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Croma",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Reliance Digital",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Meesho",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Myntra",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Ajio",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Nykaa",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Zudio",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Westside",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Max Fashion",
+   "aliases": [
+    "max"
+   ],
+   "category": "apparel",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Lifestyle",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Pantaloons",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Clothing store",
+   "aliases": [
+    "garments",
+    "shoes",
+    "bata",
+    "footwear"
+   ],
+   "category": "apparel",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Kirana",
+   "aliases": [
+    "general store",
+    "provision store",
+    "medical shop",
+    "local shop",
+    "tea stall"
+   ],
+   "category": "local_shops",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Apollo Pharmacy",
+   "aliases": [
+    "pharmacy",
+    "medplus"
+   ],
+   "category": "health",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "PharmEasy",
+   "aliases": [
+    "1mg",
+    "tata 1mg",
+    "netmeds"
+   ],
+   "category": "health",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Hospital",
+   "aliases": [
+    "clinic",
+    "doctor",
+    "lab"
+   ],
+   "category": "health",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Netflix",
+   "aliases": [],
+   "category": "subscriptions",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Spotify",
+   "aliases": [],
+   "category": "subscriptions",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "YouTube Premium",
+   "aliases": [
+    "youtube"
+   ],
+   "category": "subscriptions",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Prime Video",
+   "aliases": [
+    "amazon prime"
+   ],
+   "category": "subscriptions",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Hotstar",
+   "aliases": [
+    "jiohotstar",
+    "disney"
+   ],
+   "category": "subscriptions",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Google Play",
+   "aliases": [
+    "play store"
+   ],
+   "category": "subscriptions",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Apple App Store",
+   "aliases": [
+    "icloud",
+    "apple"
+   ],
+   "category": "subscriptions",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "BookMyShow",
+   "aliases": [
+    "bms",
+    "pvr",
+    "inox",
+    "cinema",
+    "movie"
+   ],
+   "category": "movies",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "MakeMyTrip",
+   "aliases": [
+    "mmt"
+   ],
+   "category": "travel",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Cleartrip",
+   "aliases": [],
+   "category": "travel",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Goibibo",
+   "aliases": [],
+   "category": "travel",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "IndiGo",
+   "aliases": [
+    "airline",
+    "flight",
+    "air india",
+    "spicejet"
+   ],
+   "category": "travel",
+   "kind": "web",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "OYO",
+   "aliases": [
+    "hotel booking",
+    "booking.com"
+   ],
+   "category": "travel",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "IRCTC",
+   "aliases": [
+    "train ticket",
+    "railway"
+   ],
+   "category": "railways",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "redBus",
+   "aliases": [
+    "bus ticket"
+   ],
+   "category": "travel",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Uber",
+   "aliases": [],
+   "category": "cabs_transit",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Ola",
+   "aliases": [],
+   "category": "cabs_transit",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Rapido",
+   "aliases": [
+    "bike taxi",
+    "auto"
+   ],
+   "category": "cabs_transit",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Metro",
+   "aliases": [
+    "bmtc",
+    "bus pass",
+    "ksrtc"
+   ],
+   "category": "cabs_transit",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Electricity bill",
+   "aliases": [
+    "bescom",
+    "power bill",
+    "current bill"
+   ],
+   "category": "utilities",
+   "kind": "bill",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Gas cylinder",
+   "aliases": [
+    "lpg",
+    "indane",
+    "hp gas",
+    "bharatgas"
+   ],
+   "category": "utilities",
+   "kind": "bill",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Water bill",
+   "aliases": [],
+   "category": "utilities",
+   "kind": "bill",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Broadband",
+   "aliases": [
+    "wifi",
+    "act",
+    "airtel xstream"
+   ],
+   "category": "recharge",
+   "kind": "bill",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Mobile recharge",
+   "aliases": [
+    "jio",
+    "airtel",
+    "vi",
+    "prepaid"
+   ],
+   "category": "recharge",
+   "kind": "bill",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "DTH",
+   "aliases": [
+    "tata play",
+    "dish tv"
+   ],
+   "category": "recharge",
+   "kind": "bill",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Insurance premium",
+   "aliases": [
+    "lic",
+    "policy",
+    "health insurance"
+   ],
+   "category": "insurance",
+   "kind": "bill",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "HPCL pump",
+   "aliases": [
+    "hp petrol",
+    "hindustan petroleum"
+   ],
+   "category": "fuel_hpcl",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "HP Pay app",
+   "aliases": [
+    "hp pay"
+   ],
+   "category": "fuel_hpcl",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Petrol pump",
+   "aliases": [
+    "indian oil",
+    "bharat petroleum",
+    "shell",
+    "diesel",
+    "fuel"
+   ],
+   "category": "fuel_other",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "FASTag",
+   "aliases": [
+    "toll",
+    "fast tag"
+   ],
+   "category": "fastag",
+   "kind": "bill",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Uni Store",
+   "aliases": [
+    "uni vouchers",
+    "gift voucher",
+    "voucher"
+   ],
+   "category": "vouchers",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Rent",
+   "aliases": [
+    "pg rent",
+    "house rent",
+    "room rent"
+   ],
+   "category": "avoid_rent",
+   "kind": "bill",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "College fee",
+   "aliases": [
+    "school fee",
+    "exam fee",
+    "tuition",
+    "coaching"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Government fee",
+   "aliases": [
+    "tax",
+    "challan",
+    "passport",
+    "driving licence",
+    "rto"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Wallet top-up",
+   "aliases": [
+    "paytm wallet",
+    "phonepe wallet",
+    "add money"
+   ],
+   "category": "avoid_wallet",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "EMI",
+   "aliases": [
+    "loan"
+   ],
+   "category": "avoid_wallet",
+   "kind": "bill",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Cash withdrawal",
+   "aliases": [
+    "atm"
+   ],
+   "category": "avoid_wallet",
+   "kind": "shop",
+   "channels": [
+    "swipe",
+    "upi"
+   ]
+  },
+  {
+   "name": "Groww",
+   "aliases": [
+    "mutual fund",
+    "sip",
+    "stocks",
+    "zerodha"
+   ],
+   "category": "avoid_wallet",
+   "kind": "app",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  },
+  {
+   "name": "Abroad purchase",
+   "aliases": [
+    "foreign",
+    "international",
+    "usd",
+    "dollar"
+   ],
+   "category": "international",
+   "kind": "web",
+   "channels": [
+    "online",
+    "upi"
+   ]
+  }
+ ],
+ "caps": [
+  {
+   "id": "power_grocery_utility",
+   "card": "power",
+   "label": "Groceries and bills at 5%",
+   "limit_spend": 2000,
+   "period": "cycle"
+  },
+  {
+   "id": "power_fuel",
+   "card": "power",
+   "label": "HPCL fuel at 5%",
+   "limit_spend": 12000,
+   "period": "cycle"
+  },
+  {
+   "id": "power_fastag",
+   "card": "power",
+   "label": "FASTag at 5%",
+   "limit_spend": 1000,
+   "period": "cycle"
+  },
+  {
+   "id": "axis_apparel",
+   "card": "axis",
+   "label": "Apparel at 3.2%",
+   "limit_spend": 7000,
+   "period": "cycle"
+  }
+ ],
+ "perks": [
+  {
+   "id": "axis_swiggy",
+   "card": "axis",
+   "applies_to": [
+    "Swiggy",
+    "Swiggy Instamart"
+   ],
+   "text": "Rs150 off on Swiggy orders of Rs500 or more, twice a month. Check it is still live in the Axis app.",
+   "conf": "assumed",
+   "volatile": true
+  },
+  {
+   "id": "axis_milestone",
+   "card": "axis",
+   "applies_to": [
+    "all"
+   ],
+   "text": "1,500 bonus EDGE points (about Rs300) if monthly net spend reaches Rs30,000.",
+   "conf": "confirmed",
+   "volatile": false
+  },
+  {
+   "id": "power_hppay",
+   "card": "power",
+   "applies_to": [
+    "HPCL pump",
+    "HP Pay app"
+   ],
+   "text": "Pay by QR in the HP Pay app for an extra 1.5% in Happy Coins (up to 6.5% in total).",
+   "conf": "confirmed",
+   "volatile": false
+  },
+  {
+   "id": "idfc_travel",
+   "card": "millennia",
+   "applies_to": [
+    "MakeMyTrip",
+    "Cleartrip",
+    "Goibibo",
+    "IndiGo",
+    "OYO",
+    "IRCTC",
+    "redBus"
+   ],
+   "text": "Booking flights and hotels inside the IDFC FIRST mobile app adds bonus points. The rate changed in 2026, so check the app.",
+   "conf": "assumed",
+   "volatile": true
+  },
+  {
+   "id": "idfc_movie",
+   "card": "millennia",
+   "applies_to": [
+    "BookMyShow"
+   ],
+   "text": "25% off movie tickets up to Rs100 once a month. Needs at least one transaction on the card in the previous calendar month. Power+ has the same offer.",
+   "conf": "confirmed",
+   "volatile": false
+  }
+ ],
+ "general_rules": [
+  "Which category a payment lands in is decided by the merchant's code, not the app name. Check the first statement to confirm.",
+  "IDFC cards: pay at least the minimum due by the due date, or that cycle's points are cancelled.",
+  "Credit card UPI works only for merchant QR codes and online checkout. It fails on personal QR codes and for sending money.",
+  "GoldX and GoldX UPI share one credit limit.",
+  "Amex (Axis) is accepted at fewer places. Keep a Visa or RuPay card as the fallback."
+ ]
+}
