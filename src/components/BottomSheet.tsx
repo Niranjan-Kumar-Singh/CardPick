@@ -1,6 +1,7 @@
-import { useEffect } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
+import { useEffect } from 'preact/hooks';
 import { COPY } from '../copy/en';
+import { ClearIcon } from './Icons';
 
 interface BottomSheetProps {
   open: boolean;
@@ -24,7 +25,7 @@ export function BottomSheet({ open, title, onClose, children }: BottomSheetProps
   return (
     <div class="sheet-backdrop" onClick={onClose} role="presentation">
       <section
-        class="sheet"
+        class="sheet glass-panel"
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -35,11 +36,11 @@ export function BottomSheet({ open, title, onClose, children }: BottomSheetProps
           <h2 class="sheet__title">{title}</h2>
           <button
             type="button"
-            class="sheet__close"
+            class="icon-btn"
             onClick={onClose}
             aria-label={COPY.result.close}
           >
-            {COPY.result.close}
+            <ClearIcon size={18} />
           </button>
         </header>
         <div class="sheet__body">{children}</div>

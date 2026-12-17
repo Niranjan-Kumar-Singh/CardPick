@@ -63,8 +63,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation requests fall back to cached index.html for offline query-param launches
-  if (request.mode === 'navigate') {
+  // Navigation requests (HTML pages without file extension) fall back to cached index.html
+  if (request.mode === 'navigate' && !url.pathname.includes('.')) {
     event.respondWith(
       caches.match('/index.html').then((cached) => cached || fetch(request))
     );

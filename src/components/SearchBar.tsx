@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
 import type { SearchHit } from '../engine/search';
+import { ClearIcon, MicIcon, SearchIcon } from './Icons';
 
 interface SpeechRecognitionLike {
   lang: string;
@@ -96,7 +97,7 @@ export function SearchBar({
       )}
 
       <form
-        class="search-box"
+        class={`search-box ${focused ? 'is-focused' : ''}`}
         onSubmit={(e) => {
           e.preventDefault();
           if (suggestions.length > 0) {
@@ -105,11 +106,21 @@ export function SearchBar({
           }
         }}
       >
+        <span class="search-box__icon" aria-hidden="true">
+          <SearchIcon size={18} />
+        </span>
+        <label class="sr-only" for="destination-search">
+          {COPY.search.ariaLabel}
+        </label>
         <input
-          type="search"
+          id="destination-search"
+          name="destination"
+          type="text"
+          inputMode="search"
+          enterKeyHint="search"
+          autoComplete="off"
           class="search-box__input"
           placeholder={COPY.search.placeholder}
-          aria-label={COPY.search.ariaLabel}
           value={query}
           onFocus={() => setFocused(true)}
           onBlur={() => setTimeout(() => setFocused(false), 120)}
@@ -125,7 +136,7 @@ export function SearchBar({
             aria-label={COPY.search.clearLabel}
             onClick={() => onQueryChange('')}
           >
-            ×
+            <ClearIcon size={18} />
           </button>
         )}
         {speechSupported && (
@@ -135,7 +146,7 @@ export function SearchBar({
             aria-label={COPY.search.voiceLabel}
             onClick={handleVoice}
           >
-            Mic
+            <MicIcon size={18} />
           </button>
         )}
       </form>

@@ -1,11 +1,14 @@
 import type { CardDef } from '../engine/types';
+import { ContactlessIcon, EmvChip, NetworkMark, QrMatrixIcon } from './Icons';
 
 interface CardArtProps {
   card: CardDef;
   size?: 'hero' | 'tile' | 'stack';
   rateBadge?: string;
   rewardText?: string;
+  savingsNote?: string;
   roleLetter?: string;
+  compactStack?: boolean;
 }
 
 export function CardArt({
@@ -13,7 +16,9 @@ export function CardArt({
   size = 'hero',
   rateBadge,
   rewardText,
+  savingsNote,
   roleLetter,
+  compactStack = false,
 }: CardArtProps) {
   const isVirtual = card.form === 'virtual';
   const style = {
@@ -24,31 +29,49 @@ export function CardArt({
 
   return (
     <div
-      class={`card-art card-art--${size} ${isVirtual ? 'card-art--virtual' : ''}`}
+      class={`card-art card-art--${size} ${isVirtual ? 'card-art--virtual' : ''} ${compactStack ? 'card-art--compact' : ''}`}
       style={style}
     >
+      <div class="card-art__sheen" aria-hidden="true" />
       <div class="card-art__top">
         <div class="card-art__identity">
+          {roleLetter && <span class="card-art__role-pill">{roleLetter}</span>}
           <span class="card-art__name">{card.name}</span>
           {isVirtual && <span class="card-art__virtual-tag">Virtual</span>}
         </div>
-        <span class="card-art__network">{card.network}</span>
+        <NetworkMark network={card.network} />
       </div>
 
       {size === 'hero' && (
         <div class="card-art__hero-figure">
-          {rateBadge && <span class="card-art__rate">{rateBadge}</span>}
-          {rewardText && <span class="card-art__reward">{rewardText}</span>}
+          <div class="card-art__hero-numbers">
+            {rateBadge && <span class="card-art__rate">{rateBadge}</span>}
+            {rewardText && <span class="card-art__reward">{rewardText}</span>}
+          </div>
+          {savingsNote && <p class="card-art__savings">{savingsNote}</p>}
         </div>
       )}
 
-      <div class="card-art__bottom">
-        <div class="card-art__chip-row">
-          {!isVirtual ? <span class="card-art__chip" aria-hidden="true" /> : <span class="card-art__qr" aria-hidden="true">QR</span>}
-          <span class="card-art__role">{card.role}</span>
+      {!compactStack && (
+        <div class="card-art__bottom">
+          <div class="card-art__chip-row">
+            {isVirtual ? (
+              <span class="card-art__qr-badge" aria-hidden="true">
+                <QrMatrixIcon size={16} />
+                <span>UPI QR</span>
+              </span>
+            ) : (
+              <div class="card-art__hardware">
+                <EmvChip />
+                <span class="card-art__nfc" aria-hidden="true">
+                  <ContactlessIcon size={16} />
+                </span>
+              </div>
+            )}
+            <span class="card-art__role">{card.role}</span>
+          </div>
         </div>
-        {roleLetter && <span class="card-art__letter">{roleLetter}</span>}
-      </div>
+      )}
     </div>
   );
 }

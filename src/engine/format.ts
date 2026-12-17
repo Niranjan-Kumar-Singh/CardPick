@@ -15,9 +15,14 @@ export function formatIndianNumber(value: number, decimals = false): string {
   }).format(rounded);
 }
 
-/** Format a rupee amount with "Rs" prefix and Indian grouping. */
+/** Format a rupee amount with "₹" prefix and Indian grouping. */
 export function formatRupees(value: number, decimals = false): string {
-  return `Rs${formatIndianNumber(value, decimals)}`;
+  return `₹${formatIndianNumber(value, decimals)}`;
+}
+
+/** Replace plain "Rs" prefixes in JSON notes with the crisp "₹" symbol for display. */
+export function formatRupeeCopy(text: string): string {
+  return text.replace(/\bRs\s?(?=\d)/g, '₹');
 }
 
 /** Format a percentage rate cleanly without trailing zeroes. */

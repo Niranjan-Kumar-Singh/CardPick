@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { BrowseView } from './components/BrowseView';
 import { CardsView } from './components/CardsView';
-import { HomeView } from './components/HomeView';
+import { HomeView, WalletDeck } from './components/HomeView';
+import {
+  BrandLogo,
+  CardsIcon,
+  GridIcon,
+  HomeIcon,
+  MonitorIcon,
+  MoonIcon,
+  SettingsIcon,
+  SunIcon,
+} from './components/Icons';
 import { ResultView } from './components/ResultView';
 import { SearchBar } from './components/SearchBar';
 import { SettingsView } from './components/SettingsView';
@@ -40,6 +50,12 @@ function isStale(lastVerified: string, staleAfterDays: number): boolean {
   return ageDays > staleAfterDays;
 }
 
+const NEXT_THEME: Record<ThemeMode, ThemeMode> = {
+  system: 'dark',
+  dark: 'light',
+  light: 'system',
+};
+
 export function App() {
   const [data, setData] = useState<CardsData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -64,7 +80,6 @@ export function App() {
     return /iPhone|iPad|iPod/i.test(navigator.userAgent);
   }, []);
 
-  // Load cards.json at runtime
   useEffect(() => {
     let cancelled = false;
     fetch('/data/cards.json')
@@ -82,7 +97,6 @@ export function App() {
         setData(loaded);
         setState(nextState);
 
-        // Handle manifest shortcut query params
         const params = new URLSearchParams(window.location.search);
         const viewParam = params.get('view');
         const chParam = params.get('ch');
@@ -135,6 +149,11 @@ export function App() {
     }
   }, [state?.theme]);
 
+  // Reset scroll position when switching views or opening a destination
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [tab, selection?.categoryId, selection?.merchantName]);
+
   // PWA install prompt & SW update listener
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -175,7 +194,6 @@ export function App() {
     return searchDestinations(data, query, 6);
   }, [data, query]);
 
-  // Dynamic background tint from winning card
   const winnerTintStyle = useMemo(() => {
     if (!data || !state || !selection) return undefined;
     const parsedAmount = Number(amountText);
@@ -195,6 +213,7 @@ export function App() {
     if (!res.winner) return undefined;
     return {
       '--winner-tint': res.winner.card.theme.to,
+      '--winner-from': res.winner.card.theme.from,
       '--signal': res.winner.card.theme.accent,
     } as Record<string, string>;
   }, [data, state, selection, amountText, activeCapUsage]);
@@ -287,14 +306,26 @@ export function App() {
   const showHomeInstallHint =
     !isStandalone && !state.installHintDismissed && (Boolean(installPrompt) || isIos);
 
+  const activeThemeLabel =
+    state.theme === 'system'
+      ? 'Theme: System'
+      : state.theme === 'dark'
+        ? 'Theme: Dark'
+        : 'Theme: Light';
+
   return (
-    <div class={`app-shell ${selection && tab === 'home' ? 'has-winner-tint' : ''}`} style={winnerTintStyle}>
+    <div
+      class={`app-shell ${selection && tab === 'home' ? 'has-winner-tint' : ''}`}
+      style={winnerTintStyle}
+    >
+      <div class="ambient-aurora" aria-hidden="true" />
+
       {dataUpdateReady && (
-        <div class="toast" role="status">
+        <div class="toast glass-panel" role="status">
           <span>{COPY.pwa.updateReady}</span>
           <button
             type="button"
-            class="btn btn--small"
+            class="btn btn--primary btn--compact"
             onClick={() => window.location.reload()}
           >
             {COPY.pwa.reload}
@@ -302,217 +333,287 @@ export function App() {
         </div>
       )}
 
-      <main class="app-main">
-        {tab === 'home' && !selection && (
-          <HomeView
-            cards={data.cards}
-            enabledCards={state.enabledCards}
-            staleBannerDate={staleBannerDate}
-            pins={state.pins}
-            recents={state.recents}
-            showInstallHint={showHomeInstallHint}
-            isIos={isIos}
-            onSelectQuick={(chip) => {
-              const found = findDestinationByQuery(data, chip.query);
-              if (!found) return;
-              const ch = found.merchant
-                ? defaultChannelsForMerchant(found.merchant)
-                : { cardChannel: 'online' as const, activeChannel: 'online' as Channel };
-              openDestination({
-                label: found.merchant?.name ?? found.category.label,
-                categoryId: found.category.id,
-                merchantName: found.merchant?.name,
-                cardChannel: ch.cardChannel,
-                activeChannel: chip.channel ?? ch.activeChannel,
-              });
-            }}
-            onSelectSaved={(item) => {
-              const merchant = item.merchantName
-                ? data.merchants.find((m) => m.name === item.merchantName)
-                : undefined;
-              const cardChannel = merchant?.kind === 'shop' ? 'swipe' : 'online';
-              openDestination({
-                label: item.label,
-                categoryId: item.categoryId,
-                merchantName: item.merchantName,
-                cardChannel,
-                activeChannel: item.defaultChannel,
-              });
-            }}
-            onInstallClick={handleInstallClick}
-            onDismissInstallHint={() =>
-              updateState((prev) => ({ ...prev, installHintDismissed: true }))
-            }
-          />
-        )}
+      <div class="app-frame">
+        {/* Desktop left cockpit rail (also shows top brand header on mobile) */}
+        <aside class="desktop-rail">
+          <header class="brand-bar">
+            <button
+              type="button"
+              class="brand-bar__logo"
+              onClick={() => {
+                setSelection(null);
+                setTab('home');
+              }}
+            >
+              <BrandLogo size={28} />
+              <div class="brand-bar__text">
+                <span class="brand-bar__title">{COPY.appName}</span>
+                <span class="brand-bar__sub">{COPY.tagline}</span>
+              </div>
+            </button>
 
-        {tab === 'home' && selection && (
-          <ResultView
-            data={data}
-            categoryId={selection.categoryId}
-            merchantName={selection.merchantName}
-            cardChannel={selection.cardChannel}
-            activeChannel={selection.activeChannel}
-            amountText={amountText}
-            usedByCapGroup={activeCapUsage}
-            enabledCards={state.enabledCards}
-            isPinned={isPinned}
-            onChannelChange={(ch) =>
-              setSelection((prev) => (prev ? { ...prev, activeChannel: ch } : prev))
-            }
-            onAmountChange={setAmountText}
-            onLogSpend={(capGroup, amount) => {
-              const capDef = data.caps.find((c) => c.id === capGroup);
-              const resetDay = capDef ? state.resetDays[capDef.card] ?? 1 : 1;
-              const cycleKey = getCycleKey(new Date(), resetDay);
-              updateState((prev) => {
-                const currentUsed = activeCapUsage[capGroup] ?? 0;
-                return {
+            <button
+              type="button"
+              class="icon-btn glass-panel"
+              aria-label={activeThemeLabel}
+              title={activeThemeLabel}
+              onClick={() =>
+                updateState((prev) => ({ ...prev, theme: NEXT_THEME[prev.theme] }))
+              }
+            >
+              {state.theme === 'system' ? (
+                <MonitorIcon size={17} />
+              ) : state.theme === 'dark' ? (
+                <MoonIcon size={17} />
+              ) : (
+                <SunIcon size={17} />
+              )}
+            </button>
+          </header>
+
+          <div class="desktop-only-deck">
+            <WalletDeck
+              cards={data.cards}
+              enabledCards={state.enabledCards}
+              caps={data.caps}
+              activeCapUsage={activeCapUsage}
+              onQuickTestCard={(q, ch) => {
+                const found = findDestinationByQuery(data, q);
+                if (!found) return;
+                const dCh = found.merchant
+                  ? defaultChannelsForMerchant(found.merchant)
+                  : { cardChannel: 'online' as const, activeChannel: 'online' as Channel };
+                openDestination({
+                  label: found.merchant?.name ?? found.category.label,
+                  categoryId: found.category.id,
+                  merchantName: found.merchant?.name,
+                  cardChannel: dCh.cardChannel,
+                  activeChannel: ch ?? dCh.activeChannel,
+                });
+              }}
+            />
+          </div>
+        </aside>
+
+        <main class="app-main">
+          {tab === 'home' && !selection && (
+            <HomeView
+              data={data}
+              enabledCards={state.enabledCards}
+              activeCapUsage={activeCapUsage}
+              staleBannerDate={staleBannerDate}
+              pins={state.pins}
+              recents={state.recents}
+              showInstallHint={showHomeInstallHint}
+              isIos={isIos}
+              showInlineDeck={true}
+              onSelectQuick={(chip) => {
+                const found = findDestinationByQuery(data, chip.query);
+                if (!found) return;
+                const ch = found.merchant
+                  ? defaultChannelsForMerchant(found.merchant)
+                  : { cardChannel: 'online' as const, activeChannel: 'online' as Channel };
+                openDestination({
+                  label: found.merchant?.name ?? found.category.label,
+                  categoryId: found.category.id,
+                  merchantName: found.merchant?.name,
+                  cardChannel: ch.cardChannel,
+                  activeChannel: chip.channel ?? ch.activeChannel,
+                });
+              }}
+              onSelectSaved={(item) => {
+                const merchant = item.merchantName
+                  ? data.merchants.find((m) => m.name === item.merchantName)
+                  : undefined;
+                const cardChannel = merchant?.kind === 'shop' ? 'swipe' : 'online';
+                openDestination({
+                  label: item.label,
+                  categoryId: item.categoryId,
+                  merchantName: item.merchantName,
+                  cardChannel,
+                  activeChannel: item.defaultChannel,
+                });
+              }}
+              onInstallClick={handleInstallClick}
+              onDismissInstallHint={() =>
+                updateState((prev) => ({ ...prev, installHintDismissed: true }))
+              }
+            />
+          )}
+
+          {tab === 'home' && selection && (
+            <ResultView
+              data={data}
+              categoryId={selection.categoryId}
+              merchantName={selection.merchantName}
+              cardChannel={selection.cardChannel}
+              activeChannel={selection.activeChannel}
+              amountText={amountText}
+              usedByCapGroup={activeCapUsage}
+              enabledCards={state.enabledCards}
+              isPinned={isPinned}
+              onChannelChange={(ch) =>
+                setSelection((prev) => (prev ? { ...prev, activeChannel: ch } : prev))
+              }
+              onAmountChange={setAmountText}
+              onLogSpend={(capGroup, amount) => {
+                const capDef = data.caps.find((c) => c.id === capGroup);
+                const resetDay = capDef ? state.resetDays[capDef.card] ?? 1 : 1;
+                const cycleKey = getCycleKey(new Date(), resetDay);
+                updateState((prev) => {
+                  const currentUsed = activeCapUsage[capGroup] ?? 0;
+                  return {
+                    ...prev,
+                    capUsage: {
+                      ...prev.capUsage,
+                      [capGroup]: { used: currentUsed + amount, cycleKey },
+                    },
+                  };
+                });
+              }}
+              onTogglePin={() => {
+                if (!selection) return;
+                updateState((prev) => {
+                  const exists = prev.pins.some(
+                    (p) =>
+                      p.categoryId === selection.categoryId &&
+                      p.merchantName === selection.merchantName
+                  );
+                  if (exists) {
+                    return {
+                      ...prev,
+                      pins: prev.pins.filter(
+                        (p) =>
+                          !(
+                            p.categoryId === selection.categoryId &&
+                            p.merchantName === selection.merchantName
+                          )
+                      ),
+                    };
+                  }
+                  return {
+                    ...prev,
+                    pins: [
+                      {
+                        label: selection.label,
+                        categoryId: selection.categoryId,
+                        merchantName: selection.merchantName,
+                        defaultChannel: selection.activeChannel,
+                      },
+                      ...prev.pins,
+                    ],
+                  };
+                });
+              }}
+              onBackHome={() => setSelection(null)}
+            />
+          )}
+
+          {tab === 'browse' && (
+            <BrowseView
+              data={data}
+              enabledCards={state.enabledCards}
+              activeCapUsage={activeCapUsage}
+              onSelectCategory={handleSelectCategory}
+            />
+          )}
+
+          {tab === 'cards' && (
+            <CardsView
+              cards={data.cards}
+              caps={data.caps}
+              enabledCards={state.enabledCards}
+              activeCapUsage={activeCapUsage}
+              resetDays={state.resetDays}
+              onToggleCard={(cardId, enabled) =>
+                updateState((prev) => ({
+                  ...prev,
+                  enabledCards: { ...prev.enabledCards, [cardId]: enabled },
+                }))
+              }
+              onChangeResetDay={(cardId, day) =>
+                updateState((prev) => ({
+                  ...prev,
+                  resetDays: { ...prev.resetDays, [cardId]: day },
+                }))
+              }
+              onChangeCapUsed={(capId, used) => {
+                const capDef = data.caps.find((c) => c.id === capId);
+                const resetDay = capDef ? state.resetDays[capDef.card] ?? 1 : 1;
+                const cycleKey = getCycleKey(new Date(), resetDay);
+                updateState((prev) => ({
                   ...prev,
                   capUsage: {
                     ...prev.capUsage,
-                    [capGroup]: { used: currentUsed + amount, cycleKey },
+                    [capId]: { used, cycleKey },
                   },
-                };
-              });
-            }}
-            onTogglePin={() => {
-              if (!selection) return;
-              updateState((prev) => {
-                const exists = prev.pins.some(
-                  (p) =>
-                    p.categoryId === selection.categoryId &&
-                    p.merchantName === selection.merchantName
-                );
-                if (exists) {
-                  return {
-                    ...prev,
-                    pins: prev.pins.filter(
-                      (p) =>
-                        !(
-                          p.categoryId === selection.categoryId &&
-                          p.merchantName === selection.merchantName
-                        )
-                    ),
-                  };
-                }
-                return {
-                  ...prev,
-                  pins: [
-                    {
-                      label: selection.label,
-                      categoryId: selection.categoryId,
-                      merchantName: selection.merchantName,
-                      defaultChannel: selection.activeChannel,
-                    },
-                    ...prev.pins,
-                  ],
-                };
-              });
-            }}
-            onBackHome={() => setSelection(null)}
-          />
-        )}
+                }));
+              }}
+            />
+          )}
 
-        {tab === 'browse' && (
-          <BrowseView
-            categories={data.categories}
-            onSelectCategory={handleSelectCategory}
-          />
-        )}
-
-        {tab === 'cards' && (
-          <CardsView
-            cards={data.cards}
-            caps={data.caps}
-            enabledCards={state.enabledCards}
-            activeCapUsage={activeCapUsage}
-            resetDays={state.resetDays}
-            onToggleCard={(cardId, enabled) =>
-              updateState((prev) => ({
-                ...prev,
-                enabledCards: { ...prev.enabledCards, [cardId]: enabled },
-              }))
-            }
-            onChangeResetDay={(cardId, day) =>
-              updateState((prev) => ({
-                ...prev,
-                resetDays: { ...prev.resetDays, [cardId]: day },
-              }))
-            }
-            onChangeCapUsed={(capId, used) => {
-              const capDef = data.caps.find((c) => c.id === capId);
-              const resetDay = capDef ? state.resetDays[capDef.card] ?? 1 : 1;
-              const cycleKey = getCycleKey(new Date(), resetDay);
-              updateState((prev) => ({
-                ...prev,
-                capUsage: {
-                  ...prev.capUsage,
-                  [capId]: { used, cycleKey },
-                },
-              }));
-            }}
-          />
-        )}
-
-        {tab === 'settings' && (
-          <SettingsView
-            meta={data.meta}
-            generalRules={data.general_rules}
-            state={state}
-            canInstallPrompt={Boolean(installPrompt)}
-            isStandalone={isStandalone}
-            isIos={isIos}
-            onThemeChange={(theme: ThemeMode) =>
-              updateState((prev) => ({ ...prev, theme }))
-            }
-            onInstallClick={handleInstallClick}
-            onImportState={(next) => {
-              const rolled = rolloverCaps(data.caps, next.capUsage, next.resetDays);
-              const merged: PersistedState = { ...next, capUsage: rolled };
-              saveState(merged);
-              setState(merged);
-            }}
-          />
-        )}
-      </main>
+          {tab === 'settings' && (
+            <SettingsView
+              meta={data.meta}
+              generalRules={data.general_rules}
+              state={state}
+              canInstallPrompt={Boolean(installPrompt)}
+              isStandalone={isStandalone}
+              isIos={isIos}
+              onThemeChange={(theme: ThemeMode) =>
+                updateState((prev) => ({ ...prev, theme }))
+              }
+              onInstallClick={handleInstallClick}
+              onImportState={(next) => {
+                const rolled = rolloverCaps(data.caps, next.capUsage, next.resetDays);
+                const merged: PersistedState = { ...next, capUsage: rolled };
+                saveState(merged);
+                setState(merged);
+              }}
+            />
+          )}
+        </main>
+      </div>
 
       <footer class="app-dock">
-        <SearchBar
-          query={query}
-          suggestions={suggestions}
-          onQueryChange={setQuery}
-          onSelectHit={handleSelectHit}
-        />
+        <div class="app-dock__inner">
+          <SearchBar
+            query={query}
+            suggestions={suggestions}
+            onQueryChange={setQuery}
+            onSelectHit={handleSelectHit}
+          />
 
-        <nav class="bottom-nav" aria-label="Main navigation">
-          {(
-            [
-              { id: 'home', label: COPY.nav.home },
-              { id: 'browse', label: COPY.nav.browse },
-              { id: 'cards', label: COPY.nav.cards },
-              { id: 'settings', label: COPY.nav.settings },
-            ] as const
-          ).map((item) => {
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                class={`bottom-nav__btn ${active ? 'is-active' : ''}`}
-                aria-current={active ? 'page' : undefined}
-                onClick={() => {
-                  if (item.id === 'home' && tab === 'home') {
-                    setSelection(null);
-                  }
-                  setTab(item.id);
-                }}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
+          <nav class="bottom-nav" aria-label="Main navigation">
+            {(
+              [
+                { id: 'home', label: COPY.nav.home, Icon: HomeIcon },
+                { id: 'browse', label: COPY.nav.browse, Icon: GridIcon },
+                { id: 'cards', label: COPY.nav.cards, Icon: CardsIcon },
+                { id: 'settings', label: COPY.nav.settings, Icon: SettingsIcon },
+              ] as const
+            ).map(({ id, label, Icon }) => {
+              const active = tab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  class={`bottom-nav__btn ${active ? 'is-active' : ''}`}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => {
+                    if (id === 'home' && tab === 'home') {
+                      setSelection(null);
+                    }
+                    setTab(id);
+                  }}
+                >
+                  <Icon size={17} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
       </footer>
     </div>
   );

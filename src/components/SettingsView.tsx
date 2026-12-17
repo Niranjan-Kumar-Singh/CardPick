@@ -1,8 +1,17 @@
 import { useRef, useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
+import { formatRupeeCopy } from '../engine/format';
 import type { MetaDef } from '../engine/types';
 import type { PersistedState, ThemeMode } from '../state/storage';
 import { BottomSheet } from './BottomSheet';
+import {
+  DownloadIcon,
+  InfoIcon,
+  MonitorIcon,
+  MoonIcon,
+  SunIcon,
+  UploadIcon,
+} from './Icons';
 
 interface SettingsViewProps {
   meta: MetaDef;
@@ -65,7 +74,7 @@ export function SettingsView({
 
       <section class="settings-section">
         <h2 class="section-heading">{COPY.settings.themeLabel}</h2>
-        <div class="segmented" role="group" aria-label={COPY.settings.themeLabel}>
+        <div class="segmented segmented--full glass-panel" role="group" aria-label={COPY.settings.themeLabel}>
           {(['system', 'light', 'dark'] as const).map((mode) => (
             <button
               key={mode}
@@ -74,11 +83,20 @@ export function SettingsView({
               aria-pressed={state.theme === mode}
               onClick={() => onThemeChange(mode)}
             >
-              {mode === 'system'
-                ? COPY.settings.themeSystem
-                : mode === 'light'
-                  ? COPY.settings.themeLight
-                  : COPY.settings.themeDark}
+              {mode === 'system' ? (
+                <MonitorIcon size={16} />
+              ) : mode === 'light' ? (
+                <SunIcon size={16} />
+              ) : (
+                <MoonIcon size={16} />
+              )}
+              <span>
+                {mode === 'system'
+                  ? COPY.settings.themeSystem
+                  : mode === 'light'
+                    ? COPY.settings.themeLight
+                    : COPY.settings.themeDark}
+              </span>
             </button>
           ))}
         </div>
@@ -89,42 +107,50 @@ export function SettingsView({
           <h2 class="section-heading">{COPY.settings.installTitle}</h2>
           {canInstallPrompt ? (
             <button type="button" class="btn btn--primary" onClick={onInstallClick}>
-              {COPY.settings.installButton}
+              <DownloadIcon size={17} />
+              <span>{COPY.settings.installButton}</span>
             </button>
           ) : (
-            <p class="settings-note">{COPY.settings.iosInstallHint}</p>
+            <p class="settings-note glass-panel">{COPY.settings.iosInstallHint}</p>
           )}
         </section>
       )}
 
       <section class="settings-section">
         <h2 class="section-heading">{COPY.settings.freshnessTitle}</h2>
-        <dl class="kv-list">
+        <dl class="kv-list glass-panel">
           <div class="kv-row">
             <dt>{COPY.settings.versionLabel}</dt>
-            <dd>{meta.data_version}</dd>
+            <dd class="tabular">{meta.data_version}</dd>
           </div>
           <div class="kv-row">
             <dt>{COPY.settings.verifiedLabel}</dt>
-            <dd>{meta.last_verified}</dd>
+            <dd class="tabular">{meta.last_verified}</dd>
           </div>
         </dl>
       </section>
 
       <section class="settings-section">
         <h2 class="section-heading">{COPY.settings.backupTitle}</h2>
-        <div class="btn-row">
-          <button type="button" class="btn" onClick={handleExport}>
-            {COPY.settings.exportButton}
+        <div class="btn-grid-2">
+          <button type="button" class="btn btn--glass" onClick={handleExport}>
+            <DownloadIcon size={17} />
+            <span>{COPY.settings.exportButton}</span>
           </button>
           <button
             type="button"
-            class="btn"
+            class="btn btn--glass"
             onClick={() => fileRef.current?.click()}
           >
-            {COPY.settings.importButton}
+            <UploadIcon size={17} />
+            <span>{COPY.settings.importButton}</span>
           </button>
+          <label class="sr-only" for="import-backup-file">
+            {COPY.settings.importButton}
+          </label>
           <input
+            id="import-backup-file"
+            name="importBackup"
             ref={fileRef}
             type="file"
             accept="application/json"
@@ -136,8 +162,9 @@ export function SettingsView({
       </section>
 
       <section class="settings-section">
-        <button type="button" class="btn" onClick={() => setRulesOpen(true)}>
-          {COPY.settings.goodToKnowButton}
+        <button type="button" class="btn btn--glass" onClick={() => setRulesOpen(true)}>
+          <InfoIcon size={17} />
+          <span>{COPY.settings.goodToKnowButton}</span>
         </button>
       </section>
 
@@ -150,8 +177,8 @@ export function SettingsView({
       >
         <ul class="note-list">
           {generalRules.map((rule) => (
-            <li key={rule} class="note-item">
-              {rule}
+            <li key={rule} class="note-item glass-panel">
+              {formatRupeeCopy(rule)}
             </li>
           ))}
         </ul>

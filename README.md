@@ -32,8 +32,8 @@ CardPick is a personal credit card chooser PWA built for one-handed use in a sho
 
 ## Tech Stack
 
-- **UI:** Preact + TypeScript + plain CSS with custom properties (~20.7 KB gzipped app shell)
-- **Fonts:** Self-hosted `@fontsource/bricolage-grotesque` & `@fontsource/figtree`
+- **UI:** Preact + TypeScript + plain CSS frosted glassmorphism & custom properties (~28.8 KB gzipped app shell)
+- **Fonts:** Self-hosted `@fontsource/sora` & `@fontsource/manrope` (latin `.woff2`, 100% offline)
 - **Build & Test:** Vite + Vitest (23 acceptance & engine unit tests)
 - **Hosting:** Static site + Service Worker (`vercel.json` configured)
 
