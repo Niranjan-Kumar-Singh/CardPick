@@ -1,5 +1,5 @@
 import { getChannelsForMerchant, type MerchantChannelMap } from './channel';
-import { rankCards } from './rank';
+import { getNoEarnLabel, rankCards } from './rank';
 import { getCardAccent } from './theme';
 import type { CardsData, CategoryDef, Channel, MerchantDef, SearchData } from './types';
 
@@ -28,6 +28,8 @@ export interface SearchResponse {
   hits: SearchHit[];
   didYouMean: SearchHit[];
   unmatched: boolean;
+  paymentApp?: string;
+  paymentAppMessage?: string;
 }
 
 export interface SearchOptions {
@@ -68,11 +70,25 @@ export interface SearchIndex {
   exactKeyword: Map<string, CategoryDef[]>;
   wordToCategories: Map<string, Map<string, number>>;
   fuzzyTerms: Array<{ word: string; categoryId: string; avoid: boolean; merchantIdx?: number }>;
+  paymentAppNames: Set<string>;
+  paymentAppSortedPrefixes: string[];
+  paymentAppMessage: string;
   fallbackMessage: string;
   defaultCardHint: string;
 }
 
 const STOPWORDS = new Set(['to', 'for', 'in', 'on', 'at', 'the', 'a', 'an', 'of', 'my', 'pay', 'with', 'via', 'from', 'by']);
+const INSTITUTION_MODIFIERS = new Set([
+  'school',
+  'college',
+  'university',
+  'govt',
+  'government',
+  'temple',
+  'hospital',
+  'office',
+  'bank',
+]);
 
 /** Normalise query/term: lowercase, strip accents, normalise punctuation & spaces. */
 export function normalizeText(text: string): string {
@@ -92,12 +108,49 @@ function compactText(norm: string): string {
 
 function singularize(word: string): string {
   if (word.length <= 3) return word;
+  if (word.endsWith('ss') || word.endsWith('us') || word.endsWith('is') || word.endsWith('as')) {
+    return word;
+  }
+  if (word === 'movies' || word === 'cookies' || word === 'brownies') {
+    return word.slice(0, -1);
+  }
   if (word.endsWith('ies') && word.length > 4) return `${word.slice(0, -3)}y`;
   if (word.endsWith('ses') || word.endsWith('xes') || word.endsWith('ches') || word.endsWith('shes')) {
     return word.slice(0, -2);
   }
-  if (word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1);
+  if (word.endsWith('s')) return word.slice(0, -1);
   return word;
+}
+
+function getWordSuffixClass(word: string): { stem: string; kind: string } {
+  if (word.length >= 6 && word.endsWith('ing')) return { stem: word.slice(0, -3), kind: 'ing' };
+  if (word.length >= 6 && word.endsWith('ings')) return { stem: word.slice(0, -4), kind: 'ing' };
+  if (word.length >= 6 && word.endsWith('ers')) return { stem: word.slice(0, -3), kind: 'er' };
+  if (word.length >= 5 && word.endsWith('er')) return { stem: word.slice(0, -2), kind: 'er' };
+  if (word.length >= 5 && word.endsWith('ed')) return { stem: word.slice(0, -2), kind: 'ed' };
+  if (word.length >= 5 && word.endsWith('es')) return { stem: word.slice(0, -2), kind: 's' };
+  if (word.length >= 5 && word.endsWith('s') && !word.endsWith('ss')) {
+    return { stem: word.slice(0, -1), kind: 's' };
+  }
+  return { stem: word, kind: 'base' };
+}
+
+/** Reject fuzzy links between distinct grammatical words sharing a root (e.g. charges vs charging/charger). */
+function isDistinctRootInflectionPair(a: string, b: string): boolean {
+  const ca = getWordSuffixClass(a);
+  const cb = getWordSuffixClass(b);
+  if (ca.kind === cb.kind) return false;
+  if (ca.kind === 's' && cb.kind === 'base' && singularize(a) === b) return false;
+  if (cb.kind === 's' && ca.kind === 'base' && singularize(b) === a) return false;
+  const minPrefix = 4;
+  if (a.slice(0, minPrefix) !== b.slice(0, minPrefix)) return false;
+  return (
+    ca.stem === cb.stem ||
+    ca.stem.startsWith(cb.stem) ||
+    cb.stem.startsWith(ca.stem) ||
+    a.slice(0, Math.min(ca.stem.length, cb.stem.length)) ===
+      b.slice(0, Math.min(ca.stem.length, cb.stem.length))
+  );
 }
 
 export function toTitleLabel(raw: string): string {
@@ -325,6 +378,23 @@ export function buildSearchIndex(data: CardsData, searchData?: SearchData): Sear
     }
   }
 
+  const paymentAppNames = new Set<string>();
+  const prefixSet = new Set<string>();
+  if (searchData?.payment_apps?.names) {
+    for (const rawName of searchData.payment_apps.names) {
+      const normName = normalizeText(rawName);
+      if (!normName) continue;
+      const compName = compactText(normName);
+      paymentAppNames.add(normName);
+      prefixSet.add(normName);
+      if (compName !== normName) {
+        paymentAppNames.add(compName);
+        prefixSet.add(compName);
+      }
+    }
+  }
+  const paymentAppSortedPrefixes = [...prefixSet].sort((a, b) => b.length - a.length);
+
   return {
     data,
     searchData,
@@ -337,6 +407,11 @@ export function buildSearchIndex(data: CardsData, searchData?: SearchData): Sear
     exactKeyword,
     wordToCategories,
     fuzzyTerms,
+    paymentAppNames,
+    paymentAppSortedPrefixes,
+    paymentAppMessage:
+      searchData?.payment_apps?.message ??
+      'That is a payment app, not a shop. Tell me what you are paying for, for example groceries, a bill or a friend.',
     fallbackMessage:
       searchData?.fallback?.message ?? "I don't know this one yet. Pick what it is and I will remember it.",
     defaultCardHint: searchData?.fallback?.default_card_hint ?? 'When unsure, GoldX.',
@@ -366,7 +441,14 @@ function computeHitWinner(
     return { short: 'Do not use', rate: 0, accent: '#F43F5E', avoid: true, none: false, channel };
   }
   if (!res.winner) {
-    return { short: 'Bank', rate: 0, accent: '#6B7189', avoid: false, none: true, channel };
+    return {
+      short: getNoEarnLabel(category.id),
+      rate: 0,
+      accent: '#6B7189',
+      avoid: false,
+      none: true,
+      channel,
+    };
   }
   return {
     short: res.winner.card.short,
@@ -398,6 +480,35 @@ export function searchWithIndex(
 
   const compact = compactText(norm);
   const words = norm.split(' ').filter(Boolean);
+
+  // 0a. Exact payment app query -> show payment app prompt (never open a merchant)
+  if (index.paymentAppNames.has(norm) || index.paymentAppNames.has(compact)) {
+    return {
+      hits: [],
+      didYouMean: [],
+      unmatched: false,
+      paymentApp: toTitleLabel(rawQuery),
+      paymentAppMessage: index.paymentAppMessage,
+    };
+  }
+
+  // 0b. Query starts with a payment app name followed by what user is paying for (e.g. "paytm groceries")
+  // Preserve explicit merchant/keyword names like "paytm fastag" or "cred rentpay"
+  if (
+    words.length >= 2 &&
+    !index.exactMerchantName.has(norm) &&
+    !index.exactKeyword.has(norm)
+  ) {
+    for (const prefix of index.paymentAppSortedPrefixes) {
+      if (norm.startsWith(`${prefix} `)) {
+        const remainder = norm.slice(prefix.length).trim();
+        if (remainder) {
+          return searchWithIndex(index, remainder, options);
+        }
+      }
+    }
+  }
+
   const singularNorm = words.map(singularize).join(' ');
   const singularCompact = compactText(singularNorm);
 
@@ -409,7 +520,7 @@ export function searchWithIndex(
     }
   };
 
-  // 0. Custom user aliases saved in localStorage
+  // 0c. Custom user aliases saved in localStorage
   const customCatId = options.customAliases?.[norm] ?? options.customAliases?.[compact];
   if (customCatId) {
     const cat = index.categoryMap.get(customCatId);
@@ -479,7 +590,8 @@ export function searchWithIndex(
     }
   }
 
-  // 3. Prefix match on merchant names, aliases, and keywords
+  // 3. Prefix and standalone token match on merchant names, aliases, and keywords
+  const hasExactTerm = index.exactKeyword.has(norm) || index.exactMerchantName.has(norm);
   for (const m of index.merchants) {
     if (m.normName.startsWith(norm) || m.compactName.startsWith(compact)) {
       const startsWholeWord = m.normName.startsWith(`${norm} `);
@@ -491,7 +603,7 @@ export function searchWithIndex(
         categoryId: m.category.id,
         merchant: m.merchant,
         category: m.category,
-        score: startsWholeWord ? 950 : 820,
+        score: startsWholeWord ? (hasExactTerm ? 950 : 910) : 820,
       });
     } else if (m.normAliases.some((a) => a.startsWith(norm)) || m.compactAliases.some((a) => a.startsWith(compact))) {
       addHit({
@@ -503,6 +615,17 @@ export function searchWithIndex(
         merchant: m.merchant,
         category: m.category,
         score: 760,
+      });
+    } else if (words.length === 1 && norm.length >= 4 && m.normName.split(' ').includes(norm)) {
+      addHit({
+        type: 'merchant',
+        id: `m:${m.merchant.name}`,
+        label: m.merchant.name,
+        subtitle: m.category.label,
+        categoryId: m.category.id,
+        merchant: m.merchant,
+        category: m.category,
+        score: 880,
       });
     } else if (words.length > 1 && words.every((w) => m.normName.includes(w) || m.normAliases.some((a) => a.includes(w)))) {
       addHit({
@@ -521,6 +644,7 @@ export function searchWithIndex(
   if (norm.length >= 3) {
     for (const kw of index.keywords) {
       if (kw.phrase.startsWith(norm) || kw.compactPhrase.startsWith(compact)) {
+        const startsWholeWord = kw.phrase.startsWith(`${norm} `);
         addHit({
           type: 'keyword',
           id: `k:${kw.category.id}:${kw.phrase}`,
@@ -528,13 +652,13 @@ export function searchWithIndex(
           subtitle: kw.category.label,
           categoryId: kw.category.id,
           category: kw.category,
-          score: 740,
+          score: startsWholeWord ? 865 : 740,
         });
       }
     }
   }
 
-  // 4. Multi-word contiguous sub-phrases & per-word category voting (e.g. "nike shoes", "pay rent to owner", "send money to friend")
+  // 4. Multi-word contiguous sub-phrases & per-word category voting (e.g. "nike shoes", "school uniform", "pay rent to owner")
   if (words.length > 1) {
     // Sub-phrase exact checks (2-word & 3-word windows)
     for (let len = Math.min(3, words.length); len >= 2; len--) {
@@ -572,18 +696,26 @@ export function searchWithIndex(
       }
     }
 
-    // Individual word voting across categories
+    // Individual word voting across categories (favor product/head nouns over institution modifiers)
     const votes = new Map<string, number>();
     const contentWords = words.filter((w) => !STOPWORDS.has(w));
+    const hasProductWord =
+      contentWords.length >= 2 && contentWords.some((w) => !INSTITUTION_MODIFIERS.has(w));
+    const lastWord = contentWords[contentWords.length - 1];
+
     for (const w of contentWords) {
       const variants = [w, singularize(w)];
       const seenForWord = new Set<string>();
+      const isInstitution = hasProductWord && INSTITUTION_MODIFIERS.has(w);
+      const isHeadProduct = hasProductWord && !isInstitution && w === lastWord;
+
       for (const v of variants) {
         const exactM = index.exactMerchantName.get(v);
         if (exactM) {
           for (const m of exactM) {
             if (!seenForWord.has(m.category.id)) {
-              votes.set(m.category.id, (votes.get(m.category.id) ?? 0) + 12);
+              const delta = isInstitution ? 4 : isHeadProduct ? 16 : 12;
+              votes.set(m.category.id, (votes.get(m.category.id) ?? 0) + delta);
               seenForWord.add(m.category.id);
             }
           }
@@ -592,7 +724,12 @@ export function searchWithIndex(
         if (catMap) {
           for (const [catId, weight] of catMap.entries()) {
             if (!seenForWord.has(catId)) {
-              votes.set(catId, (votes.get(catId) ?? 0) + weight);
+              const scaled = isInstitution
+                ? Math.max(1, Math.floor(weight * 0.4))
+                : isHeadProduct
+                  ? weight + 3
+                  : weight;
+              votes.set(catId, (votes.get(catId) ?? 0) + scaled);
               seenForWord.add(catId);
             }
           }
@@ -617,7 +754,7 @@ export function searchWithIndex(
     }
   }
 
-  // 5. Strict fuzzy matching: ONLY >= 5 letters (max 1 edit), >= 8 letters (max 2 edits), NEVER avoid categories
+  // 5. Strict fuzzy matching: ONLY >= 5 letters (max 1 edit), >= 8 letters (max 2 edits), NEVER avoid or root-inflection mismatches
   if (candidates.size === 0) {
     const contentWords = words.filter((w) => w.length >= 5 && !STOPWORDS.has(w));
     for (const w of contentWords) {
@@ -625,6 +762,7 @@ export function searchWithIndex(
       for (const term of index.fuzzyTerms) {
         if (term.avoid) continue;
         if (Math.abs(term.word.length - w.length) > maxDist) continue;
+        if (isDistinctRootInflectionPair(w, term.word)) continue;
         const dist = damerauLevenshtein(w, term.word);
         if (dist <= maxDist) {
           if (term.merchantIdx !== undefined) {
@@ -652,6 +790,31 @@ export function searchWithIndex(
                 score: 420 - dist * 60,
               });
             }
+          }
+        }
+      }
+    }
+  }
+
+  // Ensure an ambiguous single word never leaves "Do not use" as the sole category
+  if (words.length === 1 && candidates.size > 0) {
+    const sortedSoFar = [...candidates.values()].sort((a, b) => b.score - a.score);
+    const hasOnlyAvoid = sortedSoFar.every((h) => h.category.avoid);
+    if (hasOnlyAvoid) {
+      const voteCatMap = index.wordToCategories.get(norm) ?? index.wordToCategories.get(singularNorm);
+      if (voteCatMap) {
+        for (const [catId, weight] of voteCatMap.entries()) {
+          const cat = index.categoryMap.get(catId);
+          if (cat && !cat.avoid && weight >= 3) {
+            addHit({
+              type: 'keyword',
+              id: `amb:${cat.id}:${norm}`,
+              label: toTitleLabel(rawQuery),
+              subtitle: cat.label,
+              categoryId: cat.id,
+              category: cat,
+              score: Math.max(870, sortedSoFar[0].score - 40),
+            });
           }
         }
       }

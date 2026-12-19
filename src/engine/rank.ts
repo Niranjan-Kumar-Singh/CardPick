@@ -62,6 +62,13 @@ export interface RankResult {
   perks: PerkDef[];
 }
 
+export function getNoEarnLabel(categoryId: string): string {
+  if (categoryId === 'international') {
+    return 'No card earns. Use Millennia or GoldX to avoid forex fees.';
+  }
+  return 'No card earns here. Pay by bank UPI.';
+}
+
 const CONF_ORDER: Record<Confidence, number> = {
   confirmed: 0,
   assumed: 1,

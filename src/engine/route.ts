@@ -1,5 +1,5 @@
 import { getChannelsForMerchant, type MerchantChannelMap } from './channel';
-import { findDestinationByQuery, type SearchIndex } from './search';
+import { findDestinationByQuery, searchWithIndex, type SearchIndex } from './search';
 import type { CardsData, Channel } from './types';
 
 export type RouteView = 'home' | 'result' | 'browse' | 'cards' | 'settings';
@@ -14,6 +14,7 @@ export interface AppRouteState {
   amount?: string;
   overlay?: RouteOverlay;
   cardId?: string;
+  paymentApp?: string;
   exitGuard?: boolean;
 }
 
@@ -77,6 +78,18 @@ export function parseInitialRoute(
 
   const destQuery = mParam ?? qParam;
   if (destQuery) {
+    if (searchIndex) {
+      const check = searchWithIndex(searchIndex, destQuery, { limit: 1, customAliases });
+      if (check.paymentApp) {
+        return {
+          view: 'result',
+          label: check.paymentApp,
+          paymentApp: check.paymentApp,
+          amount: amtParam || undefined,
+          overlay: null,
+        };
+      }
+    }
     const match = findDestinationByQuery(data, destQuery, searchIndex, customAliases);
     if (match) {
       const ch = match.merchant

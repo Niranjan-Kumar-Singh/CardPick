@@ -109,6 +109,12 @@ export interface SearchDataMerchant {
   kind: MerchantKind;
 }
 
+export interface SearchDataPaymentApps {
+  names: string[];
+  message: string;
+  action: string;
+}
+
 export interface SearchData {
   version: string;
   fallback: {
@@ -120,4 +126,5 @@ export interface SearchData {
   keywords: Record<string, string[]>;
   merchants: SearchDataMerchant[];
   notes?: Record<string, string>;
+  payment_apps?: SearchDataPaymentApps;
 }
