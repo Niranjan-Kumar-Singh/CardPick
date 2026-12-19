@@ -41,7 +41,7 @@ import {
   toTitleLabel,
   type SearchHit,
 } from './engine/search';
-import { triggerHaptic } from './engine/theme';
+import { mixHex, triggerHaptic } from './engine/theme';
 import type { CardDef, CardsData, CategoryDef, Channel, MerchantDef, SearchData } from './engine/types';
 import { loadState, saveState, type PersistedState, type SavedDestination, type ThemeMode } from './state/storage';
 
@@ -300,6 +300,29 @@ export function App() {
     }
   }, [state?.theme]);
 
+  // Persistent storage request + mobile soft-keyboard visualViewport dock positioning
+  useEffect(() => {
+    try {
+      navigator.storage?.persist?.().catch(() => {});
+    } catch {
+      // Ignore unsupported environments.
+    }
+
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const syncViewport = () => {
+      const offset = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+      document.documentElement.style.setProperty('--keyboard-offset', `${offset}px`);
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+    };
+  }, []);
+
   // Online/Offline, Install prompt, and SW update listeners
   useEffect(() => {
     const onOnline = () => setIsOffline(false);
@@ -433,6 +456,18 @@ export function App() {
       '--winner-tint': res.winner.card.theme.to,
     } as Record<string, string>;
   }, [data, state, route, activeCapUsage, enabledCardIds]);
+
+  // Keep <meta name="theme-color"> aligned with active light/dark mode + winner tint
+  useEffect(() => {
+    const isLight =
+      state?.theme === 'light' || ((!state?.theme || state.theme === 'system') && prefersLight);
+    const baseHex = isLight ? '#f4f6fb' : '#0a0b10';
+    const rawTint = winnerTintStyle?.['--winner-tint'];
+    const resolved = rawTint ? mixHex(baseHex, rawTint, 0.16) : baseHex;
+    document.querySelectorAll('meta[name="theme-color"]').forEach((el) => {
+      el.setAttribute('content', resolved);
+    });
+  }, [state?.theme, prefersLight, winnerTintStyle]);
 
   if (loadError) {
     return (

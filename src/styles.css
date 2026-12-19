@@ -7,7 +7,7 @@
 
   --text: #f4f5fa;
   --text-secondary: #9aa0b4;
-  --text-muted: #6b7189;
+  --text-muted: #8288a0;
 
   --pill-active-bg: #f4f5fa;
   --pill-active-text: #0a0b10;
@@ -46,6 +46,7 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-winner: cubic-bezier(0.22, 1.24, 0.36, 1);
   --dock-height: 70px;
+  --keyboard-offset: 0px;
 }
 
 @media (prefers-color-scheme: light) {
@@ -57,7 +58,7 @@
 
     --text: #0b0c14;
     --text-secondary: #484f64;
-    --text-muted: #5c637a;
+    --text-muted: #525970;
 
     --pill-active-bg: #0b0c14;
     --pill-active-text: #ffffff;
@@ -81,7 +82,7 @@
 
   --text: #0b0c14;
   --text-secondary: #484f64;
-  --text-muted: #5c637a;
+  --text-muted: #525970;
 
   --pill-active-bg: #0b0c14;
   --pill-active-text: #ffffff;
@@ -100,6 +101,7 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 ::selection {
@@ -119,6 +121,7 @@ body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
+  overscroll-behavior-y: contain;
 }
 
 button,
@@ -127,7 +130,24 @@ input {
   color: inherit;
 }
 
+button,
+.btn,
+.icon-btn,
+.text-btn,
+.dock-icon-btn,
+.segmented__btn,
+.saved-pill,
+.amount-chip,
+.fallback-chip,
+.did-you-mean__chip,
+.browse-tile,
+.quick-row {
+  touch-action: manipulation;
+  user-select: none;
+}
+
 input {
+  font-size: 16px;
   caret-color: var(--signal);
 }
 
@@ -383,6 +403,7 @@ input {
   display: flex;
   gap: var(--sp-2);
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   padding-bottom: var(--sp-1);
   margin-bottom: var(--sp-4);
   scrollbar-width: none;
@@ -476,6 +497,7 @@ input {
   display: flex;
   gap: var(--sp-3);
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
   padding-bottom: var(--sp-2);
   margin: 0 calc(var(--sp-4) * -1);
@@ -872,6 +894,7 @@ input {
   border: 0;
   background: transparent;
   outline: none;
+  font-size: 1rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -880,6 +903,7 @@ input {
   display: flex;
   gap: var(--sp-2);
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 
@@ -916,6 +940,7 @@ input {
   display: flex;
   gap: var(--sp-2);
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
 }
@@ -1349,6 +1374,7 @@ input {
   border-radius: 10px;
   border: 1px solid var(--hairline);
   background: var(--raised);
+  font-size: 1rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -1500,7 +1526,7 @@ input {
 /* Bottom Dock: Solid Opaque Bar (Search + 3 Icon Buttons) */
 .app-dock {
   position: fixed;
-  bottom: 0;
+  bottom: var(--keyboard-offset, 0px);
   left: 0;
   right: 0;
   z-index: 40;
@@ -1576,7 +1602,7 @@ input {
   border: 0;
   background: transparent;
   outline: none;
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 
 .search-box__btn {
@@ -1601,7 +1627,7 @@ input {
 .search-sheet {
   position: fixed;
   inset: 0;
-  padding-bottom: calc(var(--dock-height) + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--dock-height) + env(safe-area-inset-bottom) + var(--keyboard-offset, 0px));
   z-index: 35;
   background-color: var(--canvas);
   display: flex;
@@ -1643,6 +1669,7 @@ input {
   margin: 0 auto;
   flex: 1 1 auto;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: var(--sp-2) var(--sp-4) var(--sp-4);
 }
 
@@ -1914,6 +1941,7 @@ input {
 
 .sheet__body {
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 .why-list {
