@@ -16,7 +16,7 @@ export const COPY = {
       `Card rules were last checked on ${date}. Compare with your bank app.`,
   },
   search: {
-    placeholder: 'Search shop, app or bill…',
+    placeholder: 'Where to pay?',
     ariaLabel: 'Search where you pay',
     voiceLabel: 'Voice search',
     clearLabel: 'Clear search',

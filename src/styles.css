@@ -181,7 +181,7 @@ input {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
-  margin-bottom: var(--sp-4);
+  margin-bottom: var(--sp-3);
 }
 
 .brand-bar__logo {
@@ -224,10 +224,10 @@ input {
 .home-headline {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 2rem;
+  font-size: 1.875rem;
   line-height: 1.08;
   letter-spacing: -0.03em;
-  margin: 0 0 var(--sp-4);
+  margin: 0 0 var(--sp-3);
 }
 
 .page-title {
@@ -280,6 +280,7 @@ input {
   gap: var(--sp-2);
   font-weight: 600;
   font-size: 0.9375rem;
+  white-space: nowrap;
   transition: transform 180ms var(--ease-out), background-color 180ms var(--ease-out);
 }
 
@@ -383,7 +384,7 @@ input {
   gap: var(--sp-2);
   overflow-x: auto;
   padding-bottom: var(--sp-1);
-  margin-bottom: var(--sp-5);
+  margin-bottom: var(--sp-4);
   scrollbar-width: none;
 }
 
@@ -393,7 +394,7 @@ input {
 
 .saved-pill {
   flex: none;
-  min-height: 40px;
+  min-height: 38px;
   padding: 0 var(--sp-3);
   border-radius: var(--r-pill);
   border: 1px solid var(--hairline);
@@ -409,7 +410,7 @@ input {
 }
 
 .home-section {
-  margin-bottom: var(--sp-5);
+  margin-bottom: var(--sp-4);
 }
 
 /* Quick picks: 6 compact flat rows, no boxes around the list */
@@ -419,8 +420,8 @@ input {
 }
 
 .quick-row {
-  min-height: 52px;
-  padding: var(--sp-2) 0;
+  min-height: 46px;
+  padding: 6px 0;
   border: 0;
   border-bottom: 1px solid var(--hairline);
   background: transparent;
@@ -1294,9 +1295,15 @@ input {
 .cap-meter__head {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: var(--sp-2);
   font-size: 0.875rem;
   font-weight: 600;
+}
+
+.cap-meter__head .tabular {
+  white-space: nowrap;
+  flex: none;
 }
 
 .cap-meter__bar {
@@ -1563,7 +1570,7 @@ input {
   border: 0;
   background: transparent;
   outline: none;
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
 }
 
 .search-box__btn {
@@ -1587,10 +1594,8 @@ input {
 /* Full-Height Search Suggestions Sheet Above Dock */
 .search-sheet {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: calc(var(--dock-height) + env(safe-area-inset-bottom) - 4px);
+  inset: 0;
+  padding-bottom: calc(var(--dock-height) + env(safe-area-inset-bottom));
   z-index: 35;
   background-color: var(--canvas);
   display: flex;

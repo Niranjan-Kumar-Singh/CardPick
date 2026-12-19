@@ -21,7 +21,7 @@ const QUICK_PICKS: QuickPick[] = [
   { label: 'Amazon', query: 'Amazon', icon: 'cart' },
   { label: 'UPI at a shop', query: 'Kirana', icon: 'store', channel: 'upi' },
   { label: 'Electricity', query: 'Electricity bill', icon: 'bolt' },
-  { label: 'Clothes', query: 'Clothing store', icon: 'shirt' },
+  { label: 'Myntra', query: 'Myntra', icon: 'shirt' },
 ];
 
 interface HomeViewProps {

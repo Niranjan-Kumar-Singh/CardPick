@@ -132,7 +132,9 @@ export function ResultView({
 
         <div class="result-header__title-wrap">
           <h1 class="result-title">{title}</h1>
-          {merchantName && <p class="result-category">{result.category.label}</p>}
+          {merchantName && result.category.label.toLowerCase() !== title.toLowerCase() && (
+            <p class="result-category">{result.category.label}</p>
+          )}
         </div>
 
         <div class="result-header__actions">
@@ -334,7 +336,7 @@ export function ResultView({
               onLogSpend(cap.capGroup, amount, title);
             }}
           >
-            {COPY.result.logSpend} ({formatRupees(amount)})
+            {COPY.result.logSpend}
           </button>
         )}
       </div>
