@@ -15,19 +15,19 @@ interface CardArtProps {
 function CardPattern({ cardId, accent }: { cardId: string; accent: string }) {
   switch (cardId) {
     case 'axis':
-      // Soft ribbon curve
+      // Soft ribbon curve (kept in lower band so hero text stays legible)
       return (
         <svg class="card-art__pattern" viewBox="0 0 320 202" preserveAspectRatio="none" aria-hidden="true">
           <path
-            d="M-20 155 C 70 85, 190 190, 340 45 L 340 210 L -20 210 Z"
+            d="M-20 170 C 75 118, 195 196, 340 88 L 340 210 L -20 210 Z"
             fill={accent}
             fill-opacity="0.14"
           />
           <path
-            d="M-20 175 C 85 110, 210 195, 340 78"
+            d="M-20 184 C 85 138, 210 200, 340 112"
             fill="none"
             stroke={accent}
-            stroke-opacity="0.34"
+            stroke-opacity="0.28"
             stroke-width="2"
           />
         </svg>
@@ -41,12 +41,12 @@ function CardPattern({ cardId, accent }: { cardId: string; accent: string }) {
         </svg>
       );
     case 'power':
-      // Flowing green lines
+      // Flowing green lines in lower half for crisp contrast behind hero copy
       return (
         <svg class="card-art__pattern" viewBox="0 0 320 202" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M-10 132 Q 95 76, 185 124 T 340 74" fill="none" stroke={accent} stroke-opacity="0.32" stroke-width="2" />
-          <path d="M-10 154 Q 105 98, 195 144 T 340 96" fill="none" stroke={accent} stroke-opacity="0.22" stroke-width="1.6" />
-          <path d="M-10 176 Q 115 120, 205 164 T 340 118" fill="none" stroke={accent} stroke-opacity="0.15" stroke-width="1.4" />
+          <path d="M-10 156 Q 95 118, 185 152 T 340 114" fill="none" stroke={accent} stroke-opacity="0.24" stroke-width="1.8" />
+          <path d="M-10 174 Q 105 136, 195 170 T 340 134" fill="none" stroke={accent} stroke-opacity="0.18" stroke-width="1.5" />
+          <path d="M-10 190 Q 115 154, 205 186 T 340 152" fill="none" stroke={accent} stroke-opacity="0.12" stroke-width="1.3" />
         </svg>
       );
     case 'goldx':
@@ -125,6 +125,7 @@ export function CardArt({
       onPointerLeave={handlePointerLeave}
     >
       <CardPattern cardId={card.id} accent={accent} />
+      <div class="card-art__scrim" aria-hidden="true" />
       <div class="card-art__gloss" aria-hidden="true" />
 
       <div class="card-art__top">

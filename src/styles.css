@@ -463,6 +463,7 @@ input {
   height: 36px;
   border-radius: 12px;
   background: var(--surface);
+  border: 1px solid var(--hairline);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -511,7 +512,7 @@ input {
 }
 
 .wallet-carousel__slide {
-  flex: 0 0 78%;
+  flex: 0 0 82%;
   scroll-snap-align: start;
   padding: 0;
   border: 0;
@@ -592,6 +593,13 @@ input {
   pointer-events: none;
 }
 
+.card-art__scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.04) 24%, rgba(0, 0, 0, 0.28) 100%);
+}
+
 .card-art__gloss {
   position: absolute;
   inset: 0;
@@ -625,38 +633,55 @@ input {
 
 .card-art__top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--sp-2);
+  gap: 8px;
 }
 
 .card-art__identity {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
 }
 
 .card-art__name {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 1rem;
+  font-size: clamp(0.8125rem, 3.2vw, 0.96875rem);
   letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-art--hero .card-art__name {
+  font-size: clamp(0.9375rem, 4vw, 1.0625rem);
 }
 
 .card-art__virtual-tag {
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: var(--r-pill);
   background: rgba(0, 0, 0, 0.28);
+  white-space: nowrap;
+  flex: none;
 }
 
 .card-art__network {
-  font-size: 0.8125rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  opacity: 0.9;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.96);
+  white-space: nowrap;
   flex: none;
 }
 
@@ -987,7 +1012,10 @@ input {
 
 .backup-mini__reward {
   font-size: 0.8125rem;
+  font-weight: 600;
   color: var(--text-secondary);
+  white-space: nowrap;
+  flex: none;
 }
 
 /* Callouts (Perks, Warnings, States) */
@@ -1702,6 +1730,7 @@ input {
   height: 36px;
   border-radius: 12px;
   background: var(--surface);
+  border: 1px solid var(--hairline);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2035,7 +2064,14 @@ input {
   .toggle-switch__thumb,
   .cap-meter__fill,
   .card-art__cap-fill,
-  .card-art__gloss {
+  .card-art__scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.04) 24%, rgba(0, 0, 0, 0.28) 100%);
+}
+
+.card-art__gloss {
     animation: none;
     transition: none;
   }

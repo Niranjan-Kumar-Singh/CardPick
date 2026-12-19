@@ -314,7 +314,7 @@ export function ResultView({
                 </div>
                 <div class="backup-mini__metrics tabular">
                   <span class="backup-mini__rate">{formatRate(b.rate)}</span>
-                  {amount && (
+                  {typeof amount === 'number' && amount > 0 && (
                     <span class="backup-mini__reward">{formatRupees(b.reward, true)}</span>
                   )}
                 </div>

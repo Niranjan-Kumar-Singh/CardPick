@@ -168,7 +168,8 @@ export function SearchSheet({
                       hit.winner && !hit.winner.avoid && !hit.winner.none
                         ? {
                             background: `color-mix(in srgb, ${hit.winner.accent} 16%, var(--surface))`,
-                            color: hit.winner.accent,
+                            borderColor: `color-mix(in srgb, ${hit.winner.accent} 34%, var(--hairline))`,
+                            color: `color-mix(in srgb, ${hit.winner.accent} 44%, var(--text))`,
                           }
                         : undefined
                     }

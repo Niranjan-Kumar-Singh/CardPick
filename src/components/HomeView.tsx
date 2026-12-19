@@ -17,7 +17,7 @@ export interface QuickPick {
 
 const QUICK_PICKS: QuickPick[] = [
   { label: 'Blinkit', query: 'Blinkit', icon: 'basket' },
-  { label: 'Zomato', query: 'Zomato', icon: 'bag' },
+  { label: 'Zomato', query: 'Zomato', icon: 'fork' },
   { label: 'Amazon', query: 'Amazon', icon: 'cart' },
   { label: 'UPI at a shop', query: 'Kirana', icon: 'store', channel: 'upi' },
   { label: 'Electricity', query: 'Electricity bill', icon: 'bolt' },
@@ -145,6 +145,7 @@ export function HomeView({
                 })
               : null;
             const win = res?.winner;
+            const winAccent = win ? getCardAccent(win.card) : undefined;
 
             return (
               <button
@@ -153,7 +154,18 @@ export function HomeView({
                 class="quick-row"
                 onClick={() => onSelectQuick(pick)}
               >
-                <span class="quick-row__avatar">
+                <span
+                  class="quick-row__avatar"
+                  style={
+                    winAccent
+                      ? {
+                          background: `color-mix(in srgb, ${winAccent} 16%, var(--surface))`,
+                          borderColor: `color-mix(in srgb, ${winAccent} 34%, var(--hairline))`,
+                          color: `color-mix(in srgb, ${winAccent} 44%, var(--text))`,
+                        }
+                      : undefined
+                  }
+                >
                   <CategoryIcon icon={pick.icon} size={18} />
                 </span>
                 <span class="quick-row__label">{pick.label}</span>
