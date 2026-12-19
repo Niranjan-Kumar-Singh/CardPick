@@ -1,0 +1,136 @@
+<svg width="1200" height="440" viewBox="0 0 1200 440" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CardPick 3D card stack banner showcasing GoldX, Power+, Millennia, Axis REWARDS, and GoldX UPI">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1200" y2="440" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A0B10" />
+      <stop offset="55%" stop-color="#0F141D" />
+      <stop offset="100%" stop-color="#091C16" />
+    </linearGradient>
+    <radialGradient id="glowMint" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(860 215) rotate(135) scale(360 240)">
+      <stop offset="0%" stop-color="#3DF2A6" stop-opacity="0.26" />
+      <stop offset="60%" stop-color="#C6F432" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#0A0B10" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="goldxGrad" x1="0" y1="0" x2="320" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14181F" />
+      <stop offset="100%" stop-color="#222A22" />
+    </linearGradient>
+    <linearGradient id="goldxStripe" x1="0" y1="0" x2="0" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3DF2A6" />
+      <stop offset="100%" stop-color="#C6F432" />
+    </linearGradient>
+    <linearGradient id="powerGrad" x1="0" y1="0" x2="310" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B2E22" />
+      <stop offset="100%" stop-color="#116649" />
+    </linearGradient>
+    <linearGradient id="millenniaGrad" x1="0" y1="0" x2="300" y2="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4A171B" />
+      <stop offset="100%" stop-color="#9A2E20" />
+    </linearGradient>
+    <linearGradient id="axisGrad" x1="0" y1="0" x2="290" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#26102C" />
+      <stop offset="100%" stop-color="#6B1D5C" />
+    </linearGradient>
+    <linearGradient id="chipGold" x1="0" y1="0" x2="36" y2="26" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F7E29B" />
+      <stop offset="1" stop-color="#C89B2E" />
+    </linearGradient>
+    <filter id="cardShadow" x="-15%" y="-15%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="16" flood-color="#000000" flood-opacity="0.52" />
+    </filter>
+  </defs>
+
+  <rect width="1200" height="440" rx="28" fill="url(#bgGrad)" />
+  <rect x="0.75" y="0.75" width="1198.5" height="438.5" rx="27.25" stroke="rgba(255,255,255,0.08)" stroke-width="1.5" />
+  <rect width="1200" height="440" rx="28" fill="url(#glowMint)" />
+
+  <!-- Subtle architectural grid lines -->
+  <g stroke="rgba(255,255,255,0.03)" stroke-width="1">
+    <line x1="600" y1="0" x2="600" y2="440" />
+    <line x1="0" y1="220" x2="1200" y2="220" />
+    <circle cx="885" cy="220" r="175" />
+    <circle cx="885" cy="220" r="245" />
+  </g>
+
+  <!-- Left brand & headline column -->
+  <g transform="translate(64, 82)">
+    <rect x="0" y="0" width="44" height="34" rx="9" fill="#0B241C" stroke="rgba(93,242,176,0.45)" stroke-width="1.4" />
+    <path d="M12.5 17.5 L18.2 23.2 L31.5 10.5" stroke="#5DF2B0" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="58" y="25" fill="#F4F5FA" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="24" font-weight="700" letter-spacing="-0.4">CardPick</text>
+
+    <text x="0" y="96" fill="#F4F5FA" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="46" font-weight="800" letter-spacing="-1.2">
+      Right card in
+    </text>
+    <text x="0" y="150" fill="#3DF2A6" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="46" font-weight="800" letter-spacing="-1.2">
+      under 5 seconds.
+    </text>
+
+    <text x="0" y="198" fill="#9AA0B4" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="18" font-weight="500">
+      Offline-first PWA  •  Zero tracking  •  1,230+ merchants &amp; keywords
+    </text>
+
+    <!-- Feature pills -->
+    <g transform="translate(0, 232)">
+      <rect x="0" y="0" width="136" height="34" rx="17" fill="#13151D" stroke="rgba(255,255,255,0.12)" />
+      <circle cx="18" cy="17" r="4.5" fill="#C6F432" />
+      <text x="31" y="22" fill="#F4F5FA" font-family="system-ui, sans-serif" font-size="13.5" font-weight="600">5-card engine</text>
+
+      <rect x="148" y="0" width="144" height="34" rx="17" fill="#13151D" stroke="rgba(255,255,255,0.12)" />
+      <circle cx="166" cy="17" r="4.5" fill="#3DF2A6" />
+      <text x="179" y="22" fill="#F4F5FA" font-family="system-ui, sans-serif" font-size="13.5" font-weight="600">Monthly caps</text>
+
+      <rect x="304" y="0" width="148" height="34" rx="17" fill="#13151D" stroke="rgba(255,255,255,0.12)" />
+      <circle cx="322" cy="17" r="4.5" fill="#FF7A45" />
+      <text x="335" y="22" fill="#F4F5FA" font-family="system-ui, sans-serif" font-size="13.5" font-weight="600">Learns your words</text>
+    </g>
+  </g>
+
+  <!-- Right 3D perspective card deck -->
+  <!-- Card 4 (Back): Axis Bank REWARDS -->
+  <g transform="translate(730, 56) rotate(-9)" filter="url(#cardShadow)">
+    <rect width="290" height="182" rx="20" fill="url(#axisGrad)" stroke="rgba(255,95,162,0.45)" stroke-width="1.2" />
+    <path d="M-10 152 C70 105, 175 170, 300 84 L300 182 L-10 182 Z" fill="#FF5FA2" fill-opacity="0.16" />
+    <text x="18" y="30" fill="#FFFFFF" font-family="system-ui, sans-serif" font-size="13.5" font-weight="700">Axis Bank REWARDS</text>
+    <rect x="182" y="14" width="92" height="22" rx="11" fill="rgba(255,255,255,0.14)" />
+    <text x="228" y="29" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, sans-serif" font-size="10.5" font-weight="600">American Express</text>
+    <text x="18" y="106" fill="#FF5FA2" font-family="system-ui, sans-serif" font-size="38" font-weight="800">3.2%</text>
+    <text x="18" y="160" fill="rgba(255,255,255,0.8)" font-family="system-ui, sans-serif" font-size="12" font-weight="600">Apparel &amp; stores</text>
+  </g>
+
+  <!-- Card 3: IDFC FIRST Millennia -->
+  <g transform="translate(768, 92) rotate(-3)" filter="url(#cardShadow)">
+    <rect width="300" height="188" rx="20" fill="url(#millenniaGrad)" stroke="rgba(255,122,69,0.48)" stroke-width="1.2" />
+    <circle cx="248" cy="48" r="68" fill="#FF7A45" fill-opacity="0.18" />
+    <text x="20" y="32" fill="#FFFFFF" font-family="system-ui, sans-serif" font-size="14" font-weight="700">IDFC FIRST Millennia</text>
+    <rect x="234" y="15" width="48" height="22" rx="11" fill="rgba(255,255,255,0.14)" />
+    <text x="258" y="30" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, sans-serif" font-size="11" font-weight="600">Visa</text>
+    <text x="20" y="112" fill="#FF7A45" font-family="system-ui, sans-serif" font-size="40" font-weight="800">1.25%</text>
+    <text x="20" y="166" fill="rgba(255,255,255,0.84)" font-family="system-ui, sans-serif" font-size="12.5" font-weight="600">Dining &amp; flights</text>
+  </g>
+
+  <!-- Card 2: IDFC FIRST Power+ -->
+  <g transform="translate(790, 146) rotate(4)" filter="url(#cardShadow)">
+    <rect width="310" height="194" rx="20" fill="url(#powerGrad)" stroke="rgba(61,242,166,0.55)" stroke-width="1.4" />
+    <path d="M-8 148 Q 95 112, 185 144 T 320 110" fill="none" stroke="#3DF2A6" stroke-opacity="0.32" stroke-width="2" />
+    <text x="20" y="34" fill="#FFFFFF" font-family="system-ui, sans-serif" font-size="14.5" font-weight="700">IDFC FIRST Power+</text>
+    <rect x="234" y="16" width="58" height="22" rx="11" fill="rgba(255,255,255,0.16)" />
+    <text x="263" y="31" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, sans-serif" font-size="11" font-weight="600">RuPay</text>
+    <rect x="20" y="54" width="34" height="24" rx="5" fill="url(#chipGold)" />
+    <text x="20" y="132" fill="#3DF2A6" font-family="system-ui, sans-serif" font-size="46" font-weight="800">5%</text>
+    <text x="20" y="170" fill="rgba(255,255,255,0.88)" font-family="system-ui, sans-serif" font-size="12.5" font-weight="600">Groceries, bills, fuel &amp; FASTag</text>
+    <rect x="0" y="190" width="210" height="4" rx="2" fill="#3DF2A6" />
+  </g>
+
+  <!-- Card 1 (Front): BOB Uni GoldX + Virtual UPI Badge -->
+  <g transform="translate(722, 212) rotate(-2)" filter="url(#cardShadow)">
+    <rect width="320" height="196" rx="22" fill="url(#goldxGrad)" stroke="rgba(198,244,50,0.58)" stroke-width="1.5" />
+    <rect x="276" y="0" width="15" height="196" fill="url(#goldxStripe)" opacity="0.9" />
+    <rect x="297" y="0" width="5" height="196" fill="url(#goldxStripe)" opacity="0.45" />
+    <rect width="320" height="196" rx="22" fill="rgba(255,255,255,0.02)" />
+    <text x="22" y="34" fill="#FFFFFF" font-family="system-ui, sans-serif" font-size="15.5" font-weight="700">BOB Uni GoldX</text>
+    <rect x="210" y="17" width="48" height="22" rx="11" fill="rgba(255,255,255,0.16)" />
+    <text x="234" y="32" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, sans-serif" font-size="11" font-weight="600">Visa</text>
+    <rect x="22" y="54" width="34" height="24" rx="5" fill="url(#chipGold)" />
+    <text x="22" y="132" fill="#C6F432" font-family="system-ui, sans-serif" font-size="48" font-weight="800">1–5%</text>
+    <text x="22" y="168" fill="rgba(255,255,255,0.9)" font-family="system-ui, sans-serif" font-size="13" font-weight="600">Everyday default  •  + GoldX UPI virtual</text>
+  </g>
+</svg>

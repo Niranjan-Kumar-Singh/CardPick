@@ -1,41 +1,141 @@
+<p align="center">
+  <img src="docs/cardpick-3d-banner.svg" alt="CardPick — Offline-first credit card chooser PWA showcase" width="100%" />
+</p>
+
+<p align="center">
+  <a href="https://personalcardpick.vercel.app/"><img src="https://img.shields.io/badge/Live%20PWA-personalcardpick.vercel.app-0F6B4A?style=flat-square" alt="Live App" /></a>
+  <img src="https://img.shields.io/badge/Stack-Preact%20%2B%20TypeScript%20%2B%20Vite-13151D?style=flat-square" alt="Stack" />
+  <img src="https://img.shields.io/badge/Offline-100%25%20Service%20Worker%20%2B%20Self--Hosted%20Fonts-116649?style=flat-square" alt="Offline Ready" />
+  <img src="https://img.shields.io/badge/Tests-93%20Passing%20(Vitest)-059669?style=flat-square" alt="Tests Passing" />
+</p>
+
 # CardPick
 
-> Pick the right credit card at checkout in under 5 seconds — offline-first, thumb-first, and zero tracking.
+Pick the right credit card at a billing counter or app checkout in under 5 seconds — offline-first, one-handed, and 100% private.
 
-CardPick is a personal credit card chooser PWA built for one-handed use in a shop queue or app checkout. Type or tap where you are paying, toggle **Card** or **UPI**, optionally enter an amount, and immediately see the winning card, reward rate, rupee return, backup cards, perks, and warnings.
+Type any shop, brand, app, or everyday phrase (like *"milk"*, *"shoes"*, *"recharge"*, or typos like *"zomtao"*), toggle **Card** or **UPI**, optionally enter an amount, and see the winning card, reward rate, exact rupee return, cap progress, backups, and warnings immediately.
 
 ---
 
-## Key Features
+## System Architecture & Data Flow
 
-- **Instant Fuzzy Search:** Matches merchant names, aliases, and categories while tolerating typos (for example `zomtao` -> `Zomato`), plus optional Web Speech voice input where supported.
-- **Exact Reward & Cap Engine:** Computes effective rewards with monthly spend caps, post-cap fallback rates, minimum transaction thresholds, `limit_group` collapsing, and confidence markers.
-- **Colour-First Thumb Layout:** The screen takes on the winning card's theme colour for instant recognition, with the result at the top and search + controls anchored at the bottom.
-- **Wallet & Cap Tracker:** Toggle cards on/off in **My cards**, track monthly cap meters with automatic billing-cycle rollover, and log spends in one tap.
-- **100% Offline & Private:** Self-hosted `woff2` fonts, precached app shell, stale-while-revalidate `cards.json` with update toast, `localStorage` state export/import, and zero network calls, cookies, analytics, or card numbers.
+CardPick runs entirely on-device. Both rule data ([`public/data/cards.json`](public/data/cards.json)) and the local search index ([`public/data/search_data.json`](public/data/search_data.json)) are pre-fetched on load and precached by the Service Worker for instant cold offline launches.
+
+```mermaid
+flowchart LR
+    U["User Input (Query, Channel, Amount)"] --> R["History API Router"]
+    R --> App["Preact App Shell"]
+
+    subgraph LocalData ["Offline Precached Data"]
+        C["cards.json (5 Cards, 23 Categories, Caps)"]
+        S["search_data.json (313 Merchants, 924 Keywords)"]
+        LS["localStorage (Caps, Pins, Custom Words)"]
+    end
+
+    App --> IDX["In-Memory Search Index"]
+    C --> IDX
+    S --> IDX
+    LS --> IDX
+
+    IDX --> ENG["Deterministic Ranking Engine"]
+    C --> ENG
+    LS --> ENG
+    ENG --> UI["Result Card, Rupees Back, Cap Meter & Backup Row"]
+    SW["Service Worker (Stale-While-Revalidate)"] --> C
+    SW --> S
+```
+
+---
+
+## Local Smart Search & Learning Flow
+
+When a query matches multiple merchants or everyday words, CardPick scores custom aliases, exact merchant/alias names, keywords, prefixes, multi-word voting, and safe typo tolerance (`>= 5` characters). Unknown terms never leave the phone — the fallback card recommends **GoldX 1%** as a safe guess and lets you teach CardPick the category in one tap.
+
+```mermaid
+flowchart TD
+    Q["User types query"] --> N["Normalize (lowercase, strip accents and punctuation)"]
+    N --> CA{"In My Words (customAliases)?"}
+    CA -- Yes --> HIT["Top match (Score 1200)"]
+    CA -- No --> EM{"Exact Merchant / Keyword / Alias?"}
+    EM -- Yes --> HIT
+    EM -- No --> SUB{"Prefix, Multi-word, or >=5-char Typo Match?"}
+    SUB -- Yes --> DYM{"Top 2 categories close in score?"}
+    DYM -- Yes --> CHIPS["Show Disambiguation + Sorted Matches"]
+    DYM -- No --> HIT
+    SUB -- No --> NF["Not Found Card (Logged Locally, Max 50)"]
+    NF --> BG["Best Guess: GoldX 1% (Default)"]
+    NF --> TEACH["Tap Category Chip -> Save to My Words + Open Result"]
+```
+
+---
+
+## Why CardPick Does Not Call Any External AI Service
+
+CardPick is intentionally **100% AI-API-free** by design:
+
+1. **Zero-Latency Checkout Speed:** At a basement supermarket or petrol pump with one bar of signal, network round-trips take seconds or fail completely. In-memory lookup across 313+ merchants and 924 keywords runs in **< 2 ms offline**.
+2. **Complete Privacy:** What you buy, where you shop, and how much you spend stays in your browser's `localStorage` (`"Nothing leaves this phone."`).
+3. **Deterministic Reward Accuracy:** Financial rules (`min_txn`, monthly spend caps, `limit_group` sharing, exclusions like rent/fees/wallet loads) cannot hallucinate. Every rule is backed by automated Vitest unit tests (`93/93` passing).
+4. **Learn Once Locally:** If you pay somewhere unfamiliar (e.g. a local bakery name), tapping one category chip saves it to **My words** (`customAliases`) so CardPick recognizes it immediately forever after.
 
 ---
 
 ## The Five Cards
 
-| Card | Network | Form | Primary Role |
+| Card | Network | Form | Role & Best Categories |
 |---|---|---|---|
 | **BOB Uni GoldX** | Visa | Physical | Everyday default (`1%` general, `5%` Uni Store) |
-| **BOB Uni GoldX UPI** | RuPay | Virtual | Merchant UPI QR payments (shares limit with GoldX) |
+| **BOB Uni GoldX UPI** | RuPay | Virtual | Merchant QR & UPI checkouts (shares cap/limit with GoldX) |
 | **IDFC FIRST Power+** | RuPay | Physical | Groceries, utility bills, FASTag & HPCL fuel (`5%`) |
-| **IDFC FIRST Millennia** | Visa | Physical | Dining & flights/hotels (`1.25%`) |
+| **IDFC FIRST Millennia** | Visa | Physical | Dining & flights / travel (`1.25%`) |
 | **Axis Bank REWARDS** | American Express | Physical | Apparel & department stores (`3.2%`) |
 
-**Quick memory rule:** `G` = GoldX for General spends, `P` = Power+ for Provisions, `M` = Millennia for Meals and Miles, `A` = Axis for Apparel. When unsure, use **GoldX**. For UPI at shops, use **GoldX UPI**.
+> **Memory shortcut:** When unsure, use **GoldX** (`1%`). Scanning a merchant UPI QR at a shop? Use **GoldX UPI**.
 
 ---
 
-## Tech Stack
+## Key Features
 
-- **UI:** Preact + TypeScript + plain CSS with custom properties
-- **Fonts:** Self-hosted `@fontsource/bricolage-grotesque` & `@fontsource/figtree` (latin `.woff2`, 100% offline)
-- **Build & Test:** Vite + Vitest (23 acceptance & engine unit tests)
-- **Hosting:** Static site + Service Worker (`vercel.json` configured)
+- **Native Back Button & Deep Links:** History-backed navigation (`history.pushState` / `replaceState`) across Home, Result (`/?m=...&ch=...&amt=...`), Search sheet, Browse, Cheat sheet, Why this card, My cards, and Settings — plus double-back exit confirmation in installed standalone mode.
+- **Smart Local Search:** Understands brand names (*Blinkit*, *Bata*, *Zomato*), common terms (*milk*, *petrol*, *sneakers*, *dental*), Hinglish/everyday phrases (*kirana*, *medical store*, *light bill*), ambiguous hints (*"Did you mean"*), and typos (*zomtao*, *flpikart*).
+- **Self-Teaching & Exportable Words:** Unmatched queries surface a friendly fallback with **Best guess (GoldX 1%)**, 6 suggested categories, **My words** management, and a **Copy unmatched searches** helper to expand your dictionary later.
+- **Cap Meters & Billing Cycle Rollover:** Track spent amounts per monthly billing cycle with one-tap **Log this spend** + **Undo**, and JSON backup/restore.
+- **Mobile-First Craft:** `16px+` inputs (no auto-zoom), `visualViewport` soft-keyboard dock tracking, dark/light AA contrast, dynamic `<meta name="theme-color">`, reduced-motion support, and clipboard execCommand fallback.
+
+---
+
+## Extending Search (`public/data/search_data.json`)
+
+[`public/data/search_data.json`](public/data/search_data.json) powers extended merchants, everyday keywords, category overrides, and result callout notes without changing engine code:
+
+1. **Add a merchant/shop/app** under `"merchants"`:
+   ```json
+   {
+     "name": "Blue Tokai",
+     "aliases": ["bluetokai", "coffee", "cafe"],
+     "category": "dining",
+     "kind": "shop"
+   }
+   ```
+   (`kind` is one of `"app"`, `"shop"`, `"web"`, `"bill"`.)
+2. **Add everyday keywords** under `"keywords.<categoryId>"`:
+   ```json
+   "dining": ["coffee", "cafe", "bakery", "tiffin", "ice cream"]
+   ```
+3. **Move a merchant category override** under `"move"`, or add a Result warning/note under `"notes"`.
+4. **Collect missing words from your phone:** In CardPick, open **Settings -> Copy unmatched searches**, review words you searched that were missing, and add them to `search_data.json`.
+5. Run `npm test && npm run build` and push to update all devices automatically via the Service Worker.
+
+---
+
+## Updating Card Rules (`public/data/cards.json`)
+
+[`public/data/cards.json`](public/data/cards.json) is the single source of truth for reward rates, exclusions, caps, and perks:
+
+1. Update rules/rates in [`public/data/cards.json`](public/data/cards.json).
+2. Bump `meta.data_version` and `meta.last_verified`.
+3. Run `npm test` and `npm run build` to verify all engine & acceptance rules pass.
+4. Deploy/push. When CardPick reloads data online, an **"New card data ready. Reload to use it."** toast lets you apply updates in one tap.
 
 ---
 
@@ -43,43 +143,8 @@ CardPick is a personal credit card chooser PWA built for one-handed use in a sho
 
 ```bash
 npm install
-npm test        # Run all 23 engine & acceptance tests
-npm run typecheck
-npm run build   # Build production bundle into dist/
-npm run preview # Preview production build locally
+npm test          # Run all 93 ranking, cap, and smart-search tests
+npm run typecheck # Run TypeScript strict typecheck
+npm run build     # Build optimized bundle + precache manifest into dist/
+npm run preview   # Preview production build locally on 127.0.0.1:4173
 ```
-
----
-
-## Install on Your Phone
-
-### Android (Chrome)
-1. Open the deployed HTTPS URL in Chrome.
-2. Tap **Add to home screen** in the prompt (or **Settings -> Add to home screen**, or Chrome menu -> **Add to home screen**).
-3. Launch CardPick from the home screen icon. Long-press the icon for quick shortcuts: **UPI at a shop**, **Groceries**, **Eating out**, and **My cards**.
-
-### iPhone (Safari)
-1. Open the deployed HTTPS URL in Safari.
-2. Tap the **Share** button.
-3. Tap **Add to Home Screen**, then **Add**.
-
----
-
-## Updating Card Rules (`cards.json`)
-
-[`public/data/cards.json`](public/data/cards.json) is the single source of truth for card rules, merchants, caps, and perks read at runtime.
-
-1. Edit `public/data/cards.json`.
-2. Bump `meta.data_version` and `meta.last_verified` (for example `"2027-01-15"`).
-3. Run `npm test` and `npm run build` to verify all rules pass.
-4. Push to GitHub / redeploy to Vercel.
-5. Open CardPick on your phone while online; when the toast **"New card data ready. Reload to use it."** appears, tap **Reload**.
-
----
-
-## Deploying to Vercel
-
-1. Push this repository to GitHub.
-2. In Vercel, click **Add New Project** and import the repository.
-3. Vercel automatically uses `npm run build` and `dist` as the output directory.
-4. [`vercel.json`](vercel.json) serves `/sw.js`, `/manifest.webmanifest`, and `/data/cards.json` with `Cache-Control: no-cache`, and caches hashed `/assets/*` for one year.

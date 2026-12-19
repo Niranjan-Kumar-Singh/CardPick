@@ -808,6 +808,10 @@ input {
   text-overflow: ellipsis;
 }
 
+.result-title:focus {
+  outline: none;
+}
+
 .result-category {
   margin: 2px 0 0;
   font-size: 0.8125rem;
@@ -1560,7 +1564,7 @@ input {
   z-index: 40;
   background-color: var(--canvas);
   border-top: 1px solid var(--hairline);
-  padding: 10px var(--sp-4) max(10px, env(safe-area-inset-bottom));
+  padding: 10px 12px max(10px, env(safe-area-inset-bottom));
 }
 
 .app-dock__row {
@@ -1568,7 +1572,7 @@ input {
   margin: 0 auto;
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 6px;
 }
 
 .app-dock__search {
@@ -1579,7 +1583,7 @@ input {
 .app-dock__actions {
   display: flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: 4px;
   flex: none;
 }
 
@@ -1605,9 +1609,9 @@ input {
 .search-box {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-height: 44px;
-  padding: 0 6px 0 12px;
+  padding: 0 4px 0 10px;
   border-radius: var(--r-pill);
   background: var(--surface);
   border: 1px solid var(--hairline);
