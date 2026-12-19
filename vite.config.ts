@@ -18,6 +18,7 @@ function swPrecachePlugin(): Plugin {
         '/index.html',
         '/manifest.webmanifest',
         '/data/cards.json',
+        '/data/search_data.json',
         ...requiredAssets,
       ];
 
@@ -47,7 +48,7 @@ function swPrecachePlugin(): Plugin {
       const updated = swSource
         .replace('__REQUIRED_URLS__', JSON.stringify(requiredUrls))
         .replace('__ICON_URLS__', JSON.stringify(iconUrls))
-        .replace('cardpick-shell-v2', `cardpick-shell-v2-${version}`);
+        .replace('cardpick-shell-v3', `cardpick-shell-v3-${version}`);
       writeFileSync(swPath, updated, 'utf8');
     },
   };

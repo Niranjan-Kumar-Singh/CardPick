@@ -1,0 +1,3445 @@
+{
+ "version": "2026-12-19",
+ "fallback": {
+  "category": null,
+  "message": "I don't know this one yet. Pick what it is and I will remember it.",
+  "default_card_hint": "When unsure, GoldX."
+ },
+ "move": {
+  "Nykaa": "shopping"
+ },
+ "keywords": {
+  "groceries": [
+   "10 minute delivery",
+   "anda",
+   "atta",
+   "bb daily",
+   "biscuits",
+   "bread",
+   "butter",
+   "chawal",
+   "chicken",
+   "chips",
+   "cleaning supplies",
+   "curd",
+   "dahi",
+   "dairy",
+   "dal",
+   "detergent",
+   "doodh",
+   "eggs",
+   "fish",
+   "flour",
+   "fruits",
+   "garbage bags",
+   "ghee",
+   "groceries",
+   "grocery",
+   "household items",
+   "hypermarket",
+   "instant noodles",
+   "maggi",
+   "masala",
+   "meat",
+   "milk",
+   "monthly grocery",
+   "mutton",
+   "namkeen",
+   "oil",
+   "paneer",
+   "phal",
+   "provisions",
+   "pulses",
+   "quick commerce",
+   "ration",
+   "rice",
+   "sabji",
+   "sabzi",
+   "salt",
+   "seafood",
+   "shampoo",
+   "snacks",
+   "soap",
+   "spices",
+   "staples",
+   "sugar",
+   "supermarket",
+   "tel",
+   "tissue",
+   "toiletries",
+   "toothpaste",
+   "vegetables",
+   "veggies",
+   "weekly grocery"
+  ],
+  "food_delivery": [
+   "cloud kitchen",
+   "delivery app",
+   "food delivery",
+   "food order",
+   "home chef",
+   "late night food",
+   "magic pin",
+   "meal box",
+   "online food",
+   "order food",
+   "ordered breakfast",
+   "ordered dinner",
+   "ordered lunch",
+   "tiffin",
+   "tiffin service"
+  ],
+  "dining": [
+   "bakery",
+   "bar",
+   "birthday dinner",
+   "biryani",
+   "breakfast",
+   "brunch",
+   "buffet",
+   "burger",
+   "cafe",
+   "canteen",
+   "chaat",
+   "chai",
+   "chaiwala",
+   "coffee",
+   "dessert",
+   "dhaba",
+   "dine in",
+   "dining",
+   "dinner",
+   "dosa",
+   "eat out",
+   "eating out",
+   "fast food",
+   "food court",
+   "ice cream",
+   "idli",
+   "juice",
+   "lunch",
+   "mess",
+   "mithai",
+   "momos",
+   "pani puri",
+   "pizza",
+   "pub",
+   "restaurant",
+   "restaurants",
+   "rolls",
+   "sandwich",
+   "shake",
+   "shawarma",
+   "street food",
+   "sweets",
+   "tea",
+   "team lunch",
+   "thali",
+   "treat party"
+  ],
+  "apparel": [
+   "apparel",
+   "blazer",
+   "clothes",
+   "clothing",
+   "department store",
+   "diwali shopping",
+   "dress",
+   "dupatta",
+   "ethnic wear",
+   "fashion",
+   "festive shopping",
+   "formal wear",
+   "garments",
+   "gown",
+   "hoodie",
+   "innerwear",
+   "jacket",
+   "jeans",
+   "kids wear",
+   "kidswear",
+   "kurta",
+   "kurti",
+   "leggings",
+   "lehenga",
+   "lingerie",
+   "mall",
+   "menswear",
+   "pants",
+   "readymade",
+   "salwar",
+   "saree",
+   "sari",
+   "shirt",
+   "shopping mall",
+   "shorts",
+   "socks",
+   "suit",
+   "sweater",
+   "sweatshirt",
+   "t shirt",
+   "t-shirt",
+   "tailoring",
+   "track pants",
+   "trousers",
+   "tshirt",
+   "underwear",
+   "uniform",
+   "western wear",
+   "winter wear",
+   "womenswear"
+  ],
+  "shopping": [
+   "ac",
+   "accessories",
+   "air conditioner",
+   "amazon",
+   "android",
+   "appliances",
+   "baby food",
+   "baby products",
+   "backpack",
+   "badminton",
+   "bag",
+   "bags",
+   "beauty products",
+   "bed",
+   "bedsheet",
+   "belt",
+   "bicycle",
+   "birthday gift",
+   "bluetooth",
+   "book",
+   "books",
+   "boots",
+   "bouquet",
+   "cable",
+   "cake",
+   "camera",
+   "camping",
+   "carpet",
+   "chair",
+   "chappal",
+   "chappals",
+   "charger",
+   "computer",
+   "console",
+   "cookware",
+   "cooler",
+   "cosmetics",
+   "cricket bat",
+   "curtains",
+   "cycle",
+   "deodorant",
+   "diapers",
+   "diary",
+   "dog food",
+   "dumbbells",
+   "earbuds",
+   "earphones",
+   "earrings",
+   "electronics",
+   "fan",
+   "fitness band",
+   "flip flops",
+   "flipkart",
+   "flowers",
+   "football",
+   "footwear",
+   "fridge",
+   "furniture",
+   "gadgets",
+   "geyser",
+   "gift",
+   "gift hamper",
+   "gifts",
+   "goggles",
+   "gold ornaments",
+   "grinder",
+   "gym equipment",
+   "handbag",
+   "hardware",
+   "headphones",
+   "heater",
+   "heels",
+   "helmet",
+   "home decor",
+   "ipad",
+   "iphone",
+   "iron",
+   "jewellery",
+   "jewelry",
+   "keyboard",
+   "kitchenware",
+   "lamp",
+   "laptop",
+   "leather wallet",
+   "lights",
+   "lipstick",
+   "luggage",
+   "makeup",
+   "marketplace",
+   "mattress",
+   "microwave",
+   "mixer",
+   "mobile",
+   "mobile phone",
+   "monitor",
+   "mouse",
+   "necklace",
+   "notebook",
+   "novel",
+   "online shopping",
+   "order online",
+   "oven",
+   "paint",
+   "pc",
+   "pen",
+   "pendrive",
+   "perfume",
+   "pet food",
+   "pet supplies",
+   "phone",
+   "pillow",
+   "power bank",
+   "printer",
+   "purse",
+   "refrigerator",
+   "ring",
+   "sandals",
+   "shelf",
+   "shoe",
+   "shoes",
+   "shopping",
+   "silver",
+   "skincare",
+   "slippers",
+   "smartphone",
+   "smartwatch",
+   "sneaker",
+   "sneakers",
+   "sofa",
+   "speaker",
+   "sports",
+   "ssd",
+   "stationery",
+   "suitcase",
+   "sunglasses",
+   "table",
+   "television",
+   "tent",
+   "textbook",
+   "tools",
+   "toy",
+   "toys",
+   "trekking gear",
+   "tv",
+   "utensils",
+   "vacuum",
+   "wardrobe",
+   "washing machine",
+   "watch",
+   "watches",
+   "yoga mat"
+  ],
+  "local_shops": [
+   "barber",
+   "beauty parlour",
+   "bike service",
+   "car service",
+   "car wash",
+   "carpenter",
+   "cigarette",
+   "cobbler",
+   "corner shop",
+   "courier",
+   "cyber cafe",
+   "darzi",
+   "dhaba shop",
+   "dhobi",
+   "dry cleaning",
+   "electrician",
+   "fitness centre",
+   "flower shop",
+   "fruit vendor",
+   "garage",
+   "general store",
+   "gym",
+   "gym membership",
+   "hair cut",
+   "haircut",
+   "iron wala",
+   "key maker",
+   "kirana",
+   "lamination",
+   "laptop repair",
+   "laundry",
+   "local market",
+   "local shop",
+   "mandi",
+   "massage",
+   "mechanic",
+   "mess charges",
+   "mobile repair",
+   "mochi",
+   "neighbourhood shop",
+   "paan",
+   "packers movers",
+   "painter",
+   "pan shop",
+   "parcel",
+   "parking",
+   "parlour",
+   "pg food",
+   "photocopy",
+   "plumber",
+   "printing",
+   "printout",
+   "provision store",
+   "puncture",
+   "repair",
+   "sabziwala",
+   "salon",
+   "saloon",
+   "shaving",
+   "spa",
+   "sports club",
+   "stationery shop",
+   "street vendor",
+   "sweet shop",
+   "swimming",
+   "tailor",
+   "tapri",
+   "tea stall",
+   "thela",
+   "tyre",
+   "valet",
+   "vegetable vendor",
+   "watch repair",
+   "weekly market",
+   "xerox",
+   "yoga class",
+   "zumba"
+  ],
+  "health": [
+   "ambulance",
+   "ayurveda",
+   "blood test",
+   "check up",
+   "checkup",
+   "chemist",
+   "clinic",
+   "consultation",
+   "contact lens",
+   "counselling",
+   "dental",
+   "dentist",
+   "diagnostic",
+   "doctor",
+   "doctors",
+   "eye",
+   "eye test",
+   "first aid",
+   "glasses",
+   "health products",
+   "homeopathy",
+   "hospital",
+   "lab test",
+   "lens",
+   "mask",
+   "medical",
+   "medical store",
+   "medicine",
+   "medicines",
+   "mri",
+   "nursing home",
+   "optician",
+   "pathology",
+   "pharmacy",
+   "physiotherapy",
+   "protein",
+   "sanitizer",
+   "scan",
+   "spectacles",
+   "supplements",
+   "surgery",
+   "syrup",
+   "tablet",
+   "tablets",
+   "therapy",
+   "vision",
+   "vitamins",
+   "xray"
+  ],
+  "subscriptions": [
+   "adobe",
+   "ai tools",
+   "annual plan",
+   "antivirus",
+   "app store",
+   "apple",
+   "apple music",
+   "audible",
+   "autopay",
+   "canva",
+   "chatgpt",
+   "claude",
+   "dropbox",
+   "duolingo",
+   "ebook",
+   "game",
+   "gaming",
+   "google one",
+   "google play",
+   "hotstar",
+   "icloud",
+   "in app purchase",
+   "jiohotstar",
+   "kindle",
+   "linkedin premium",
+   "membership",
+   "microsoft 365",
+   "monthly plan",
+   "music app",
+   "netflix",
+   "newsletter",
+   "notion",
+   "office 365",
+   "openai",
+   "ott",
+   "play store",
+   "playstation",
+   "prime",
+   "prime video",
+   "recurring",
+   "sony liv",
+   "spotify",
+   "steam",
+   "storage plan",
+   "streaming",
+   "subscription",
+   "subscriptions",
+   "vpn",
+   "xbox",
+   "youtube",
+   "youtube premium",
+   "zee5"
+  ],
+  "movies": [
+   "amusement park",
+   "bookmyshow",
+   "bowling",
+   "cinema",
+   "cinepolis",
+   "comedy show",
+   "concert",
+   "drama",
+   "escape room",
+   "event",
+   "events",
+   "festival",
+   "film",
+   "gaming zone",
+   "gig",
+   "go karting",
+   "imagica",
+   "inox",
+   "ipl ticket",
+   "live show",
+   "match ticket",
+   "movie",
+   "movies",
+   "multiplex",
+   "museum",
+   "paytm insider",
+   "pvr",
+   "standup",
+   "sunburn",
+   "theatre",
+   "theme park",
+   "ticket",
+   "tickets",
+   "water park",
+   "wonderla",
+   "zoo"
+  ],
+  "travel": [
+   "air ticket",
+   "airfare",
+   "airline",
+   "airlines",
+   "airport",
+   "baggage",
+   "booking",
+   "bus booking",
+   "bus ticket",
+   "cruise",
+   "flight",
+   "flight booking",
+   "flights",
+   "guest house",
+   "holiday",
+   "homestay",
+   "hostel",
+   "hotel",
+   "hotel booking",
+   "hotels",
+   "intercity bus",
+   "lodge",
+   "lounge",
+   "package",
+   "resort",
+   "room booking",
+   "seat selection",
+   "sleeper bus",
+   "stay",
+   "tour",
+   "tour package",
+   "travel agent",
+   "travel app",
+   "trip",
+   "vacation",
+   "visa assistance",
+   "volvo",
+   "weekend getaway"
+  ],
+  "railways": [
+   "2ac",
+   "3ac",
+   "express train",
+   "irctc",
+   "platform ticket",
+   "rail",
+   "railway",
+   "railway food",
+   "railway reservation",
+   "railways",
+   "rajdhani",
+   "shatabdi",
+   "sleeper ticket",
+   "tatkal",
+   "train",
+   "train ticket",
+   "trains",
+   "vande bharat"
+  ],
+  "cabs_transit": [
+   "airport cab",
+   "auto",
+   "auto rickshaw",
+   "bike rental",
+   "bike taxi",
+   "boat",
+   "bus",
+   "bus pass",
+   "cab",
+   "cabs",
+   "car rental",
+   "city bus",
+   "commute",
+   "commuting",
+   "e scooter",
+   "ferry",
+   "local bus",
+   "metro",
+   "metro card",
+   "metro recharge",
+   "monthly pass",
+   "office cab",
+   "outstation cab",
+   "rent a bike",
+   "rickshaw",
+   "ride",
+   "ride hailing",
+   "rides",
+   "scooter rental",
+   "self drive",
+   "taxi",
+   "toll free ride",
+   "tram",
+   "transit"
+  ],
+  "utilities": [
+   "bijli",
+   "bill payment",
+   "current bill",
+   "cylinder",
+   "eb bill",
+   "electric bill",
+   "electricity",
+   "electricity bill",
+   "gas",
+   "gas bill",
+   "gas cylinder",
+   "house bill",
+   "light bill",
+   "lpg",
+   "meter",
+   "piped gas",
+   "png",
+   "power bill",
+   "sewage",
+   "society bill",
+   "utilities",
+   "utility",
+   "water",
+   "water bill"
+  ],
+  "recharge": [
+   "airtel",
+   "broadband",
+   "bsnl",
+   "cable tv",
+   "data pack",
+   "dish",
+   "dth",
+   "fiber",
+   "fibre",
+   "idea",
+   "internet",
+   "isd pack",
+   "jio",
+   "landline",
+   "mobile bill",
+   "mobile recharge",
+   "phone bill",
+   "postpaid",
+   "prepaid",
+   "recharge",
+   "roaming",
+   "router",
+   "set top box",
+   "sim",
+   "top up plan",
+   "vi",
+   "vodafone",
+   "wi-fi",
+   "wifi"
+  ],
+  "insurance": [
+   "bike insurance",
+   "car insurance",
+   "endowment",
+   "health insurance",
+   "home insurance",
+   "insurance",
+   "insurance premium",
+   "lic",
+   "life insurance",
+   "mediclaim",
+   "motor insurance",
+   "policy",
+   "premium",
+   "renewal",
+   "term insurance",
+   "travel insurance",
+   "two wheeler insurance",
+   "ulip",
+   "vehicle insurance"
+  ],
+  "fuel_hpcl": [
+   "hindustan petroleum",
+   "hp",
+   "hp pay",
+   "hp petrol",
+   "hp petrol pump",
+   "hp pump",
+   "hpcl"
+  ],
+  "fuel_other": [
+   "bharat petroleum",
+   "bike petrol",
+   "bpcl",
+   "bunker",
+   "car petrol",
+   "cng",
+   "cng pump",
+   "diesel",
+   "electric vehicle charging",
+   "essar",
+   "ev charging",
+   "filling station",
+   "fuel",
+   "fuel surcharge",
+   "gas station",
+   "indian oil",
+   "indianoil",
+   "iocl",
+   "jio bp",
+   "nayara",
+   "petrol",
+   "petrol pump",
+   "reliance petrol",
+   "shell",
+   "top up petrol"
+  ],
+  "fastag": [
+   "expressway",
+   "fast tag",
+   "fastag",
+   "fastag recharge",
+   "highway toll",
+   "netc",
+   "paytm fastag",
+   "toll",
+   "toll charges",
+   "toll plaza",
+   "toll tax"
+  ],
+  "vouchers": [
+   "amazon gift card",
+   "brand voucher",
+   "coupon",
+   "e gift card",
+   "flipkart gift card",
+   "gift card",
+   "gift voucher",
+   "giftcard",
+   "prepaid voucher",
+   "uni app",
+   "uni store",
+   "uni vouchers",
+   "voucher",
+   "vouchers"
+  ],
+  "avoid_rent": [
+   "advance",
+   "broker",
+   "brokerage",
+   "cred rent",
+   "deposit",
+   "flat rent",
+   "hostel fees",
+   "hostel rent",
+   "house rent",
+   "landlord",
+   "maintenance",
+   "maintenance charges",
+   "monthly rent",
+   "nobroker",
+   "office rent",
+   "owner",
+   "pg rent",
+   "rent",
+   "rental payment",
+   "room rent",
+   "security deposit",
+   "shop rent",
+   "society maintenance"
+  ],
+  "avoid_fees": [
+   "admission",
+   "application fee",
+   "bpsc",
+   "byju's",
+   "byjus",
+   "certificate fee",
+   "challan",
+   "coaching",
+   "coaching fee",
+   "college",
+   "college fee",
+   "college fees",
+   "course fee",
+   "coursera",
+   "court fee",
+   "driving licence",
+   "driving license",
+   "education",
+   "epfo",
+   "exam",
+   "exam fee",
+   "exam fees",
+   "fee",
+   "fees",
+   "fine",
+   "form fee",
+   "gate",
+   "government",
+   "government fee",
+   "gst",
+   "income tax",
+   "jee",
+   "municipal",
+   "neet",
+   "online course",
+   "passport",
+   "passport fee",
+   "pf",
+   "physics wallah",
+   "property tax",
+   "railway exam",
+   "registration",
+   "rto",
+   "school",
+   "school fee",
+   "school fees",
+   "semester fee",
+   "ssc",
+   "stamp duty",
+   "stet",
+   "tax",
+   "tet",
+   "traffic fine",
+   "tuition",
+   "tuition fee",
+   "udemy",
+   "unacademy",
+   "university",
+   "upsc",
+   "vedantu",
+   "visa fee"
+  ],
+  "avoid_wallet": [
+   "add money",
+   "amazon pay balance",
+   "atm",
+   "bill payment of credit card",
+   "bitcoin",
+   "borrow",
+   "car loan",
+   "card bill",
+   "cash",
+   "cash advance",
+   "cash withdrawal",
+   "charity",
+   "chit fund",
+   "committee",
+   "credit card bill",
+   "crypto",
+   "demat",
+   "digital gold",
+   "donation",
+   "emi",
+   "fd",
+   "fixed deposit",
+   "forex card",
+   "freecharge",
+   "gift money",
+   "gold coin",
+   "groww",
+   "home loan",
+   "investment",
+   "lend",
+   "loan",
+   "loan repayment",
+   "mf",
+   "mobikwik",
+   "money transfer",
+   "mutual fund",
+   "pay family",
+   "pay friend",
+   "paytm wallet",
+   "personal loan",
+   "phonepe wallet",
+   "pocket money",
+   "salary",
+   "send money",
+   "shares",
+   "sip",
+   "split bill",
+   "stocks",
+   "top up",
+   "transfer",
+   "upstox",
+   "wallet",
+   "wallet top up",
+   "withdrawal",
+   "zerodha"
+  ],
+  "international": [
+   "abroad",
+   "aed",
+   "airbnb abroad",
+   "aliexpress",
+   "amazon.com",
+   "america",
+   "bali",
+   "cross border",
+   "dirham",
+   "dollar",
+   "dubai",
+   "ebay",
+   "etsy",
+   "euro",
+   "europe",
+   "foreign",
+   "foreign currency",
+   "forex",
+   "international",
+   "international transaction",
+   "japan",
+   "london",
+   "overseas",
+   "paris",
+   "pound",
+   "singapore",
+   "thailand",
+   "uk",
+   "usa",
+   "usd"
+  ]
+ },
+ "merchants": [
+  {
+   "name": "JioMart",
+   "aliases": [
+    "jio mart"
+   ],
+   "category": "groceries",
+   "kind": "app"
+  },
+  {
+   "name": "Licious",
+   "aliases": [
+    "meat delivery"
+   ],
+   "category": "groceries",
+   "kind": "app"
+  },
+  {
+   "name": "FreshToHome",
+   "aliases": [
+    "fresh to home",
+    "fish delivery"
+   ],
+   "category": "groceries",
+   "kind": "app"
+  },
+  {
+   "name": "Country Delight",
+   "aliases": [
+    "milk delivery"
+   ],
+   "category": "groceries",
+   "kind": "app"
+  },
+  {
+   "name": "Milkbasket",
+   "aliases": [
+    "milk basket"
+   ],
+   "category": "groceries",
+   "kind": "app"
+  },
+  {
+   "name": "Dunzo",
+   "aliases": [],
+   "category": "groceries",
+   "kind": "app"
+  },
+  {
+   "name": "BB Daily",
+   "aliases": [
+    "bigbasket daily"
+   ],
+   "category": "groceries",
+   "kind": "app"
+  },
+  {
+   "name": "Amazon Fresh",
+   "aliases": [
+    "amazon grocery"
+   ],
+   "category": "groceries",
+   "kind": "app"
+  },
+  {
+   "name": "Flipkart Minutes",
+   "aliases": [
+    "flipkart grocery"
+   ],
+   "category": "groceries",
+   "kind": "app"
+  },
+  {
+   "name": "Spencer's",
+   "aliases": [
+    "spencers"
+   ],
+   "category": "groceries",
+   "kind": "shop"
+  },
+  {
+   "name": "More Retail",
+   "aliases": [
+    "more supermarket"
+   ],
+   "category": "groceries",
+   "kind": "shop"
+  },
+  {
+   "name": "Nature's Basket",
+   "aliases": [
+    "natures basket"
+   ],
+   "category": "groceries",
+   "kind": "shop"
+  },
+  {
+   "name": "Star Bazaar",
+   "aliases": [
+    "star supermarket"
+   ],
+   "category": "groceries",
+   "kind": "shop"
+  },
+  {
+   "name": "Mother Dairy",
+   "aliases": [
+    "mother dairy booth"
+   ],
+   "category": "groceries",
+   "kind": "shop"
+  },
+  {
+   "name": "Amul Parlour",
+   "aliases": [
+    "amul"
+   ],
+   "category": "groceries",
+   "kind": "shop"
+  },
+  {
+   "name": "Easyday",
+   "aliases": [
+    "easy day"
+   ],
+   "category": "groceries",
+   "kind": "shop"
+  },
+  {
+   "name": "Ratnadeep",
+   "aliases": [],
+   "category": "groceries",
+   "kind": "shop"
+  },
+  {
+   "name": "Supermarket",
+   "aliases": [
+    "super market",
+    "hypermarket"
+   ],
+   "category": "groceries",
+   "kind": "shop"
+  },
+  {
+   "name": "Milk booth",
+   "aliases": [
+    "nandini",
+    "aavin",
+    "dairy booth"
+   ],
+   "category": "groceries",
+   "kind": "shop"
+  },
+  {
+   "name": "Magicpin",
+   "aliases": [
+    "magic pin"
+   ],
+   "category": "food_delivery",
+   "kind": "app"
+  },
+  {
+   "name": "Box8",
+   "aliases": [],
+   "category": "food_delivery",
+   "kind": "app"
+  },
+  {
+   "name": "Faasos",
+   "aliases": [],
+   "category": "food_delivery",
+   "kind": "app"
+  },
+  {
+   "name": "Behrouz Biryani",
+   "aliases": [
+    "behrouz"
+   ],
+   "category": "food_delivery",
+   "kind": "app"
+  },
+  {
+   "name": "Ovenstory",
+   "aliases": [
+    "oven story"
+   ],
+   "category": "food_delivery",
+   "kind": "app"
+  },
+  {
+   "name": "FreshMenu",
+   "aliases": [
+    "fresh menu"
+   ],
+   "category": "food_delivery",
+   "kind": "app"
+  },
+  {
+   "name": "Rebel Foods",
+   "aliases": [],
+   "category": "food_delivery",
+   "kind": "app"
+  },
+  {
+   "name": "Swiggy One",
+   "aliases": [
+    "swiggy one"
+   ],
+   "category": "food_delivery",
+   "kind": "app"
+  },
+  {
+   "name": "Zomato Gold",
+   "aliases": [
+    "zomato gold"
+   ],
+   "category": "food_delivery",
+   "kind": "app"
+  },
+  {
+   "name": "KFC",
+   "aliases": [
+    "kentucky"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Burger King",
+   "aliases": [
+    "bk"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Subway",
+   "aliases": [],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Pizza Hut",
+   "aliases": [
+    "pizzahut"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Cafe Coffee Day",
+   "aliases": [
+    "ccd"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Chaayos",
+   "aliases": [],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Third Wave Coffee",
+   "aliases": [
+    "third wave"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Haldiram's",
+   "aliases": [
+    "haldirams"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Barbeque Nation",
+   "aliases": [
+    "bbq nation"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Wow! Momo",
+   "aliases": [
+    "wow momo"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Baskin Robbins",
+   "aliases": [
+    "baskin"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Naturals Ice Cream",
+   "aliases": [
+    "naturals"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Theobroma",
+   "aliases": [],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Chai Point",
+   "aliases": [],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Blue Tokai",
+   "aliases": [],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Bakery",
+   "aliases": [
+    "bakery shop",
+    "cake shop"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Juice shop",
+   "aliases": [
+    "juice centre",
+    "juice center"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Food court",
+   "aliases": [
+    "mall food court"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Biryani house",
+   "aliases": [
+    "biryani",
+    "biryani shop"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Dhaba",
+   "aliases": [
+    "highway dhaba"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "Canteen",
+   "aliases": [
+    "office canteen",
+    "college canteen"
+   ],
+   "category": "dining",
+   "kind": "shop"
+  },
+  {
+   "name": "H&M",
+   "aliases": [
+    "hm"
+   ],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Zara",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Uniqlo",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Fabindia",
+   "aliases": [
+    "fab india"
+   ],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Biba",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "W for Woman",
+   "aliases": [
+    "w"
+   ],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Allen Solly",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Peter England",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Van Heusen",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Louis Philippe",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Raymond",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Levi's",
+   "aliases": [
+    "levis"
+   ],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "US Polo",
+   "aliases": [
+    "us polo assn"
+   ],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Jockey",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Shoppers Stop",
+   "aliases": [
+    "shoppers stop"
+   ],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Brand Factory",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Reliance Trends",
+   "aliases": [
+    "trends"
+   ],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "V-Mart",
+   "aliases": [
+    "vmart"
+   ],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Vishal Mega Mart",
+   "aliases": [
+    "vishal mart"
+   ],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Style Union",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Cotton clothes",
+   "aliases": [
+    "cloth shop",
+    "saree shop",
+    "textile shop"
+   ],
+   "category": "apparel",
+   "kind": "shop"
+  },
+  {
+   "name": "Tata CLiQ Fashion",
+   "aliases": [
+    "cliq fashion"
+   ],
+   "category": "apparel",
+   "kind": "app"
+  },
+  {
+   "name": "Souled Store",
+   "aliases": [
+    "the souled store"
+   ],
+   "category": "apparel",
+   "kind": "app"
+  },
+  {
+   "name": "Bewakoof",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "app"
+  },
+  {
+   "name": "Snitch",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "app"
+  },
+  {
+   "name": "Libas",
+   "aliases": [],
+   "category": "apparel",
+   "kind": "app"
+  },
+  {
+   "name": "Nykaa",
+   "aliases": [
+    "nykaa beauty",
+    "nykaa fashion"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Tata CLiQ",
+   "aliases": [
+    "tata cliq",
+    "cliq"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Snapdeal",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Shopsy",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Lenskart",
+   "aliases": [
+    "lens kart",
+    "eyewear"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Purplle",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Mamaearth",
+   "aliases": [
+    "mama earth"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Boat",
+   "aliases": [
+    "boat lifestyle"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Noise",
+   "aliases": [
+    "noise watch"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Pepperfry",
+   "aliases": [
+    "pepper fry"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Urban Ladder",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Wakefit",
+   "aliases": [
+    "wake fit"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "FirstCry",
+   "aliases": [
+    "first cry"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Ferns N Petals",
+   "aliases": [
+    "fnp"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "IGP",
+   "aliases": [
+    "igp gifts"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Winni",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Supertails",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Heads Up For Tails",
+   "aliases": [
+    "hufft"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "IndiaMART",
+   "aliases": [
+    "indiamart"
+   ],
+   "category": "shopping",
+   "kind": "app"
+  },
+  {
+   "name": "Bata",
+   "aliases": [
+    "bata shoes"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Nike",
+   "aliases": [
+    "nike store"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Adidas",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Puma",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Skechers",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Campus Shoes",
+   "aliases": [
+    "campus"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Woodland",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Crocs",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Liberty Shoes",
+   "aliases": [
+    "liberty"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Metro Shoes",
+   "aliases": [
+    "metro shoes"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Shoe store",
+   "aliases": [
+    "shoe shop",
+    "footwear shop",
+    "chappal shop"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Titan",
+   "aliases": [
+    "titan watches",
+    "fastrack"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Tanishq",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Kalyan Jewellers",
+   "aliases": [
+    "kalyan"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Malabar Gold",
+   "aliases": [
+    "malabar"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Jewellery shop",
+   "aliases": [
+    "jeweller",
+    "sunar"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Apple Store",
+   "aliases": [
+    "apple"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Samsung Store",
+   "aliases": [
+    "samsung"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "OnePlus Store",
+   "aliases": [
+    "oneplus"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Mi Store",
+   "aliases": [
+    "xiaomi",
+    "redmi"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Vijay Sales",
+   "aliases": [
+    "vijay sales"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Electronics shop",
+   "aliases": [
+    "mobile shop",
+    "laptop shop"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "IKEA",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Home Centre",
+   "aliases": [
+    "homecentre"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "HomeTown",
+   "aliases": [
+    "home town"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Sleepwell",
+   "aliases": [],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Decathlon",
+   "aliases": [
+    "decathlon sports"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Crossword",
+   "aliases": [
+    "cross word"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Sapna Book House",
+   "aliases": [
+    "sapna"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Bookstore",
+   "aliases": [
+    "book shop",
+    "book store"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Stationery",
+   "aliases": [
+    "stationery store"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Toy store",
+   "aliases": [
+    "toy shop"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Gift shop",
+   "aliases": [
+    "gift store"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Florist",
+   "aliases": [
+    "flower shop",
+    "bouquet"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Pet shop",
+   "aliases": [
+    "pet store"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Hardware shop",
+   "aliases": [
+    "hardware store"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Furniture shop",
+   "aliases": [
+    "furniture store"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "Mobile accessories",
+   "aliases": [
+    "phone case",
+    "screen guard"
+   ],
+   "category": "shopping",
+   "kind": "shop"
+  },
+  {
+   "name": "MedPlus",
+   "aliases": [
+    "med plus"
+   ],
+   "category": "health",
+   "kind": "shop"
+  },
+  {
+   "name": "Netmeds",
+   "aliases": [],
+   "category": "health",
+   "kind": "shop"
+  },
+  {
+   "name": "Apollo 24/7",
+   "aliases": [
+    "apollo pharmacy online"
+   ],
+   "category": "health",
+   "kind": "shop"
+  },
+  {
+   "name": "Dr Lal PathLabs",
+   "aliases": [
+    "lal pathlabs"
+   ],
+   "category": "health",
+   "kind": "shop"
+  },
+  {
+   "name": "Thyrocare",
+   "aliases": [],
+   "category": "health",
+   "kind": "shop"
+  },
+  {
+   "name": "Healthians",
+   "aliases": [],
+   "category": "health",
+   "kind": "shop"
+  },
+  {
+   "name": "Dental clinic",
+   "aliases": [
+    "dentist"
+   ],
+   "category": "health",
+   "kind": "shop"
+  },
+  {
+   "name": "Eye hospital",
+   "aliases": [
+    "eye clinic",
+    "optical shop"
+   ],
+   "category": "health",
+   "kind": "shop"
+  },
+  {
+   "name": "Clinic",
+   "aliases": [
+    "doctor clinic"
+   ],
+   "category": "health",
+   "kind": "shop"
+  },
+  {
+   "name": "Medical store",
+   "aliases": [
+    "chemist",
+    "medicine shop"
+   ],
+   "category": "health",
+   "kind": "shop"
+  },
+  {
+   "name": "Lab",
+   "aliases": [
+    "blood test lab",
+    "diagnostic centre"
+   ],
+   "category": "health",
+   "kind": "shop"
+  },
+  {
+   "name": "Practo",
+   "aliases": [],
+   "category": "health",
+   "kind": "app"
+  },
+  {
+   "name": "Tata 1mg",
+   "aliases": [
+    "1mg"
+   ],
+   "category": "health",
+   "kind": "app"
+  },
+  {
+   "name": "Apollo 247",
+   "aliases": [
+    "apollo digital"
+   ],
+   "category": "health",
+   "kind": "app"
+  },
+  {
+   "name": "Sony LIV",
+   "aliases": [
+    "sonyliv"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "ZEE5",
+   "aliases": [
+    "zee 5"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "Apple Music",
+   "aliases": [],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "iCloud",
+   "aliases": [
+    "icloud storage"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "Google One",
+   "aliases": [
+    "google storage"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "ChatGPT",
+   "aliases": [
+    "openai",
+    "chatgpt plus"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "Claude",
+   "aliases": [
+    "anthropic",
+    "claude pro"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "LinkedIn Premium",
+   "aliases": [
+    "linkedin"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "Canva",
+   "aliases": [],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "Adobe",
+   "aliases": [
+    "adobe creative cloud"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "Microsoft 365",
+   "aliases": [
+    "office 365",
+    "microsoft office"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "Notion",
+   "aliases": [],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "Audible",
+   "aliases": [],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "Kindle",
+   "aliases": [
+    "kindle unlimited"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "Duolingo",
+   "aliases": [],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "Xbox",
+   "aliases": [
+    "xbox game pass"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "PlayStation",
+   "aliases": [
+    "ps plus",
+    "playstation plus"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "Steam",
+   "aliases": [
+    "steam games"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "VPN",
+   "aliases": [
+    "nordvpn",
+    "expressvpn"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "JioHotstar",
+   "aliases": [
+    "jio hotstar",
+    "disney hotstar"
+   ],
+   "category": "subscriptions",
+   "kind": "app"
+  },
+  {
+   "name": "PVR INOX",
+   "aliases": [
+    "pvr",
+    "inox",
+    "pvr cinemas"
+   ],
+   "category": "movies",
+   "kind": "shop"
+  },
+  {
+   "name": "Cinepolis",
+   "aliases": [],
+   "category": "movies",
+   "kind": "shop"
+  },
+  {
+   "name": "Movie theatre",
+   "aliases": [
+    "multiplex",
+    "cinema hall"
+   ],
+   "category": "movies",
+   "kind": "shop"
+  },
+  {
+   "name": "Wonderla",
+   "aliases": [],
+   "category": "movies",
+   "kind": "shop"
+  },
+  {
+   "name": "Imagica",
+   "aliases": [],
+   "category": "movies",
+   "kind": "shop"
+  },
+  {
+   "name": "Amusement park",
+   "aliases": [
+    "water park",
+    "theme park",
+    "adventure park"
+   ],
+   "category": "movies",
+   "kind": "shop"
+  },
+  {
+   "name": "Zoo",
+   "aliases": [
+    "museum"
+   ],
+   "category": "movies",
+   "kind": "shop"
+  },
+  {
+   "name": "Paytm Insider",
+   "aliases": [
+    "insider"
+   ],
+   "category": "movies",
+   "kind": "app"
+  },
+  {
+   "name": "District",
+   "aliases": [
+    "district app"
+   ],
+   "category": "movies",
+   "kind": "app"
+  },
+  {
+   "name": "Concert tickets",
+   "aliases": [
+    "live event",
+    "music festival",
+    "comedy show tickets"
+   ],
+   "category": "movies",
+   "kind": "app"
+  },
+  {
+   "name": "ixigo",
+   "aliases": [],
+   "category": "travel",
+   "kind": "app"
+  },
+  {
+   "name": "EaseMyTrip",
+   "aliases": [
+    "ease my trip"
+   ],
+   "category": "travel",
+   "kind": "app"
+  },
+  {
+   "name": "Yatra",
+   "aliases": [],
+   "category": "travel",
+   "kind": "app"
+  },
+  {
+   "name": "Agoda",
+   "aliases": [],
+   "category": "travel",
+   "kind": "app"
+  },
+  {
+   "name": "Booking.com",
+   "aliases": [
+    "booking com"
+   ],
+   "category": "travel",
+   "kind": "app"
+  },
+  {
+   "name": "Airbnb",
+   "aliases": [],
+   "category": "travel",
+   "kind": "app"
+  },
+  {
+   "name": "Treebo",
+   "aliases": [],
+   "category": "travel",
+   "kind": "app"
+  },
+  {
+   "name": "FabHotels",
+   "aliases": [
+    "fab hotels"
+   ],
+   "category": "travel",
+   "kind": "app"
+  },
+  {
+   "name": "Thomas Cook",
+   "aliases": [],
+   "category": "travel",
+   "kind": "app"
+  },
+  {
+   "name": "SOTC",
+   "aliases": [],
+   "category": "travel",
+   "kind": "app"
+  },
+  {
+   "name": "abhiBus",
+   "aliases": [
+    "abhi bus"
+   ],
+   "category": "travel",
+   "kind": "app"
+  },
+  {
+   "name": "Hotel booking",
+   "aliases": [
+    "hotel stay",
+    "room booking",
+    "resort booking"
+   ],
+   "category": "travel",
+   "kind": "app"
+  },
+  {
+   "name": "Air India",
+   "aliases": [
+    "air india express"
+   ],
+   "category": "travel",
+   "kind": "web"
+  },
+  {
+   "name": "SpiceJet",
+   "aliases": [
+    "spice jet"
+   ],
+   "category": "travel",
+   "kind": "web"
+  },
+  {
+   "name": "Akasa Air",
+   "aliases": [
+    "akasa"
+   ],
+   "category": "travel",
+   "kind": "web"
+  },
+  {
+   "name": "Vistara",
+   "aliases": [],
+   "category": "travel",
+   "kind": "web"
+  },
+  {
+   "name": "Taj Hotels",
+   "aliases": [
+    "taj"
+   ],
+   "category": "travel",
+   "kind": "web"
+  },
+  {
+   "name": "Marriott",
+   "aliases": [],
+   "category": "travel",
+   "kind": "web"
+  },
+  {
+   "name": "Flight ticket",
+   "aliases": [
+    "airline ticket",
+    "air ticket"
+   ],
+   "category": "travel",
+   "kind": "web"
+  },
+  {
+   "name": "Railway ticket",
+   "aliases": [
+    "train ticket",
+    "rail ticket",
+    "tatkal ticket",
+    "train booking"
+   ],
+   "category": "railways",
+   "kind": "app"
+  },
+  {
+   "name": "Namma Yatri",
+   "aliases": [],
+   "category": "cabs_transit",
+   "kind": "app"
+  },
+  {
+   "name": "BluSmart",
+   "aliases": [
+    "blu smart"
+   ],
+   "category": "cabs_transit",
+   "kind": "app"
+  },
+  {
+   "name": "inDrive",
+   "aliases": [
+    "indrive"
+   ],
+   "category": "cabs_transit",
+   "kind": "app"
+  },
+  {
+   "name": "Zoomcar",
+   "aliases": [
+    "zoom car"
+   ],
+   "category": "cabs_transit",
+   "kind": "app"
+  },
+  {
+   "name": "Yulu",
+   "aliases": [],
+   "category": "cabs_transit",
+   "kind": "app"
+  },
+  {
+   "name": "Bounce",
+   "aliases": [
+    "bounce scooter"
+   ],
+   "category": "cabs_transit",
+   "kind": "app"
+  },
+  {
+   "name": "Cab",
+   "aliases": [
+    "cab ride",
+    "office cab",
+    "airport cab",
+    "outstation cab",
+    "taxi"
+   ],
+   "category": "cabs_transit",
+   "kind": "app"
+  },
+  {
+   "name": "Auto rickshaw",
+   "aliases": [
+    "auto",
+    "rickshaw",
+    "auto ride"
+   ],
+   "category": "cabs_transit",
+   "kind": "app"
+  },
+  {
+   "name": "Delhi Metro",
+   "aliases": [
+    "dmrc",
+    "metro card",
+    "namma metro",
+    "metro recharge"
+   ],
+   "category": "cabs_transit",
+   "kind": "shop"
+  },
+  {
+   "name": "BMTC",
+   "aliases": [
+    "bus pass",
+    "bmtc pass",
+    "bus ticket city"
+   ],
+   "category": "cabs_transit",
+   "kind": "shop"
+  },
+  {
+   "name": "KSRTC",
+   "aliases": [
+    "state bus"
+   ],
+   "category": "cabs_transit",
+   "kind": "shop"
+  },
+  {
+   "name": "City bus",
+   "aliases": [
+    "local bus",
+    "bus fare"
+   ],
+   "category": "cabs_transit",
+   "kind": "shop"
+  },
+  {
+   "name": "BESCOM",
+   "aliases": [
+    "bangalore electricity"
+   ],
+   "category": "utilities",
+   "kind": "bill"
+  },
+  {
+   "name": "Tata Power",
+   "aliases": [],
+   "category": "utilities",
+   "kind": "bill"
+  },
+  {
+   "name": "Adani Electricity",
+   "aliases": [],
+   "category": "utilities",
+   "kind": "bill"
+  },
+  {
+   "name": "Indane Gas",
+   "aliases": [
+    "indane",
+    "lpg booking"
+   ],
+   "category": "utilities",
+   "kind": "bill"
+  },
+  {
+   "name": "HP Gas",
+   "aliases": [
+    "hp gas booking"
+   ],
+   "category": "utilities",
+   "kind": "bill"
+  },
+  {
+   "name": "Bharat Gas",
+   "aliases": [
+    "bharatgas"
+   ],
+   "category": "utilities",
+   "kind": "bill"
+  },
+  {
+   "name": "Mahanagar Gas",
+   "aliases": [
+    "mgl"
+   ],
+   "category": "utilities",
+   "kind": "bill"
+  },
+  {
+   "name": "Indraprastha Gas",
+   "aliases": [
+    "igl",
+    "png bill"
+   ],
+   "category": "utilities",
+   "kind": "bill"
+  },
+  {
+   "name": "Water bill",
+   "aliases": [
+    "water board",
+    "bwssb"
+   ],
+   "category": "utilities",
+   "kind": "bill"
+  },
+  {
+   "name": "Gas bill",
+   "aliases": [
+    "piped gas bill"
+   ],
+   "category": "utilities",
+   "kind": "bill"
+  },
+  {
+   "name": "Jio Recharge",
+   "aliases": [
+    "jio",
+    "jio prepaid"
+   ],
+   "category": "recharge",
+   "kind": "bill"
+  },
+  {
+   "name": "Airtel Recharge",
+   "aliases": [
+    "airtel",
+    "airtel prepaid"
+   ],
+   "category": "recharge",
+   "kind": "bill"
+  },
+  {
+   "name": "Vi Recharge",
+   "aliases": [
+    "vi",
+    "vodafone idea"
+   ],
+   "category": "recharge",
+   "kind": "bill"
+  },
+  {
+   "name": "BSNL",
+   "aliases": [],
+   "category": "recharge",
+   "kind": "bill"
+  },
+  {
+   "name": "ACT Fibernet",
+   "aliases": [
+    "act"
+   ],
+   "category": "recharge",
+   "kind": "bill"
+  },
+  {
+   "name": "Hathway",
+   "aliases": [],
+   "category": "recharge",
+   "kind": "bill"
+  },
+  {
+   "name": "Tata Play",
+   "aliases": [
+    "tata sky"
+   ],
+   "category": "recharge",
+   "kind": "bill"
+  },
+  {
+   "name": "Dish TV",
+   "aliases": [
+    "dishtv"
+   ],
+   "category": "recharge",
+   "kind": "bill"
+  },
+  {
+   "name": "Sun Direct",
+   "aliases": [],
+   "category": "recharge",
+   "kind": "bill"
+  },
+  {
+   "name": "JioFiber",
+   "aliases": [
+    "jio fiber"
+   ],
+   "category": "recharge",
+   "kind": "bill"
+  },
+  {
+   "name": "Airtel Xstream",
+   "aliases": [
+    "airtel fiber",
+    "xstream"
+   ],
+   "category": "recharge",
+   "kind": "bill"
+  },
+  {
+   "name": "Postpaid bill",
+   "aliases": [
+    "mobile bill",
+    "phone bill"
+   ],
+   "category": "recharge",
+   "kind": "bill"
+  },
+  {
+   "name": "LIC",
+   "aliases": [
+    "lic premium"
+   ],
+   "category": "insurance",
+   "kind": "bill"
+  },
+  {
+   "name": "Star Health",
+   "aliases": [],
+   "category": "insurance",
+   "kind": "bill"
+  },
+  {
+   "name": "HDFC Life",
+   "aliases": [],
+   "category": "insurance",
+   "kind": "bill"
+  },
+  {
+   "name": "ICICI Prudential",
+   "aliases": [
+    "icici pru"
+   ],
+   "category": "insurance",
+   "kind": "bill"
+  },
+  {
+   "name": "Max Life",
+   "aliases": [],
+   "category": "insurance",
+   "kind": "bill"
+  },
+  {
+   "name": "SBI Life",
+   "aliases": [],
+   "category": "insurance",
+   "kind": "bill"
+  },
+  {
+   "name": "Acko",
+   "aliases": [],
+   "category": "insurance",
+   "kind": "bill"
+  },
+  {
+   "name": "Digit Insurance",
+   "aliases": [
+    "digit"
+   ],
+   "category": "insurance",
+   "kind": "bill"
+  },
+  {
+   "name": "PolicyBazaar",
+   "aliases": [
+    "policy bazaar"
+   ],
+   "category": "insurance",
+   "kind": "bill"
+  },
+  {
+   "name": "Car insurance",
+   "aliases": [
+    "motor insurance"
+   ],
+   "category": "insurance",
+   "kind": "bill"
+  },
+  {
+   "name": "Bike insurance",
+   "aliases": [
+    "two wheeler insurance"
+   ],
+   "category": "insurance",
+   "kind": "bill"
+  },
+  {
+   "name": "Health insurance",
+   "aliases": [
+    "mediclaim"
+   ],
+   "category": "insurance",
+   "kind": "bill"
+  },
+  {
+   "name": "Indian Oil",
+   "aliases": [
+    "iocl",
+    "indianoil"
+   ],
+   "category": "fuel_other",
+   "kind": "shop"
+  },
+  {
+   "name": "Bharat Petroleum",
+   "aliases": [
+    "bpcl",
+    "bharat petrol"
+   ],
+   "category": "fuel_other",
+   "kind": "shop"
+  },
+  {
+   "name": "Shell",
+   "aliases": [
+    "shell petrol"
+   ],
+   "category": "fuel_other",
+   "kind": "shop"
+  },
+  {
+   "name": "Nayara",
+   "aliases": [
+    "nayara petrol"
+   ],
+   "category": "fuel_other",
+   "kind": "shop"
+  },
+  {
+   "name": "Jio-bp",
+   "aliases": [
+    "jio bp",
+    "jiobp"
+   ],
+   "category": "fuel_other",
+   "kind": "shop"
+  },
+  {
+   "name": "CNG pump",
+   "aliases": [
+    "cng"
+   ],
+   "category": "fuel_other",
+   "kind": "shop"
+  },
+  {
+   "name": "EV charging",
+   "aliases": [
+    "ev charger",
+    "electric vehicle charging"
+   ],
+   "category": "fuel_other",
+   "kind": "shop"
+  },
+  {
+   "name": "Diesel",
+   "aliases": [
+    "diesel pump"
+   ],
+   "category": "fuel_other",
+   "kind": "shop"
+  },
+  {
+   "name": "Paytm FASTag",
+   "aliases": [
+    "paytm fastag"
+   ],
+   "category": "fastag",
+   "kind": "bill"
+  },
+  {
+   "name": "NETC toll",
+   "aliases": [
+    "toll plaza",
+    "toll"
+   ],
+   "category": "fastag",
+   "kind": "bill"
+  },
+  {
+   "name": "Salon",
+   "aliases": [
+    "saloon",
+    "haircut",
+    "hair cut",
+    "barber",
+    "beauty parlour",
+    "parlour"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Spa",
+   "aliases": [
+    "massage"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Gym",
+   "aliases": [
+    "gym membership",
+    "fitness centre"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Yoga class",
+   "aliases": [
+    "yoga",
+    "zumba"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Laundry",
+   "aliases": [
+    "dry clean",
+    "dhobi",
+    "iron wala"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Tailor",
+   "aliases": [
+    "darzi",
+    "alteration"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Cobbler",
+   "aliases": [
+    "mochi",
+    "shoe repair"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Garage",
+   "aliases": [
+    "mechanic",
+    "bike service",
+    "car service"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Car wash",
+   "aliases": [],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Puncture shop",
+   "aliases": [
+    "tyre",
+    "puncture"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Plumber",
+   "aliases": [],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Electrician",
+   "aliases": [],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Carpenter",
+   "aliases": [],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Photocopy shop",
+   "aliases": [
+    "xerox",
+    "printout",
+    "print shop"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Cyber cafe",
+   "aliases": [
+    "internet cafe"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Courier",
+   "aliases": [
+    "parcel",
+    "speed post"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Parking",
+   "aliases": [
+    "parking fee"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Sweet shop",
+   "aliases": [
+    "mithai shop"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Vegetable vendor",
+   "aliases": [
+    "sabziwala",
+    "sabzi shop"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Fruit vendor",
+   "aliases": [
+    "fruit shop"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Pan shop",
+   "aliases": [
+    "paan",
+    "cigarette"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Tea stall",
+   "aliases": [
+    "tapri",
+    "chai stall"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Stationery shop",
+   "aliases": [
+    "pen shop"
+   ],
+   "category": "local_shops",
+   "kind": "shop"
+  },
+  {
+   "name": "Society maintenance",
+   "aliases": [
+    "maintenance",
+    "society charges"
+   ],
+   "category": "avoid_rent",
+   "kind": "bill"
+  },
+  {
+   "name": "Security deposit",
+   "aliases": [
+    "deposit",
+    "advance rent"
+   ],
+   "category": "avoid_rent",
+   "kind": "bill"
+  },
+  {
+   "name": "Brokerage",
+   "aliases": [
+    "broker fee"
+   ],
+   "category": "avoid_rent",
+   "kind": "bill"
+  },
+  {
+   "name": "Hostel fee",
+   "aliases": [
+    "hostel rent"
+   ],
+   "category": "avoid_rent",
+   "kind": "bill"
+  },
+  {
+   "name": "NoBroker",
+   "aliases": [
+    "nobroker rent"
+   ],
+   "category": "avoid_rent",
+   "kind": "bill"
+  },
+  {
+   "name": "CRED RentPay",
+   "aliases": [
+    "cred rent"
+   ],
+   "category": "avoid_rent",
+   "kind": "bill"
+  },
+  {
+   "name": "School fee",
+   "aliases": [
+    "school fees"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "Exam fee",
+   "aliases": [
+    "application fee",
+    "form fee",
+    "ssc fee",
+    "upsc fee",
+    "neet fee",
+    "jee fee",
+    "stet fee"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "Coaching fee",
+   "aliases": [
+    "coaching",
+    "tuition"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "Udemy",
+   "aliases": [
+    "udemy course"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "Coursera",
+   "aliases": [],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "Unacademy",
+   "aliases": [],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "PhysicsWallah",
+   "aliases": [
+    "physics wallah",
+    "pw"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "Byju's",
+   "aliases": [
+    "byjus"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "Challan",
+   "aliases": [
+    "traffic fine",
+    "fine"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "Income tax",
+   "aliases": [
+    "itr",
+    "advance tax",
+    "tax payment"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "Property tax",
+   "aliases": [
+    "municipal tax"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "Passport fee",
+   "aliases": [
+    "passport"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "Driving licence",
+   "aliases": [
+    "rto",
+    "dl fee"
+   ],
+   "category": "avoid_fees",
+   "kind": "bill"
+  },
+  {
+   "name": "Paytm Wallet",
+   "aliases": [
+    "paytm wallet"
+   ],
+   "category": "avoid_wallet",
+   "kind": "bill"
+  },
+  {
+   "name": "PhonePe Wallet",
+   "aliases": [
+    "phonepe wallet"
+   ],
+   "category": "avoid_wallet",
+   "kind": "bill"
+  },
+  {
+   "name": "Credit card bill",
+   "aliases": [
+    "card bill payment"
+   ],
+   "category": "avoid_wallet",
+   "kind": "bill"
+  },
+  {
+   "name": "Mutual fund SIP",
+   "aliases": [
+    "sip",
+    "mutual fund"
+   ],
+   "category": "avoid_wallet",
+   "kind": "bill"
+  },
+  {
+   "name": "Zerodha",
+   "aliases": [
+    "upstox",
+    "demat"
+   ],
+   "category": "avoid_wallet",
+   "kind": "bill"
+  },
+  {
+   "name": "Digital gold",
+   "aliases": [
+    "gold coin",
+    "sovereign gold"
+   ],
+   "category": "avoid_wallet",
+   "kind": "bill"
+  },
+  {
+   "name": "Crypto",
+   "aliases": [
+    "bitcoin"
+   ],
+   "category": "avoid_wallet",
+   "kind": "bill"
+  },
+  {
+   "name": "Send money",
+   "aliases": [
+    "transfer money",
+    "pay friend",
+    "pay family"
+   ],
+   "category": "avoid_wallet",
+   "kind": "bill"
+  },
+  {
+   "name": "Loan EMI",
+   "aliases": [
+    "loan repayment",
+    "emi payment"
+   ],
+   "category": "avoid_wallet",
+   "kind": "bill"
+  },
+  {
+   "name": "Donation",
+   "aliases": [
+    "charity"
+   ],
+   "category": "avoid_wallet",
+   "kind": "bill"
+  },
+  {
+   "name": "Amazon.com",
+   "aliases": [
+    "amazon us"
+   ],
+   "category": "international",
+   "kind": "web"
+  },
+  {
+   "name": "AliExpress",
+   "aliases": [],
+   "category": "international",
+   "kind": "web"
+  },
+  {
+   "name": "eBay",
+   "aliases": [],
+   "category": "international",
+   "kind": "web"
+  },
+  {
+   "name": "Etsy",
+   "aliases": [],
+   "category": "international",
+   "kind": "web"
+  },
+  {
+   "name": "Foreign hotel",
+   "aliases": [
+    "hotel abroad",
+    "airbnb abroad"
+   ],
+   "category": "international",
+   "kind": "web"
+  },
+  {
+   "name": "Forex",
+   "aliases": [
+    "forex card",
+    "foreign currency"
+   ],
+   "category": "international",
+   "kind": "web"
+  },
+  {
+   "name": "Dubai",
+   "aliases": [
+    "dubai trip"
+   ],
+   "category": "international",
+   "kind": "web"
+  },
+  {
+   "name": "Singapore",
+   "aliases": [
+    "singapore trip"
+   ],
+   "category": "international",
+   "kind": "web"
+  },
+  {
+   "name": "Thailand",
+   "aliases": [
+    "bali",
+    "bangkok"
+   ],
+   "category": "international",
+   "kind": "web"
+  }
+ ],
+ "notes": {
+  "Shoe store": "Footwear stores may not count as apparel for the Axis 3.3% rate; check your first statement.",
+  "Bata": "Footwear stores may not count as apparel for the Axis 3.2% rate; check your first statement."
+ }
+}

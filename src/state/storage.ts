@@ -18,6 +18,8 @@ export interface PersistedState {
   channelByMerchant: Record<string, Channel>;
   recents: SavedDestination[];
   pins: SavedDestination[];
+  customAliases: Record<string, string>;
+  unmatchedSearches: string[];
   theme: ThemeMode;
   installHintDismissed: boolean;
 }
@@ -39,6 +41,8 @@ export function getDefaultState(cardIds: string[]): PersistedState {
     channelByMerchant: {},
     recents: [],
     pins: [],
+    customAliases: {},
+    unmatchedSearches: [],
     theme: 'system',
     installHintDismissed: false,
   };
@@ -63,6 +67,13 @@ export function loadState(cardIds: string[]): PersistedState {
           : {},
       recents: Array.isArray(parsed.recents) ? parsed.recents.slice(0, 8) : [],
       pins: Array.isArray(parsed.pins) ? parsed.pins : [],
+      customAliases:
+        parsed.customAliases && typeof parsed.customAliases === 'object'
+          ? (parsed.customAliases as Record<string, string>)
+          : {},
+      unmatchedSearches: Array.isArray(parsed.unmatchedSearches)
+        ? parsed.unmatchedSearches.filter((s): s is string => typeof s === 'string').slice(0, 50)
+        : [],
       theme:
         parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
           ? parsed.theme

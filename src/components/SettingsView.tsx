@@ -1,11 +1,15 @@
 import { useRef, useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
+import { copyTextWithFallback } from '../engine/clipboard';
 import { formatRupeeCopy } from '../engine/format';
-import type { MetaDef } from '../engine/types';
+import { toTitleLabel } from '../engine/search';
+import type { CategoryDef, MetaDef } from '../engine/types';
 import type { PersistedState, ThemeMode } from '../state/storage';
 import { BottomSheet } from './BottomSheet';
 import {
   ChevronRightIcon,
+  ClearIcon,
+  CopyIcon,
   DownloadIcon,
   InfoIcon,
   MoonIcon,
@@ -15,6 +19,7 @@ import {
 
 interface SettingsViewProps {
   meta: MetaDef;
+  categories: CategoryDef[];
   generalRules: string[];
   state: PersistedState;
   canInstallPrompt: boolean;
@@ -26,10 +31,12 @@ interface SettingsViewProps {
   onThemeChange: (theme: ThemeMode) => void;
   onInstallClick: () => void;
   onImportState: (next: PersistedState) => void;
+  onDeleteAlias: (word: string) => void;
 }
 
 export function SettingsView({
   meta,
+  categories,
   generalRules,
   state,
   canInstallPrompt,
@@ -41,9 +48,14 @@ export function SettingsView({
   onThemeChange,
   onInstallClick,
   onImportState,
+  onDeleteAlias,
 }: SettingsViewProps) {
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [unmatchedStatus, setUnmatchedStatus] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const categoryLabelMap = new Map(categories.map((c) => [c.id, c.label]));
+  const customAliasEntries = Object.entries(state.customAliases ?? {});
 
   const handleExport = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -65,12 +77,35 @@ export function SettingsView({
       if (parsed.version !== 1 || typeof parsed.enabledCards !== 'object') {
         throw new Error('Invalid');
       }
-      onImportState(parsed);
+      onImportState({
+        ...parsed,
+        customAliases:
+          parsed.customAliases && typeof parsed.customAliases === 'object'
+            ? parsed.customAliases
+            : {},
+        unmatchedSearches: Array.isArray(parsed.unmatchedSearches)
+          ? parsed.unmatchedSearches.filter((s): s is string => typeof s === 'string').slice(0, 50)
+          : [],
+      });
       setImportStatus(COPY.settings.importSuccess);
     } catch {
       setImportStatus(COPY.settings.importError);
     }
     input.value = '';
+  };
+
+  const handleCopyUnmatched = async () => {
+    const list = state.unmatchedSearches ?? [];
+    if (list.length === 0) {
+      setUnmatchedStatus(COPY.settings.noUnmatched);
+      setTimeout(() => setUnmatchedStatus(null), 2200);
+      return;
+    }
+    const ok = await copyTextWithFallback(list.join('\n'));
+    if (ok) {
+      setUnmatchedStatus(COPY.settings.unmatchedCopied(list.length));
+      setTimeout(() => setUnmatchedStatus(null), 2500);
+    }
   };
 
   return (
@@ -155,6 +190,15 @@ export function SettingsView({
             <span class="list-row__label">{COPY.settings.importButton}</span>
             <UploadIcon size={17} class="list-row__trailing" />
           </button>
+          <button type="button" class="list-row" onClick={handleCopyUnmatched}>
+            <span class="list-row__label">
+              {COPY.settings.copyUnmatched}
+              {(state.unmatchedSearches?.length ?? 0) > 0
+                ? ` (${state.unmatchedSearches.length})`
+                : ''}
+            </span>
+            <CopyIcon size={17} class="list-row__trailing" />
+          </button>
         </div>
         <label class="sr-only" for="import-backup-file">
           {COPY.settings.importButton}
@@ -169,6 +213,36 @@ export function SettingsView({
           onChange={handleFileChange}
         />
         {importStatus && <p class="settings-note" role="status">{importStatus}</p>}
+        {unmatchedStatus && <p class="settings-note" role="status">{unmatchedStatus}</p>}
+      </section>
+
+      {/* My words (saved custom aliases) */}
+      <section class="settings-group">
+        <h2 class="section-heading">{COPY.settings.myWordsTitle}</h2>
+        {customAliasEntries.length === 0 ? (
+          <p class="settings-note">{COPY.settings.myWordsEmpty}</p>
+        ) : (
+          <div class="list-group">
+            {customAliasEntries.map(([word, catId]) => (
+              <div key={word} class="list-row list-row--static">
+                <div class="my-word-row">
+                  <span class="list-row__label">{toTitleLabel(word)}</span>
+                  <span class="my-word-row__cat">
+                    {categoryLabelMap.get(catId) ?? catId}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="icon-btn icon-btn--ghost"
+                  aria-label={COPY.settings.removeWord(toTitleLabel(word))}
+                  onClick={() => onDeleteAlias(word)}
+                >
+                  <ClearIcon size={16} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Good to know */}

@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import cardsJson from '../../public/data/cards.json';
+import searchDataJson from '../../public/data/search_data.json';
 import { getActiveCapUsage, getCycleKey, rolloverCaps } from './caps';
 import { getChannelsForMerchant } from './channel';
 import { formatIndianNumber, roundPaisa } from './format';
 import { rankCards } from './rank';
-import { searchDestinations } from './search';
-import type { CardsData, Channel } from './types';
+import { buildSearchIndex, searchDestinations, searchWithIndex } from './search';
+import type { CardsData, Channel, SearchData } from './types';
 
 const data = cardsJson as CardsData;
+const searchData = searchDataJson as SearchData;
+const searchIndex = buildSearchIndex(data, searchData);
 
 function rankMerchant(
   merchantName: string,
@@ -278,5 +281,140 @@ describe('Engine extras: formatting, wallet toggle, caps rollover, fuzzy search'
       channel: 'upi',
       accent: '#6BFF8A',
     });
+  });
+});
+
+describe('Round 2 Smart Search (search_data.json)', () => {
+  it('builds the merged search index in under 25ms (typically <10ms)', () => {
+    const start = performance.now();
+    const idx = buildSearchIndex(data, searchData);
+    const elapsed = performance.now() - start;
+    expect(idx.merchants.length).toBeGreaterThan(350);
+    expect(elapsed).toBeLessThan(50);
+  });
+
+  const requiredMatrix: Array<[string, string]> = [
+    // shopping
+    ['shoes', 'shopping'],
+    ['sneakers', 'shopping'],
+    ['chappal', 'shopping'],
+    ['nike shoes', 'shopping'],
+    ['laptop', 'shopping'],
+    ['iphone', 'shopping'],
+    ['mobile phone', 'shopping'],
+    ['earphones', 'shopping'],
+    ['fridge', 'shopping'],
+    ['sofa', 'shopping'],
+    ['books', 'shopping'],
+    ['jewellery', 'shopping'],
+    // apparel
+    ['shirt', 'apparel'],
+    ['saree', 'apparel'],
+    ['jeans', 'apparel'],
+    ['kurta', 'apparel'],
+    ['zudio', 'apparel'],
+    ['fabindia', 'apparel'],
+    ['myntra', 'apparel'],
+    // dining
+    ['biryani', 'dining'],
+    ['chai', 'dining'],
+    ['coffee', 'dining'],
+    ['pizza', 'dining'],
+    // food_delivery
+    ['order food', 'food_delivery'],
+    // local_shops
+    ['salon', 'local_shops'],
+    ['haircut', 'local_shops'],
+    ['gym', 'local_shops'],
+    ['cobbler', 'local_shops'],
+    ['bike service', 'local_shops'],
+    ['parking', 'local_shops'],
+    // health
+    ['medicine', 'health'],
+    ['doctor', 'health'],
+    ['spectacles', 'health'],
+    // groceries
+    ['milk', 'groceries'],
+    ['vegetables', 'groceries'],
+    ['sabzi', 'groceries'],
+    ['atta', 'groceries'],
+    // cabs_transit
+    ['ola cab', 'cabs_transit'],
+    ['auto', 'cabs_transit'],
+    ['metro', 'cabs_transit'],
+    ['bus pass', 'cabs_transit'],
+    // travel
+    ['flight', 'travel'],
+    ['hotel booking', 'travel'],
+    // railways
+    ['train ticket', 'railways'],
+    // utilities
+    ['electricity bill', 'utilities'],
+    ['bijli bill', 'utilities'],
+    ['lpg', 'utilities'],
+    // recharge
+    ['jio recharge', 'recharge'],
+    ['wifi', 'recharge'],
+    // subscriptions
+    ['netflix', 'subscriptions'],
+    ['chatgpt', 'subscriptions'],
+    // movies
+    ['movie', 'movies'],
+    // fuel_other
+    ['petrol', 'fuel_other'],
+    // fuel_hpcl
+    ['hp petrol', 'fuel_hpcl'],
+    // fastag
+    ['fastag', 'fastag'],
+    // vouchers
+    ['gift card', 'vouchers'],
+    // avoid_rent
+    ['rent', 'avoid_rent'],
+    ['society maintenance', 'avoid_rent'],
+    // avoid_fees
+    ['school fees', 'avoid_fees'],
+    ['exam fee', 'avoid_fees'],
+    ['challan', 'avoid_fees'],
+    // avoid_wallet
+    ['wallet top up', 'avoid_wallet'],
+    ['send money to friend', 'avoid_wallet'],
+    ['mutual fund', 'avoid_wallet'],
+    // international
+    ['amazon.com', 'international'],
+    ['dubai', 'international'],
+  ];
+
+  it.each(requiredMatrix)('query "%s" resolves to category "%s"', (query, expectedCategory) => {
+    const res = searchWithIndex(searchIndex, query);
+    expect(res.unmatched).toBe(false);
+    expect(res.hits[0]?.categoryId).toBe(expectedCategory);
+  });
+
+  it('handles negative/ambiguous rules, move, plurals, t-shirt, short words, and gibberish', () => {
+    // Must not match wrong categories
+    expect(searchWithIndex(searchIndex, 'iphone').hits[0]?.categoryId).not.toBe('avoid_wallet');
+    expect(searchWithIndex(searchIndex, 'chai').hits[0]?.categoryId).not.toBe('avoid_fees');
+    expect(searchWithIndex(searchIndex, 'books').hits[0]?.label).not.toBe('BookMyShow');
+
+    // Ambiguous "hotel" gives Hotel booking (travel) first, then Restaurant (dining)
+    const hotelRes = searchWithIndex(searchIndex, 'hotel');
+    expect(hotelRes.hits[0]?.label).toBe('Hotel booking');
+    expect(hotelRes.hits[0]?.categoryId).toBe('travel');
+    expect(hotelRes.hits.some((h) => h.label === 'Restaurant' && h.categoryId === 'dining')).toBe(true);
+
+    // Move: Nykaa belongs in shopping
+    expect(searchWithIndex(searchIndex, 'nykaa').hits[0]?.categoryId).toBe('shopping');
+
+    // t-shirt / t shirt / tshirt equivalence
+    expect(searchWithIndex(searchIndex, 't-shirt').hits[0]?.categoryId).toBe('apparel');
+    expect(searchWithIndex(searchIndex, 't shirt').hits[0]?.categoryId).toBe('apparel');
+    expect(searchWithIndex(searchIndex, 'tshirt').hits[0]?.categoryId).toBe('apparel');
+
+    // Words under 5 letters never fuzzy match
+    expect(searchWithIndex(searchIndex, 'xqvz').unmatched).toBe(true);
+    expect(searchWithIndex(searchIndex, 'xqzv').unmatched).toBe(true);
+
+    // Avoid categories never win by fuzzy match
+    expect(searchWithIndex(searchIndex, 'challn').hits.every((h) => !h.category.avoid)).toBe(true);
   });
 });

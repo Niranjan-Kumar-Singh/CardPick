@@ -1,5 +1,6 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
+import { copyTextWithFallback } from '../engine/clipboard';
 import { formatRate, formatRupeeCopy, formatRupees } from '../engine/format';
 import { rankCards } from '../engine/rank';
 import { getCardAccent, triggerHaptic } from '../engine/theme';
@@ -12,6 +13,7 @@ import {
   CheckCircleIcon,
   CheckIcon,
   CopyIcon,
+  InfoIcon,
   PinIcon,
   SparkleIcon,
 } from './Icons';
@@ -22,6 +24,8 @@ interface ResultViewProps {
   data: CardsData;
   categoryId: string;
   merchantName?: string;
+  titleLabel?: string;
+  searchNote?: string;
   cardChannel: 'swipe' | 'online';
   activeChannel: Channel;
   amountText: string;
@@ -42,6 +46,8 @@ export function ResultView({
   data,
   categoryId,
   merchantName,
+  titleLabel,
+  searchNote,
   cardChannel,
   activeChannel,
   amountText,
@@ -58,6 +64,7 @@ export function ResultView({
   onBackHome,
 }: ResultViewProps) {
   const [copied, setCopied] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   const parsedAmount = Number(amountText);
   const amount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : undefined;
@@ -77,25 +84,33 @@ export function ResultView({
   });
 
   const winner = result.winner;
-  const title = merchantName ?? result.category.label;
+  const title = merchantName ?? titleLabel ?? result.category.label;
   const isUpi = activeChannel === 'upi';
+
+  useEffect(() => {
+    titleRef.current?.focus({ preventScroll: true });
+  }, [categoryId, merchantName, titleLabel]);
 
   const rewardSummary =
     winner && amount
       ? `About ${formatRupees(winner.reward)} back on ${formatRupees(amount)}`
       : undefined;
 
+  const liveAnnouncement = winner
+    ? amount
+      ? `${title}: use ${winner.card.name} for ${formatRate(winner.rate)}, about ${formatRupees(winner.reward)} back`
+      : `${title}: use ${winner.card.name} for ${formatRate(winner.rate)}`
+    : `${title}: ${result.headline}`;
+
   const handleCopy = async () => {
     if (!winner) return;
     const summary = amount
       ? `${title}: ${winner.card.short} ${formatRate(winner.rate)}, about ${formatRupees(winner.reward)} on ${formatRupees(amount)}`
       : `${title}: ${winner.card.short} ${formatRate(winner.rate)}`;
-    try {
-      await navigator.clipboard.writeText(summary);
+    const ok = await copyTextWithFallback(summary);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard blocked; ignore silently.
     }
   };
 
@@ -136,11 +151,16 @@ export function ResultView({
         </button>
 
         <div class="result-header__title-wrap">
-          <h1 class="result-title">{title}</h1>
-          {merchantName && result.category.label.toLowerCase() !== title.toLowerCase() && (
+          <h1 ref={titleRef} tabIndex={-1} class="result-title">
+            {title}
+          </h1>
+          {(merchantName || (titleLabel && result.category.label.toLowerCase() !== title.toLowerCase())) && (
             <p class="result-category">{result.category.label}</p>
           )}
         </div>
+        <span class="sr-only" aria-live="polite">
+          {liveAnnouncement}
+        </span>
 
         <div class="result-header__actions">
           {winner && (
@@ -304,9 +324,16 @@ export function ResultView({
         </section>
       )}
 
-      {/* 5. Perks and warnings as small tinted callouts */}
-      {(result.perks.length > 0 || warnings.length > 0) && (
+      {/* 5. Perks, search notes, and warnings as small tinted callouts */}
+      {(result.perks.length > 0 || warnings.length > 0 || searchNote) && (
         <div class="callouts-stack">
+          {searchNote && (
+            <div class="callout callout--info">
+              <InfoIcon size={16} class="callout__icon" />
+              <span>{formatRupeeCopy(searchNote)}</span>
+            </div>
+          )}
+
           {result.perks.map((perk) => (
             <div key={perk.id} class="callout callout--perk">
               <SparkleIcon size={16} class="callout__icon" />

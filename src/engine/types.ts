@@ -101,3 +101,23 @@ export interface CardsData {
   perks: PerkDef[];
   general_rules: string[];
 }
+
+export interface SearchDataMerchant {
+  name: string;
+  aliases: string[];
+  category: string;
+  kind: MerchantKind;
+}
+
+export interface SearchData {
+  version: string;
+  fallback: {
+    category: string | null;
+    message: string;
+    default_card_hint: string;
+  };
+  move?: Record<string, string>;
+  keywords: Record<string, string[]>;
+  merchants: SearchDataMerchant[];
+  notes?: Record<string, string>;
+}

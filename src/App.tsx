@@ -3,6 +3,7 @@ import { BrowseView } from './components/BrowseView';
 import { CardsView } from './components/CardsView';
 import { HomeView } from './components/HomeView';
 import {
+  ArrowLeftIcon,
   BrandLogo,
   CardsIcon,
   GridIcon,
@@ -29,9 +30,19 @@ import {
   getRouteKey,
   parseInitialRoute,
 } from './engine/route';
-import { findDestinationByQuery, searchDestinations, type SearchHit } from './engine/search';
+import {
+  buildSearchIndex,
+  findDestinationByQuery,
+  getMergedMerchants,
+  getSearchNote,
+  getSuggestedFallbackCategories,
+  normalizeText,
+  searchWithIndex,
+  toTitleLabel,
+  type SearchHit,
+} from './engine/search';
 import { triggerHaptic } from './engine/theme';
-import type { CardDef, CardsData, CategoryDef, Channel, MerchantDef } from './engine/types';
+import type { CardDef, CardsData, CategoryDef, Channel, MerchantDef, SearchData } from './engine/types';
 import { loadState, saveState, type PersistedState, type SavedDestination, type ThemeMode } from './state/storage';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -66,6 +77,7 @@ function isStale(lastVerified: string, staleAfterDays: number): boolean {
 
 export function App() {
   const [data, setData] = useState<CardsData | null>(null);
+  const [searchData, setSearchData] = useState<SearchData | undefined>(undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [state, setState] = useState<PersistedState | null>(null);
   const [route, setRoute] = useState<AppRouteState>(HOME_ROUTE);
@@ -159,15 +171,25 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    const w = window as unknown as { __cardsFetch?: Promise<Response> };
-    const req = w.__cardsFetch ?? fetch('/data/cards.json');
+    const w = window as unknown as {
+      __cardsFetch?: Promise<Response>;
+      __searchDataFetch?: Promise<Response>;
+    };
+    const cardsReq = w.__cardsFetch ?? fetch('/data/cards.json');
+    const searchReq = (w.__searchDataFetch ?? fetch('/data/search_data.json'))
+      .then((res) => (res.ok ? (res.json() as Promise<SearchData>) : undefined))
+      .catch(() => undefined);
     delete w.__cardsFetch;
-    req
-      .then((res) => {
+    delete w.__searchDataFetch;
+
+    Promise.all([
+      cardsReq.then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<CardsData>;
-      })
-      .then((loaded) => {
+      }),
+      searchReq,
+    ])
+      .then(([loaded, loadedSearchData]) => {
         if (cancelled) return;
         const cardIds = loaded.cards.map((c) => c.id);
         const initial = loadState(cardIds);
@@ -175,13 +197,17 @@ export function App() {
         const nextState = { ...initial, capUsage: rolled };
         saveState(nextState);
         setData(loaded);
+        setSearchData(loadedSearchData);
         setState(nextState);
 
+        const initialIndex = buildSearchIndex(loaded, loadedSearchData);
         const initialRoute = parseInitialRoute(
           window.location.search,
           window.location.hash,
           loaded,
-          nextState.channelByMerchant
+          nextState.channelByMerchant,
+          initialIndex,
+          nextState.customAliases
         );
 
         if (isStandalone) {
@@ -321,32 +347,73 @@ export function App() {
     return new Set(data.cards.filter((c) => state.enabledCards[c.id] !== false).map((c) => c.id));
   }, [data, state]);
 
+  const searchIndex = useMemo(
+    () => (data ? buildSearchIndex(data, searchData) : null),
+    [data, searchData]
+  );
+
+  const mergedMerchants = useMemo(
+    () => (searchIndex ? getMergedMerchants(searchIndex) : data?.merchants ?? []),
+    [searchIndex, data]
+  );
+
+  const fallbackCategories = useMemo(
+    () => (data ? getSuggestedFallbackCategories(data) : []),
+    [data]
+  );
+
   const searchFocused = route.overlay === 'search';
 
-  const suggestions = useMemo(() => {
-    if (!data || !state || !query.trim()) return [];
-    return searchDestinations(data, query, {
+  const searchResponse = useMemo(() => {
+    if (!searchIndex || !state || !query.trim()) {
+      return { hits: [], didYouMean: [], unmatched: false };
+    }
+    return searchWithIndex(searchIndex, query, {
       limit: 8,
       enabledCardIds,
       usedByCapGroup: activeCapUsage,
       channelByMerchant: state.channelByMerchant,
+      customAliases: state.customAliases,
     });
-  }, [data, state, query, enabledCardIds, activeCapUsage]);
+  }, [searchIndex, state, query, enabledCardIds, activeCapUsage]);
+
+  const suggestions = searchResponse.hits;
+  const didYouMean = searchResponse.didYouMean;
+
+  // Log genuine unmatched queries after a short typing pause
+  useEffect(() => {
+    if (!searchFocused || !searchIndex || !state) return;
+    const trimmed = query.trim();
+    const norm = normalizeText(trimmed);
+    if (!searchResponse.unmatched || norm.length < 2) return;
+
+    const timer = window.setTimeout(() => {
+      setState((prev) => {
+        if (!prev) return prev;
+        const existing = prev.unmatchedSearches ?? [];
+        const filtered = existing.filter((s) => normalizeText(s) !== norm);
+        const next = { ...prev, unmatchedSearches: [trimmed, ...filtered].slice(0, 50) };
+        saveState(next);
+        return next;
+      });
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [searchFocused, searchResponse.unmatched, query, searchIndex, state !== null]);
 
   const popularHits = useMemo(() => {
-    if (!data || !state || !searchFocused) return [];
+    if (!searchIndex || !state || !searchFocused) return [];
     const hits: SearchHit[] = [];
     for (const name of POPULAR_SEARCH_NAMES) {
-      const res = searchDestinations(data, name, {
+      const res = searchWithIndex(searchIndex, name, {
         limit: 1,
         enabledCardIds,
         usedByCapGroup: activeCapUsage,
         channelByMerchant: state.channelByMerchant,
       });
-      if (res[0]) hits.push(res[0]);
+      if (res.hits[0]) hits.push(res.hits[0]);
     }
     return hits;
-  }, [data, state, searchFocused, enabledCardIds, activeCapUsage]);
+  }, [searchIndex, state, searchFocused, enabledCardIds, activeCapUsage]);
 
   const winnerTintStyle = useMemo(() => {
     if (!data || !state || route.view !== 'result' || !route.categoryId) return undefined;
@@ -426,6 +493,17 @@ export function App() {
     });
   };
 
+  const logUnmatchedQuery = (raw: string) => {
+    const trimmed = raw.trim();
+    const norm = normalizeText(trimmed);
+    if (norm.length < 2) return;
+    updateState((prev) => {
+      const existing = prev.unmatchedSearches ?? [];
+      const filtered = existing.filter((s) => normalizeText(s) !== norm);
+      return { ...prev, unmatchedSearches: [trimmed, ...filtered].slice(0, 50) };
+    });
+  };
+
   const handleSelectHit = (hit: SearchHit) => {
     if (hit.merchant) {
       const ch = getChannelsForMerchant(hit.merchant, state.channelByMerchant).activeChannel;
@@ -437,11 +515,35 @@ export function App() {
       });
     } else {
       openDestination({
-        label: hit.category.label,
+        label: hit.label,
         categoryId: hit.categoryId,
         channel: 'online',
       });
     }
+  };
+
+  const handlePickFallbackCategory = (rawQuery: string, cat: CategoryDef) => {
+    const norm = normalizeText(rawQuery);
+    if (norm) {
+      updateState((prev) => ({
+        ...prev,
+        customAliases: { ...prev.customAliases, [norm]: cat.id },
+      }));
+    }
+    openDestination({
+      label: toTitleLabel(rawQuery),
+      categoryId: cat.id,
+      channel: 'online',
+    });
+  };
+
+  const handlePickBestGuess = (rawQuery: string, channel: Channel) => {
+    logUnmatchedQuery(rawQuery);
+    openDestination({
+      label: `${toTitleLabel(rawQuery)} (best guess)`,
+      categoryId: 'local_shops',
+      channel,
+    });
   };
 
   const handleSelectMerchant = (merchant: MerchantDef) => {
@@ -506,7 +608,7 @@ export function App() {
 
   const activeMerchant =
     route.view === 'result' && route.merchantName
-      ? data.merchants.find((m) => m.name === route.merchantName)
+      ? mergedMerchants.find((m) => m.name === route.merchantName)
       : undefined;
   const resultCardChannel: 'swipe' | 'online' =
     activeMerchant?.kind === 'shop' && activeMerchant.channels.includes('swipe')
@@ -608,7 +710,12 @@ export function App() {
               showInstallHint={showHomeInstallHint}
               isIos={isIos}
               onSelectQuick={(pick) => {
-                const found = findDestinationByQuery(data, pick.query);
+                const found = findDestinationByQuery(
+                  data,
+                  pick.query,
+                  searchIndex ?? undefined,
+                  state.customAliases
+                );
                 if (!found) return;
                 const ch = found.merchant
                   ? getChannelsForMerchant(found.merchant, state.channelByMerchant).activeChannel
@@ -622,7 +729,7 @@ export function App() {
               }}
               onSelectSaved={(item) => {
                 const merchant = item.merchantName
-                  ? data.merchants.find((m) => m.name === item.merchantName)
+                  ? mergedMerchants.find((m) => m.name === item.merchantName)
                   : undefined;
                 const ch = merchant
                   ? getChannelsForMerchant(merchant, state.channelByMerchant).activeChannel
@@ -644,11 +751,69 @@ export function App() {
             />
           )}
 
+          {route.view === 'result' && !route.categoryId && route.label && (
+            <div class="result-view">
+              <div class="result-header">
+                <button
+                  type="button"
+                  class="icon-btn"
+                  aria-label={COPY.nav.home}
+                  onClick={closeOverlayOrGoBack}
+                >
+                  <ArrowLeftIcon size={18} />
+                </button>
+                <div class="result-header__title-wrap">
+                  <h1 class="result-title">{toTitleLabel(route.label)}</h1>
+                  <p class="result-category">Not found</p>
+                </div>
+              </div>
+              <div class="fallback-card">
+                <p class="fallback-card__msg">{searchIndex?.fallbackMessage}</p>
+                <button
+                  type="button"
+                  class="fallback-guess-btn"
+                  onClick={() => handlePickBestGuess(route.label!, route.channel ?? 'online')}
+                >
+                  <span class="fallback-guess-btn__top">
+                    <span class="fallback-guess-btn__badge">{COPY.search.bestGuessLabel}</span>
+                    <span class="fallback-guess-btn__rate tabular">
+                      <i class="winner-dot" style={{ background: '#c6f432' }} aria-hidden="true" />
+                      {COPY.search.bestGuessValue}
+                    </span>
+                  </span>
+                  <span class="fallback-guess-btn__sub">{COPY.search.bestGuessSub}</span>
+                </button>
+                <p class="fallback-card__hint">{COPY.search.pickCategoryHint}</p>
+                <div class="fallback-chips">
+                  {fallbackCategories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      class="fallback-chip"
+                      onClick={() => handlePickFallbackCategory(route.label!, cat)}
+                    >
+                      <span>{cat.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  class="btn btn--surface btn--small fallback-browse-btn"
+                  onClick={() => pushRoute({ view: 'browse', overlay: null })}
+                >
+                  {COPY.search.browseAll}
+                </button>
+              </div>
+            </div>
+          )}
+
           {route.view === 'result' && route.categoryId && (
             <ResultView
               data={data}
               categoryId={route.categoryId}
               merchantName={route.merchantName}
+              titleLabel={route.label}
+              searchNote={searchIndex ? getSearchNote(searchIndex, route.merchantName) : undefined}
               cardChannel={resultCardChannel}
               activeChannel={route.channel ?? 'online'}
               amountText={route.amount ?? ''}
@@ -789,6 +954,7 @@ export function App() {
           {route.view === 'settings' && (
             <SettingsView
               meta={data.meta}
+              categories={data.categories}
               generalRules={data.general_rules}
               state={state}
               canInstallPrompt={Boolean(installPrompt)}
@@ -801,6 +967,13 @@ export function App() {
                 updateState((prev) => ({ ...prev, theme }))
               }
               onInstallClick={handleInstallClick}
+              onDeleteAlias={(word) =>
+                updateState((prev) => {
+                  const nextAliases = { ...(prev.customAliases ?? {}) };
+                  delete nextAliases[word];
+                  return { ...prev, customAliases: nextAliases };
+                })
+              }
               onImportState={(next) => {
                 const rolled = rolloverCaps(data.caps, next.capUsage, next.resetDays);
                 const merged: PersistedState = { ...next, capUsage: rolled };
@@ -817,8 +990,20 @@ export function App() {
         open={searchFocused}
         query={query}
         suggestions={suggestions}
+        didYouMean={didYouMean}
         popularHits={popularHits}
+        fallbackCategories={fallbackCategories}
+        fallbackMessage={
+          searchIndex?.fallbackMessage ??
+          "I don't know this one yet. Pick what it is and I will remember it."
+        }
         onSelectHit={handleSelectHit}
+        onPickFallbackCategory={handlePickFallbackCategory}
+        onPickBestGuess={handlePickBestGuess}
+        onBrowseAll={() => {
+          setQuery('');
+          pushRoute({ view: 'browse', overlay: null });
+        }}
         onClose={closeOverlayOrGoBack}
       />
 
@@ -836,6 +1021,7 @@ export function App() {
               onSubmitTop={() => {
                 if (suggestions[0]) handleSelectHit(suggestions[0]);
               }}
+              onSubmitUnmatched={logUnmatchedQuery}
             />
           </div>
 

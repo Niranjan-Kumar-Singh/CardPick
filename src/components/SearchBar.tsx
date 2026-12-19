@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
 import { formatRate } from '../engine/format';
 import type { SearchHit } from '../engine/search';
+import type { CategoryDef, Channel } from '../engine/types';
 import { CategoryIcon, ClearIcon, MicIcon, SearchIcon } from './Icons';
 
 interface SpeechRecognitionLike {
@@ -27,8 +28,14 @@ interface SearchSheetProps {
   open: boolean;
   query: string;
   suggestions: SearchHit[];
+  didYouMean: SearchHit[];
   popularHits: SearchHit[];
+  fallbackCategories: CategoryDef[];
+  fallbackMessage: string;
   onSelectHit: (hit: SearchHit) => void;
+  onPickFallbackCategory: (rawQuery: string, category: CategoryDef) => void;
+  onPickBestGuess: (rawQuery: string, channel: Channel) => void;
+  onBrowseAll: () => void;
   onClose: () => void;
 }
 
@@ -36,14 +43,22 @@ export function SearchSheet({
   open,
   query,
   suggestions,
+  didYouMean,
   popularHits,
+  fallbackCategories,
+  fallbackMessage,
   onSelectHit,
+  onPickFallbackCategory,
+  onPickBestGuess,
+  onBrowseAll,
   onClose,
 }: SearchSheetProps) {
   if (!open) return null;
 
-  const hasQuery = query.trim().length > 0;
+  const trimmed = query.trim();
+  const hasQuery = trimmed.length > 0;
   const rows = hasQuery ? suggestions : popularHits;
+  const isUnmatched = hasQuery && rows.length === 0;
 
   return (
     <div
@@ -53,7 +68,7 @@ export function SearchSheet({
     >
       <div class="search-sheet__head">
         <span class="search-sheet__title">
-          {hasQuery ? 'Best matches' : COPY.search.sheetTitle}
+          {isUnmatched ? 'Not found' : hasQuery ? 'Best matches' : COPY.search.sheetTitle}
         </span>
         <button
           type="button"
@@ -66,8 +81,76 @@ export function SearchSheet({
       </div>
 
       <div class="search-sheet__body" role="listbox" aria-label="Suggestions">
-        {hasQuery && rows.length === 0 ? (
-          <p class="search-empty">{COPY.search.noResults}</p>
+        {hasQuery && didYouMean.length >= 2 && (
+          <div class="did-you-mean" aria-label={COPY.search.didYouMean}>
+            <span class="did-you-mean__label">{COPY.search.didYouMean}</span>
+            <div class="did-you-mean__chips">
+              {didYouMean.map((item) => (
+                <button
+                  key={`dym:${item.id}`}
+                  type="button"
+                  class="did-you-mean__chip"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onSelectHit(item)}
+                >
+                  <span>{item.subtitle}</span>
+                  {item.winner && !item.winner.avoid && !item.winner.none && (
+                    <span class="tabular">
+                      · {item.winner.short} {formatRate(item.winner.rate)}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {isUnmatched ? (
+          <div class="search-fallback" role="region" aria-label="Fallback options">
+            <div class="fallback-card">
+              <p class="fallback-card__msg">{fallbackMessage}</p>
+              <button
+                type="button"
+                class="fallback-guess-btn"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onPickBestGuess(trimmed, 'online')}
+              >
+                <span class="fallback-guess-btn__top">
+                  <span class="fallback-guess-btn__badge">{COPY.search.bestGuessLabel}</span>
+                  <span class="fallback-guess-btn__rate tabular">
+                    <i class="winner-dot" style={{ background: '#c6f432' }} aria-hidden="true" />
+                    {COPY.search.bestGuessValue}
+                  </span>
+                </span>
+                <span class="fallback-guess-btn__sub">{COPY.search.bestGuessSub}</span>
+              </button>
+
+              <p class="fallback-card__hint">{COPY.search.pickCategoryHint}</p>
+              <div class="fallback-chips">
+                {fallbackCategories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    class="fallback-chip"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onPickFallbackCategory(trimmed, cat)}
+                  >
+                    <CategoryIcon icon={cat.icon} size={15} />
+                    <span>{cat.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                class="btn btn--surface btn--small fallback-browse-btn"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onBrowseAll}
+              >
+                {COPY.search.browseAll}
+              </button>
+            </div>
+          </div>
         ) : (
           <ul class="suggestion-list">
             {rows.map((hit) => (
@@ -79,7 +162,17 @@ export function SearchSheet({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onSelectHit(hit)}
                 >
-                  <span class="suggestion-row__icon">
+                  <span
+                    class="suggestion-row__icon"
+                    style={
+                      hit.winner && !hit.winner.avoid && !hit.winner.none
+                        ? {
+                            background: `color-mix(in srgb, ${hit.winner.accent} 16%, var(--surface))`,
+                            color: hit.winner.accent,
+                          }
+                        : undefined
+                    }
+                  >
                     <CategoryIcon icon={hit.category.icon} size={18} />
                   </span>
                   <span class="suggestion-row__main">
@@ -124,6 +217,7 @@ interface SearchInputProps {
   onOpenSearch: () => void;
   onCloseSearch: () => void;
   onSubmitTop: () => void;
+  onSubmitUnmatched?: (query: string) => void;
 }
 
 export function SearchInput({
@@ -134,6 +228,7 @@ export function SearchInput({
   onOpenSearch,
   onCloseSearch,
   onSubmitTop,
+  onSubmitUnmatched,
 }: SearchInputProps) {
   const [listening, setListening] = useState(false);
   const [speechSupported] = useState(() => getSpeechConstructor() !== null);
@@ -195,6 +290,9 @@ export function SearchInput({
         e.preventDefault();
         if (suggestions.length > 0) {
           onSubmitTop();
+          inputRef.current?.blur();
+        } else if (query.trim()) {
+          onSubmitUnmatched?.(query.trim());
           inputRef.current?.blur();
         }
       }}

@@ -1,5 +1,5 @@
 import { getChannelsForMerchant, type MerchantChannelMap } from './channel';
-import { findDestinationByQuery } from './search';
+import { findDestinationByQuery, type SearchIndex } from './search';
 import type { CardsData, Channel } from './types';
 
 export type RouteView = 'home' | 'result' | 'browse' | 'cards' | 'settings';
@@ -20,7 +20,7 @@ export interface AppRouteState {
 export const HOME_ROUTE: AppRouteState = { view: 'home', overlay: null };
 
 export function getRouteKey(route: AppRouteState): string {
-  return `${route.view}:${route.categoryId ?? ''}:${route.merchantName ?? ''}`;
+  return `${route.view}:${route.categoryId ?? ''}:${route.merchantName ?? ''}:${route.label ?? ''}`;
 }
 
 export function buildRouteUrl(route: AppRouteState): string {
@@ -28,10 +28,12 @@ export function buildRouteUrl(route: AppRouteState): string {
   if (route.view === 'cards') return '/#cards';
   if (route.view === 'settings') return '/#settings';
 
-  if (route.view === 'result' && (route.merchantName || route.categoryId)) {
+  if (route.view === 'result' && (route.merchantName || route.categoryId || route.label)) {
     const params = new URLSearchParams();
     if (route.merchantName) {
       params.set('m', route.merchantName.toLowerCase());
+    } else if (route.label) {
+      params.set('q', route.label.toLowerCase());
     } else if (route.categoryId) {
       params.set('q', route.categoryId);
     }
@@ -51,7 +53,9 @@ export function parseInitialRoute(
   search: string,
   hash: string,
   data: CardsData,
-  channelByMerchant: MerchantChannelMap
+  channelByMerchant: MerchantChannelMap,
+  searchIndex?: SearchIndex,
+  customAliases?: Record<string, string>
 ): AppRouteState {
   const cleanHash = hash.replace(/^#/, '').toLowerCase();
   const params = new URLSearchParams(search);
@@ -73,7 +77,7 @@ export function parseInitialRoute(
 
   const destQuery = mParam ?? qParam;
   if (destQuery) {
-    const match = findDestinationByQuery(data, destQuery);
+    const match = findDestinationByQuery(data, destQuery, searchIndex, customAliases);
     if (match) {
       const ch = match.merchant
         ? getChannelsForMerchant(match.merchant, channelByMerchant).activeChannel
@@ -84,7 +88,7 @@ export function parseInitialRoute(
           : ch;
       return {
         view: 'result',
-        label: match.merchant?.name ?? match.category.label,
+        label: match.merchant?.name ?? match.label ?? match.category.label,
         categoryId: match.category.id,
         merchantName: match.merchant?.name,
         channel: overrideCh,
@@ -102,7 +106,7 @@ export function parseInitialRoute(
   }
 
   if (chParam === 'upi') {
-    const kirana = findDestinationByQuery(data, 'Kirana');
+    const kirana = findDestinationByQuery(data, 'Kirana', searchIndex, customAliases);
     if (kirana) {
       return {
         view: 'result',
