@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { BrowseView } from './components/BrowseView';
 import { CardsView } from './components/CardsView';
 import { HomeView } from './components/HomeView';
@@ -20,20 +20,19 @@ import { getActiveCapUsage, getCycleKey, rolloverCaps } from './engine/caps';
 import { getChannelsForMerchant } from './engine/channel';
 import { formatRupees } from './engine/format';
 import { rankCards } from './engine/rank';
+import {
+  type AppRouteState,
+  type RouteOverlay,
+  type RouteView,
+  HOME_ROUTE,
+  buildRouteUrl,
+  getRouteKey,
+  parseInitialRoute,
+} from './engine/route';
 import { findDestinationByQuery, searchDestinations, type SearchHit } from './engine/search';
 import { triggerHaptic } from './engine/theme';
 import type { CardDef, CardsData, CategoryDef, Channel, MerchantDef } from './engine/types';
 import { loadState, saveState, type PersistedState, type SavedDestination, type ThemeMode } from './state/storage';
-
-type TabView = 'home' | 'browse' | 'cards' | 'settings';
-
-interface ActiveSelection {
-  label: string;
-  categoryId: string;
-  merchantName?: string;
-  cardChannel: 'swipe' | 'online';
-  activeChannel: Channel;
-}
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -47,7 +46,16 @@ interface UndoToastState {
   message: string;
 }
 
-const POPULAR_SEARCH_NAMES = ['Blinkit', 'Zomato', 'Amazon', 'Kirana', 'Electricity bill', 'Clothing store', 'HPCL pump', 'Rent'];
+const POPULAR_SEARCH_NAMES = [
+  'Blinkit',
+  'Zomato',
+  'Amazon',
+  'Kirana',
+  'Electricity bill',
+  'Clothing store',
+  'HPCL pump',
+  'Rent',
+];
 
 function isStale(lastVerified: string, staleAfterDays: number): boolean {
   const verifiedMs = Date.parse(lastVerified);
@@ -60,15 +68,12 @@ export function App() {
   const [data, setData] = useState<CardsData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [state, setState] = useState<PersistedState | null>(null);
-  const [tab, setTab] = useState<TabView>('home');
-  const [selection, setSelection] = useState<ActiveSelection | null>(null);
-  const [amountText, setAmountText] = useState('');
+  const [route, setRoute] = useState<AppRouteState>(HOME_ROUTE);
   const [query, setQuery] = useState('');
-  const [searchFocused, setSearchFocused] = useState(false);
-  const [focusCardId, setFocusCardId] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [dataUpdateReady, setDataUpdateReady] = useState(false);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
+  const [exitToast, setExitToast] = useState(false);
   const [isOffline, setIsOffline] = useState(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
@@ -77,6 +82,11 @@ export function App() {
       ? window.matchMedia('(prefers-color-scheme: light)').matches
       : false
   );
+
+  const routeRef = useRef<AppRouteState>(HOME_ROUTE);
+  const historyDepthRef = useRef(0);
+  const scrollMapRef = useRef<Record<string, number>>({});
+  const lastExitBackRef = useRef(0);
 
   const isStandalone = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -90,6 +100,62 @@ export function App() {
     if (typeof navigator === 'undefined') return false;
     return /iPhone|iPad|iPod/i.test(navigator.userAgent);
   }, []);
+
+  // Keep routeRef synced
+  const applyRouteState = (next: AppRouteState) => {
+    routeRef.current = next;
+    setRoute(next);
+  };
+
+  const pushRoute = (next: AppRouteState) => {
+    const cur = routeRef.current;
+    const cleanNext: AppRouteState = { ...next, overlay: next.overlay ?? null, exitGuard: false };
+    const curKey = getRouteKey(cur);
+    const nextKey = getRouteKey(cleanNext);
+
+    // Avoid pushing a duplicate entry for the exact same route & overlay
+    if (
+      curKey === nextKey &&
+      (cur.overlay ?? null) === (cleanNext.overlay ?? null) &&
+      cur.cardId === cleanNext.cardId
+    ) {
+      return;
+    }
+
+    if (curKey !== nextKey) {
+      scrollMapRef.current[curKey] = window.scrollY;
+    }
+
+    historyDepthRef.current += 1;
+    window.history.pushState(cleanNext, '', buildRouteUrl(cleanNext));
+    applyRouteState(cleanNext);
+
+    if (curKey !== nextKey) {
+      requestAnimationFrame(() => window.scrollTo(0, 0));
+    }
+  };
+
+  const replaceRoute = (next: AppRouteState) => {
+    const cleanNext: AppRouteState = { ...next, overlay: next.overlay ?? null, exitGuard: false };
+    window.history.replaceState(cleanNext, '', buildRouteUrl(cleanNext));
+    applyRouteState(cleanNext);
+  };
+
+  const openOverlay = (overlay: Exclude<RouteOverlay, null>, cardId?: string) => {
+    const cur = routeRef.current;
+    if (cur.overlay === overlay && (cardId === undefined || cur.cardId === cardId)) return;
+    pushRoute({ ...cur, overlay, cardId: cardId ?? cur.cardId });
+  };
+
+  const closeOverlayOrGoBack = () => {
+    const cur = routeRef.current;
+    if (!cur.overlay && cur.view === 'home') return;
+    if (historyDepthRef.current > 0) {
+      window.history.back();
+    } else {
+      replaceRoute(HOME_ROUTE);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -111,54 +177,35 @@ export function App() {
         setData(loaded);
         setState(nextState);
 
-        // Deep links: ?view=, ?ch=, ?q=, ?m=&amt=
-        const params = new URLSearchParams(window.location.search);
-        const viewParam = params.get('view');
-        const chParam = params.get('ch');
-        const qParam = params.get('q');
-        const mParam = params.get('m');
-        const amtParam = params.get('amt');
+        const initialRoute = parseInitialRoute(
+          window.location.search,
+          window.location.hash,
+          loaded,
+          nextState.channelByMerchant
+        );
 
-        if (amtParam) {
-          const digits = amtParam.replace(/[^0-9]/g, '');
-          if (digits) setAmountText(digits);
-        }
-
-        if (viewParam === 'cards') {
-          setTab('cards');
-        } else if (viewParam === 'browse') {
-          setTab('browse');
-        } else if (viewParam === 'settings') {
-          setTab('settings');
-        } else if (mParam || qParam) {
-          const match = findDestinationByQuery(loaded, mParam ?? qParam ?? '');
-          if (match) {
-            const ch = match.merchant
-              ? getChannelsForMerchant(match.merchant, nextState.channelByMerchant)
-              : { cardChannel: 'online' as const, activeChannel: 'online' as Channel };
-            const overrideCh =
-              chParam === 'upi' || chParam === 'online' || chParam === 'swipe'
-                ? chParam
-                : ch.activeChannel;
-            setSelection({
-              label: match.merchant?.name ?? match.category.label,
-              categoryId: match.category.id,
-              merchantName: match.merchant?.name,
-              cardChannel: ch.cardChannel,
-              activeChannel: overrideCh,
-            });
+        if (isStandalone) {
+          // Guard entry below Home so standalone Back prompts "Press back again to exit"
+          window.history.replaceState({ ...HOME_ROUTE, exitGuard: true }, '', '/');
+          window.history.pushState(HOME_ROUTE, '', '/');
+          historyDepthRef.current = 1;
+          if (initialRoute.view !== 'home') {
+            window.history.pushState(initialRoute, '', buildRouteUrl(initialRoute));
+            historyDepthRef.current = 2;
+            applyRouteState(initialRoute);
+          } else {
+            applyRouteState(HOME_ROUTE);
           }
-        } else if (chParam === 'upi') {
-          const kirana = findDestinationByQuery(loaded, 'Kirana');
-          if (kirana) {
-            setSelection({
-              label: kirana.merchant?.name ?? kirana.category.label,
-              categoryId: kirana.category.id,
-              merchantName: kirana.merchant?.name,
-              cardChannel: 'swipe',
-              activeChannel: 'upi',
-            });
-          }
+        } else if (initialRoute.view !== 'home') {
+          // Cold start from deep link: first replaceState Home, then pushState destination
+          window.history.replaceState(HOME_ROUTE, '', '/');
+          window.history.pushState(initialRoute, '', buildRouteUrl(initialRoute));
+          historyDepthRef.current = 1;
+          applyRouteState(initialRoute);
+        } else {
+          window.history.replaceState(HOME_ROUTE, '', '/');
+          historyDepthRef.current = 0;
+          applyRouteState(HOME_ROUTE);
         }
       })
       .catch((err) => {
@@ -167,7 +214,47 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isStandalone]);
+
+  // Listen for browser / Android Back button via popstate
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      const incoming = (event.state as AppRouteState | null) ?? HOME_ROUTE;
+
+      if (incoming.exitGuard && isStandalone) {
+        const now = Date.now();
+        if (now - lastExitBackRef.current < 2000) {
+          setExitToast(false);
+          window.history.back();
+          return;
+        }
+        lastExitBackRef.current = now;
+        setExitToast(true);
+        setTimeout(() => setExitToast(false), 2000);
+        window.history.pushState(HOME_ROUTE, '', '/');
+        applyRouteState(HOME_ROUTE);
+        return;
+      }
+
+      const prevKey = getRouteKey(routeRef.current);
+      const nextKey = getRouteKey(incoming);
+      historyDepthRef.current = Math.max(0, historyDepthRef.current - 1);
+
+      const cleanIncoming: AppRouteState = {
+        ...incoming,
+        overlay: incoming.overlay ?? null,
+      };
+      applyRouteState(cleanIncoming);
+
+      if (prevKey !== nextKey) {
+        const savedY = scrollMapRef.current[nextKey] ?? 0;
+        requestAnimationFrame(() => window.scrollTo(0, savedY));
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [isStandalone]);
 
   // Theme & OS color-scheme listener
   useEffect(() => {
@@ -186,11 +273,6 @@ export function App() {
       root.setAttribute('data-theme', state.theme);
     }
   }, [state?.theme]);
-
-  // Reset scroll when changing screen
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  }, [tab, selection?.categoryId, selection?.merchantName]);
 
   // Online/Offline, Install prompt, and SW update listeners
   useEffect(() => {
@@ -239,6 +321,8 @@ export function App() {
     return new Set(data.cards.filter((c) => state.enabledCards[c.id] !== false).map((c) => c.id));
   }, [data, state]);
 
+  const searchFocused = route.overlay === 'search';
+
   const suggestions = useMemo(() => {
     if (!data || !state || !query.trim()) return [];
     return searchDestinations(data, query, {
@@ -265,23 +349,23 @@ export function App() {
   }, [data, state, searchFocused, enabledCardIds, activeCapUsage]);
 
   const winnerTintStyle = useMemo(() => {
-    if (!data || !state || !selection) return undefined;
-    const parsedAmount = Number(amountText);
+    if (!data || !state || route.view !== 'result' || !route.categoryId) return undefined;
+    const parsedAmount = Number(route.amount ?? '');
     const amount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : undefined;
     const res = rankCards({
       data,
-      categoryId: selection.categoryId,
-      channel: selection.activeChannel,
+      categoryId: route.categoryId,
+      channel: route.channel ?? 'online',
       amount,
       usedByCapGroup: activeCapUsage,
       enabledCardIds,
-      merchantName: selection.merchantName,
+      merchantName: route.merchantName,
     });
     if (!res.winner) return undefined;
     return {
       '--winner-tint': res.winner.card.theme.to,
     } as Record<string, string>;
-  }, [data, state, selection, amountText, activeCapUsage, enabledCardIds]);
+  }, [data, state, route, activeCapUsage, enabledCardIds]);
 
   if (loadError) {
     return (
@@ -301,22 +385,38 @@ export function App() {
   const effectiveIsLight =
     state.theme === 'light' || (state.theme === 'system' && prefersLight);
 
-  const openDestination = (
-    dest: Omit<ActiveSelection, 'activeChannel'> & { activeChannel?: Channel }
-  ) => {
-    const activeChannel = dest.activeChannel ?? dest.cardChannel;
-    const nextSel: ActiveSelection = { ...dest, activeChannel };
+  const openDestination = (dest: {
+    label: string;
+    categoryId: string;
+    merchantName?: string;
+    channel: Channel;
+  }) => {
     triggerHaptic(8);
-    setSelection(nextSel);
+    const nextRoute: AppRouteState = {
+      view: 'result',
+      label: dest.label,
+      categoryId: dest.categoryId,
+      merchantName: dest.merchantName,
+      channel: dest.channel,
+      amount: route.amount,
+      overlay: null,
+    };
+
     setQuery('');
-    setSearchFocused(false);
-    setTab('home');
+    // Replace transient search or cheat-sheet overlay entry so Back lands on the underlying screen
+    if (routeRef.current.overlay === 'search' || routeRef.current.overlay === 'cheat-sheet') {
+      scrollMapRef.current[getRouteKey(routeRef.current)] = window.scrollY;
+      replaceRoute(nextRoute);
+      requestAnimationFrame(() => window.scrollTo(0, 0));
+    } else {
+      pushRoute(nextRoute);
+    }
 
     const recentItem: SavedDestination = {
       label: dest.label,
       categoryId: dest.categoryId,
       merchantName: dest.merchantName,
-      defaultChannel: activeChannel,
+      defaultChannel: dest.channel,
     };
     updateState((prev) => {
       const filtered = prev.recents.filter(
@@ -328,29 +428,29 @@ export function App() {
 
   const handleSelectHit = (hit: SearchHit) => {
     if (hit.merchant) {
-      const ch = getChannelsForMerchant(hit.merchant, state.channelByMerchant);
+      const ch = getChannelsForMerchant(hit.merchant, state.channelByMerchant).activeChannel;
       openDestination({
         label: hit.merchant.name,
         categoryId: hit.categoryId,
         merchantName: hit.merchant.name,
-        ...ch,
+        channel: ch,
       });
     } else {
       openDestination({
         label: hit.category.label,
         categoryId: hit.categoryId,
-        cardChannel: 'online',
+        channel: 'online',
       });
     }
   };
 
   const handleSelectMerchant = (merchant: MerchantDef) => {
-    const ch = getChannelsForMerchant(merchant, state.channelByMerchant);
+    const ch = getChannelsForMerchant(merchant, state.channelByMerchant).activeChannel;
     openDestination({
       label: merchant.name,
       categoryId: merchant.category,
       merchantName: merchant.name,
-      ...ch,
+      channel: ch,
     });
   };
 
@@ -358,7 +458,7 @@ export function App() {
     openDestination({
       label: cat.label,
       categoryId: cat.id,
-      cardChannel: 'online',
+      channel: 'online',
     });
   };
 
@@ -373,9 +473,10 @@ export function App() {
   };
 
   const isPinned = Boolean(
-    selection &&
+    route.view === 'result' &&
+      route.categoryId &&
       state.pins.some(
-        (p) => p.categoryId === selection.categoryId && p.merchantName === selection.merchantName
+        (p) => p.categoryId === route.categoryId && p.merchantName === route.merchantName
       )
   );
 
@@ -387,19 +488,34 @@ export function App() {
     !isStandalone && !state.installHintDismissed && (Boolean(installPrompt) || isIos);
 
   const goHome = () => {
-    setSelection(null);
-    setSearchFocused(false);
-    setTab('home');
+    if (routeRef.current.view === 'home' && !routeRef.current.overlay) return;
+    pushRoute(HOME_ROUTE);
   };
 
-  const navigateTab = (next: TabView) => {
-    setSearchFocused(false);
-    setTab(next);
+  const navigateTab = (nextView: Exclude<RouteView, 'result'>) => {
+    if (routeRef.current.view === nextView) {
+      if (routeRef.current.overlay) {
+        closeOverlayOrGoBack();
+      } else if (nextView !== 'home') {
+        pushRoute(HOME_ROUTE);
+      }
+      return;
+    }
+    pushRoute({ view: nextView, overlay: null });
   };
+
+  const activeMerchant =
+    route.view === 'result' && route.merchantName
+      ? data.merchants.find((m) => m.name === route.merchantName)
+      : undefined;
+  const resultCardChannel: 'swipe' | 'online' =
+    activeMerchant?.kind === 'shop' && activeMerchant.channels.includes('swipe')
+      ? 'swipe'
+      : 'online';
 
   return (
     <div
-      class={`app-shell ${selection && tab === 'home' ? 'has-winner-tint' : ''}`}
+      class={`app-shell ${route.view === 'result' && route.categoryId ? 'has-winner-tint' : ''}`}
       style={winnerTintStyle}
     >
       {dataUpdateReady && (
@@ -412,6 +528,12 @@ export function App() {
           >
             {COPY.pwa.reload}
           </button>
+        </div>
+      )}
+
+      {exitToast && (
+        <div class="toast" role="status">
+          <span>{COPY.pwa.pressBackAgain}</span>
         </div>
       )}
 
@@ -442,8 +564,7 @@ export function App() {
       )}
 
       <div class="app-frame">
-        {/* Clean Header: small wordmark left, Offline pill + Sun/Moon theme toggle right */}
-        {!(tab === 'home' && selection) && (
+        {route.view !== 'result' && (
           <header class="brand-bar">
             <button type="button" class="brand-bar__logo" onClick={goHome}>
               <BrandLogo size={24} />
@@ -475,7 +596,7 @@ export function App() {
         )}
 
         <main class="app-main">
-          {tab === 'home' && !selection && (
+          {route.view === 'home' && (
             <HomeView
               data={data}
               enabledCards={state.enabledCards}
@@ -490,34 +611,31 @@ export function App() {
                 const found = findDestinationByQuery(data, pick.query);
                 if (!found) return;
                 const ch = found.merchant
-                  ? getChannelsForMerchant(found.merchant, state.channelByMerchant)
-                  : { cardChannel: 'online' as const, activeChannel: 'online' as Channel };
+                  ? getChannelsForMerchant(found.merchant, state.channelByMerchant).activeChannel
+                  : ('online' as Channel);
                 openDestination({
                   label: found.merchant?.name ?? found.category.label,
                   categoryId: found.category.id,
                   merchantName: found.merchant?.name,
-                  cardChannel: ch.cardChannel,
-                  activeChannel: pick.channel ?? ch.activeChannel,
+                  channel: pick.channel ?? ch,
                 });
               }}
               onSelectSaved={(item) => {
                 const merchant = item.merchantName
                   ? data.merchants.find((m) => m.name === item.merchantName)
                   : undefined;
-                const dCh = merchant
-                  ? getChannelsForMerchant(merchant, state.channelByMerchant)
-                  : { cardChannel: 'online' as const, activeChannel: item.defaultChannel };
+                const ch = merchant
+                  ? getChannelsForMerchant(merchant, state.channelByMerchant).activeChannel
+                  : item.defaultChannel;
                 openDestination({
                   label: item.label,
                   categoryId: item.categoryId,
                   merchantName: item.merchantName,
-                  cardChannel: dCh.cardChannel,
-                  activeChannel: merchant ? dCh.activeChannel : item.defaultChannel,
+                  channel: ch,
                 });
               }}
               onOpenCardDetails={(card: CardDef) => {
-                setFocusCardId(card.id);
-                setTab('cards');
+                pushRoute({ view: 'cards', overlay: 'card-detail', cardId: card.id });
               }}
               onInstallClick={handleInstallClick}
               onDismissInstallHint={() =>
@@ -526,28 +644,33 @@ export function App() {
             />
           )}
 
-          {tab === 'home' && selection && (
+          {route.view === 'result' && route.categoryId && (
             <ResultView
               data={data}
-              categoryId={selection.categoryId}
-              merchantName={selection.merchantName}
-              cardChannel={selection.cardChannel}
-              activeChannel={selection.activeChannel}
-              amountText={amountText}
+              categoryId={route.categoryId}
+              merchantName={route.merchantName}
+              cardChannel={resultCardChannel}
+              activeChannel={route.channel ?? 'online'}
+              amountText={route.amount ?? ''}
               usedByCapGroup={activeCapUsage}
               enabledCards={state.enabledCards}
               isPinned={isPinned}
+              whyOpen={route.overlay === 'why'}
+              onOpenWhy={() => openOverlay('why')}
+              onCloseWhy={closeOverlayOrGoBack}
               onChannelChange={(ch) => {
-                setSelection((prev) => (prev ? { ...prev, activeChannel: ch } : prev));
-                if (selection?.merchantName) {
-                  const mName = selection.merchantName;
+                replaceRoute({ ...routeRef.current, channel: ch });
+                if (route.merchantName) {
+                  const mName = route.merchantName;
                   updateState((prev) => ({
                     ...prev,
                     channelByMerchant: { ...prev.channelByMerchant, [mName]: ch },
                   }));
                 }
               }}
-              onAmountChange={setAmountText}
+              onAmountChange={(amt) => {
+                replaceRoute({ ...routeRef.current, amount: amt });
+              }}
               onLogSpend={(capGroup, amount, destLabel) => {
                 const capDef = data.caps.find((c) => c.id === capGroup);
                 const resetDay = capDef ? state.resetDays[capDef.card] ?? 1 : 1;
@@ -569,16 +692,18 @@ export function App() {
                   message: `Logged ${formatRupees(amount)} on ${destLabel}`,
                 });
                 setTimeout(() => {
-                  setUndoToast((cur) => (cur?.prevUsed === prevUsed && cur.capGroup === capGroup ? null : cur));
+                  setUndoToast((cur) =>
+                    cur?.prevUsed === prevUsed && cur.capGroup === capGroup ? null : cur
+                  );
                 }, 4500);
               }}
               onTogglePin={() => {
-                if (!selection) return;
+                if (!route.categoryId) return;
                 updateState((prev) => {
                   const exists = prev.pins.some(
                     (p) =>
-                      p.categoryId === selection.categoryId &&
-                      p.merchantName === selection.merchantName
+                      p.categoryId === route.categoryId &&
+                      p.merchantName === route.merchantName
                   );
                   if (exists) {
                     return {
@@ -586,8 +711,8 @@ export function App() {
                       pins: prev.pins.filter(
                         (p) =>
                           !(
-                            p.categoryId === selection.categoryId &&
-                            p.merchantName === selection.merchantName
+                            p.categoryId === route.categoryId &&
+                            p.merchantName === route.merchantName
                           )
                       ),
                     };
@@ -596,40 +721,44 @@ export function App() {
                     ...prev,
                     pins: [
                       {
-                        label: selection.label,
-                        categoryId: selection.categoryId,
-                        merchantName: selection.merchantName,
-                        defaultChannel: selection.activeChannel,
+                        label: route.label ?? route.merchantName ?? route.categoryId ?? '',
+                        categoryId: route.categoryId!,
+                        merchantName: route.merchantName,
+                        defaultChannel: route.channel ?? 'online',
                       },
                       ...prev.pins,
                     ],
                   };
                 });
               }}
-              onBackHome={goHome}
+              onBackHome={closeOverlayOrGoBack}
             />
           )}
 
-          {tab === 'browse' && (
+          {route.view === 'browse' && (
             <BrowseView
               data={data}
               enabledCards={state.enabledCards}
               activeCapUsage={activeCapUsage}
               channelByMerchant={state.channelByMerchant}
+              cheatOpen={route.overlay === 'cheat-sheet'}
+              onOpenCheat={() => openOverlay('cheat-sheet')}
+              onCloseCheat={closeOverlayOrGoBack}
               onSelectCategory={handleSelectCategory}
               onSelectMerchant={handleSelectMerchant}
             />
           )}
 
-          {tab === 'cards' && (
+          {route.view === 'cards' && (
             <CardsView
               cards={data.cards}
               caps={data.caps}
               enabledCards={state.enabledCards}
               activeCapUsage={activeCapUsage}
               resetDays={state.resetDays}
-              initialCardId={focusCardId}
-              onClearInitialCard={() => setFocusCardId(null)}
+              selectedCardId={route.overlay === 'card-detail' ? route.cardId ?? null : null}
+              onOpenCard={(cardId) => openOverlay('card-detail', cardId)}
+              onCloseCard={closeOverlayOrGoBack}
               onToggleCard={(cardId, enabled) =>
                 updateState((prev) => ({
                   ...prev,
@@ -657,7 +786,7 @@ export function App() {
             />
           )}
 
-          {tab === 'settings' && (
+          {route.view === 'settings' && (
             <SettingsView
               meta={data.meta}
               generalRules={data.general_rules}
@@ -665,6 +794,9 @@ export function App() {
               canInstallPrompt={Boolean(installPrompt)}
               isStandalone={isStandalone}
               isIos={isIos}
+              rulesOpen={route.overlay === 'good-to-know'}
+              onOpenRules={() => openOverlay('good-to-know')}
+              onCloseRules={closeOverlayOrGoBack}
               onThemeChange={(theme: ThemeMode) =>
                 updateState((prev) => ({ ...prev, theme }))
               }
@@ -687,10 +819,10 @@ export function App() {
         suggestions={suggestions}
         popularHits={popularHits}
         onSelectHit={handleSelectHit}
-        onClose={() => setSearchFocused(false)}
+        onClose={closeOverlayOrGoBack}
       />
 
-      {/* Solid single-row bottom dock: Search field + Browse, My cards, Settings icon buttons */}
+      {/* Solid single-row bottom dock */}
       <footer class="app-dock">
         <div class="app-dock__row">
           <div class="app-dock__search">
@@ -699,7 +831,8 @@ export function App() {
               focused={searchFocused}
               suggestions={suggestions}
               onQueryChange={setQuery}
-              onFocusChange={setSearchFocused}
+              onOpenSearch={() => openOverlay('search')}
+              onCloseSearch={closeOverlayOrGoBack}
               onSubmitTop={() => {
                 if (suggestions[0]) handleSelectHit(suggestions[0]);
               }}
@@ -709,31 +842,31 @@ export function App() {
           <div class="app-dock__actions" role="navigation" aria-label="Views">
             <button
               type="button"
-              class={`dock-icon-btn ${tab === 'browse' ? 'is-active' : ''}`}
+              class={`dock-icon-btn ${route.view === 'browse' ? 'is-active' : ''}`}
               aria-label={COPY.nav.browse}
-              aria-current={tab === 'browse' ? 'page' : undefined}
+              aria-current={route.view === 'browse' ? 'page' : undefined}
               title={COPY.nav.browse}
-              onClick={() => navigateTab(tab === 'browse' ? 'home' : 'browse')}
+              onClick={() => navigateTab('browse')}
             >
               <GridIcon size={19} />
             </button>
             <button
               type="button"
-              class={`dock-icon-btn ${tab === 'cards' ? 'is-active' : ''}`}
+              class={`dock-icon-btn ${route.view === 'cards' ? 'is-active' : ''}`}
               aria-label={COPY.nav.cards}
-              aria-current={tab === 'cards' ? 'page' : undefined}
+              aria-current={route.view === 'cards' ? 'page' : undefined}
               title={COPY.nav.cards}
-              onClick={() => navigateTab(tab === 'cards' ? 'home' : 'cards')}
+              onClick={() => navigateTab('cards')}
             >
               <CardsIcon size={19} />
             </button>
             <button
               type="button"
-              class={`dock-icon-btn ${tab === 'settings' ? 'is-active' : ''}`}
+              class={`dock-icon-btn ${route.view === 'settings' ? 'is-active' : ''}`}
               aria-label={COPY.nav.settings}
-              aria-current={tab === 'settings' ? 'page' : undefined}
+              aria-current={route.view === 'settings' ? 'page' : undefined}
               title={COPY.nav.settings}
-              onClick={() => navigateTab(tab === 'settings' ? 'home' : 'settings')}
+              onClick={() => navigateTab('settings')}
             >
               <SettingsIcon size={19} />
             </button>

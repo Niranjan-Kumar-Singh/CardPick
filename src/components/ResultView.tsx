@@ -28,6 +28,9 @@ interface ResultViewProps {
   usedByCapGroup: Record<string, number>;
   enabledCards: Record<string, boolean>;
   isPinned: boolean;
+  whyOpen: boolean;
+  onOpenWhy: () => void;
+  onCloseWhy: () => void;
   onChannelChange: (channel: Channel) => void;
   onAmountChange: (value: string) => void;
   onLogSpend: (capGroup: string, amount: number, label: string) => void;
@@ -45,13 +48,15 @@ export function ResultView({
   usedByCapGroup,
   enabledCards,
   isPinned,
+  whyOpen,
+  onOpenWhy,
+  onCloseWhy,
   onChannelChange,
   onAmountChange,
   onLogSpend,
   onTogglePin,
   onBackHome,
 }: ResultViewProps) {
-  const [whyOpen, setWhyOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const parsedAmount = Number(amountText);
@@ -323,7 +328,7 @@ export function ResultView({
 
       {/* 6. "Why this card?" + "Log this spend" (capped rules only) */}
       <div class="result-actions">
-        <button type="button" class="btn btn--surface" onClick={() => setWhyOpen(true)}>
+        <button type="button" class="btn btn--surface" onClick={onOpenWhy}>
           {COPY.result.whyButton}
         </button>
 
@@ -344,7 +349,7 @@ export function ResultView({
       <BottomSheet
         open={whyOpen}
         title={COPY.result.whyTitle}
-        onClose={() => setWhyOpen(false)}
+        onClose={onCloseWhy}
       >
         <ul class="why-list">
           {(() => {

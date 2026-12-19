@@ -1,4 +1,3 @@
-import { useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
 import { getChannelsForMerchant, type MerchantChannelMap } from '../engine/channel';
 import { formatRate } from '../engine/format';
@@ -45,6 +44,9 @@ interface BrowseViewProps {
   enabledCards: Record<string, boolean>;
   activeCapUsage: Record<string, number>;
   channelByMerchant: MerchantChannelMap;
+  cheatOpen: boolean;
+  onOpenCheat: () => void;
+  onCloseCheat: () => void;
   onSelectCategory: (category: CategoryDef) => void;
   onSelectMerchant: (merchant: MerchantDef) => void;
 }
@@ -54,10 +56,12 @@ export function BrowseView({
   enabledCards,
   activeCapUsage,
   channelByMerchant,
+  cheatOpen,
+  onOpenCheat,
+  onCloseCheat,
   onSelectCategory,
   onSelectMerchant,
 }: BrowseViewProps) {
-  const [cheatOpen, setCheatOpen] = useState(false);
 
   const enabledSet = new Set(
     data.cards.filter((c) => enabledCards[c.id] !== false).map((c) => c.id)
@@ -88,7 +92,7 @@ export function BrowseView({
         <button
           type="button"
           class="btn btn--surface btn--small"
-          onClick={() => setCheatOpen(true)}
+          onClick={onOpenCheat}
         >
           <ListIcon size={16} />
           <span>{COPY.browse.cheatSheetButton}</span>
@@ -163,7 +167,7 @@ export function BrowseView({
       <BottomSheet
         open={cheatOpen}
         title={COPY.browse.cheatSheetTitle}
-        onClose={() => setCheatOpen(false)}
+        onClose={onCloseCheat}
       >
         <ul class="cheat-table" aria-label={COPY.browse.cheatSheetTitle}>
           {cheatRows.map((m) => {
@@ -188,10 +192,7 @@ export function BrowseView({
                 <button
                   type="button"
                   class="cheat-row"
-                  onClick={() => {
-                    setCheatOpen(false);
-                    onSelectMerchant(m);
-                  }}
+                  onClick={() => onSelectMerchant(m)}
                 >
                   <span class="cheat-row__merchant">{m.name}</span>
                   <span class="cheat-row__channel">

@@ -121,7 +121,8 @@ interface SearchInputProps {
   focused: boolean;
   suggestions: SearchHit[];
   onQueryChange: (value: string) => void;
-  onFocusChange: (focused: boolean) => void;
+  onOpenSearch: () => void;
+  onCloseSearch: () => void;
   onSubmitTop: () => void;
 }
 
@@ -130,12 +131,19 @@ export function SearchInput({
   focused,
   suggestions,
   onQueryChange,
-  onFocusChange,
+  onOpenSearch,
+  onCloseSearch,
   onSubmitTop,
 }: SearchInputProps) {
   const [listening, setListening] = useState(false);
   const [speechSupported] = useState(() => getSpeechConstructor() !== null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!focused && document.activeElement === inputRef.current) {
+      inputRef.current?.blur();
+    }
+  }, [focused]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -146,15 +154,15 @@ export function SearchInput({
       ) {
         e.preventDefault();
         inputRef.current?.focus();
-        onFocusChange(true);
+        onOpenSearch();
       } else if (e.key === 'Escape' && focused) {
         inputRef.current?.blur();
-        onFocusChange(false);
+        onCloseSearch();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [focused, onFocusChange]);
+  }, [focused, onOpenSearch, onCloseSearch]);
 
   const handleVoice = () => {
     const Ctor = getSpeechConstructor();
@@ -169,7 +177,7 @@ export function SearchInput({
         const text = e.results[0]?.[0]?.transcript ?? '';
         if (text) {
           onQueryChange(text);
-          onFocusChange(true);
+          onOpenSearch();
         }
       };
       rec.onerror = () => setListening(false);
@@ -208,10 +216,10 @@ export function SearchInput({
         class="search-box__input"
         placeholder={COPY.search.placeholder}
         value={query}
-        onFocus={() => onFocusChange(true)}
+        onFocus={() => onOpenSearch()}
         onInput={(e) => {
           onQueryChange(e.currentTarget.value);
-          onFocusChange(true);
+          onOpenSearch();
         }}
       />
       {query.length > 0 && (

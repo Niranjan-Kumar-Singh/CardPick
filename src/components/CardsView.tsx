@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
 import type { CardResetDays } from '../engine/caps';
 import { formatRupeeCopy, formatRupees } from '../engine/format';
@@ -13,8 +12,9 @@ interface CardsViewProps {
   enabledCards: Record<string, boolean>;
   activeCapUsage: Record<string, number>;
   resetDays: CardResetDays;
-  initialCardId?: string | null;
-  onClearInitialCard?: () => void;
+  selectedCardId: string | null;
+  onOpenCard: (cardId: string) => void;
+  onCloseCard: () => void;
   onToggleCard: (cardId: string, enabled: boolean) => void;
   onChangeResetDay: (cardId: string, day: number) => void;
   onChangeCapUsed: (capId: string, used: number) => void;
@@ -26,21 +26,13 @@ export function CardsView({
   enabledCards,
   activeCapUsage,
   resetDays,
-  initialCardId,
-  onClearInitialCard,
+  selectedCardId,
+  onOpenCard,
+  onCloseCard,
   onToggleCard,
   onChangeResetDay,
   onChangeCapUsed,
 }: CardsViewProps) {
-  const [selectedCardId, setSelectedCardId] = useState<string | null>(initialCardId ?? null);
-
-  useEffect(() => {
-    if (initialCardId) {
-      setSelectedCardId(initialCardId);
-      onClearInitialCard?.();
-    }
-  }, [initialCardId, onClearInitialCard]);
-
   const selectedCard = cards.find((c) => c.id === selectedCardId) ?? null;
   const selectedCaps = selectedCard ? caps.filter((c) => c.card === selectedCard.id) : [];
 
@@ -62,7 +54,7 @@ export function CardsView({
               <button
                 type="button"
                 class="card-row__main"
-                onClick={() => setSelectedCardId(card.id)}
+                onClick={() => onOpenCard(card.id)}
               >
                 <span
                   class="card-row__swatch"
@@ -211,7 +203,7 @@ export function CardsView({
       <BottomSheet
         open={Boolean(selectedCard)}
         title={selectedCard?.name ?? ''}
-        onClose={() => setSelectedCardId(null)}
+        onClose={onCloseCard}
       >
         {selectedCard && (
           <div class="card-detail-sheet">

@@ -99,5 +99,6 @@ export const COPY = {
     reload: 'Reload',
     installHint: 'Add CardPick to your home screen for instant offline access.',
     dismiss: 'Dismiss',
+    pressBackAgain: 'Press back again to exit',
   },
 } as const;

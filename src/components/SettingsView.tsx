@@ -20,6 +20,9 @@ interface SettingsViewProps {
   canInstallPrompt: boolean;
   isStandalone: boolean;
   isIos: boolean;
+  rulesOpen: boolean;
+  onOpenRules: () => void;
+  onCloseRules: () => void;
   onThemeChange: (theme: ThemeMode) => void;
   onInstallClick: () => void;
   onImportState: (next: PersistedState) => void;
@@ -32,11 +35,13 @@ export function SettingsView({
   canInstallPrompt,
   isStandalone,
   isIos,
+  rulesOpen,
+  onOpenRules,
+  onCloseRules,
   onThemeChange,
   onInstallClick,
   onImportState,
 }: SettingsViewProps) {
-  const [rulesOpen, setRulesOpen] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -169,7 +174,7 @@ export function SettingsView({
       {/* Good to know */}
       <section class="settings-group">
         <div class="list-group">
-          <button type="button" class="list-row" onClick={() => setRulesOpen(true)}>
+          <button type="button" class="list-row" onClick={onOpenRules}>
             <span class="list-row__left">
               <InfoIcon size={17} />
               <span>{COPY.settings.goodToKnowButton}</span>
@@ -184,7 +189,7 @@ export function SettingsView({
       <BottomSheet
         open={rulesOpen}
         title={COPY.settings.goodToKnowButton}
-        onClose={() => setRulesOpen(false)}
+        onClose={onCloseRules}
       >
         <ul class="why-list">
           {generalRules.map((rule) => (
