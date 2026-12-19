@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
 import { copyTextWithFallback } from '../engine/clipboard';
 import { formatRate, formatRupeeCopy, formatRupees } from '../engine/format';
-import { rankCards } from '../engine/rank';
+import { getNoEarnLabel, rankCards } from '../engine/rank';
 import { getCardAccent, triggerHaptic } from '../engine/theme';
 import type { CardsData, Channel } from '../engine/types';
 import { BottomSheet } from './BottomSheet';
@@ -96,11 +96,20 @@ export function ResultView({
       ? `About ${formatRupees(winner.reward)} back on ${formatRupees(amount)}`
       : undefined;
 
+  const noEarnMessage =
+    result.status === 'none'
+      ? result.allBelowMinTxn
+        ? result.headline
+        : getNoEarnLabel(result.category.id)
+      : '';
+
   const liveAnnouncement = winner
     ? amount
       ? `${title}: use ${winner.card.name} for ${formatRate(winner.rate)}, about ${formatRupees(winner.reward)} back`
       : `${title}: use ${winner.card.name} for ${formatRate(winner.rate)}`
-    : `${title}: ${result.headline}`;
+    : result.status === 'none'
+      ? `${title}: ${noEarnMessage}`
+      : `${title}: ${result.headline}`;
 
   const handleCopy = async () => {
     if (!winner) return;
@@ -199,7 +208,7 @@ export function ResultView({
 
       {result.status === 'none' && (
         <div class="state-card state-card--none" role="status">
-          <h2 class="state-card__title">{result.headline}</h2>
+          <h2 class="state-card__title">{noEarnMessage}</h2>
           <p class="state-card__body">{formatRupeeCopy(result.subline)}</p>
         </div>
       )}

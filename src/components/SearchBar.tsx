@@ -30,10 +30,13 @@ interface SearchSheetProps {
   suggestions: SearchHit[];
   didYouMean: SearchHit[];
   popularHits: SearchHit[];
+  paymentApp?: string;
+  paymentAppMessage?: string;
   fallbackCategories: CategoryDef[];
   fallbackMessage: string;
   onSelectHit: (hit: SearchHit) => void;
   onPickFallbackCategory: (rawQuery: string, category: CategoryDef) => void;
+  onPickPaymentAppCategory: (category: CategoryDef) => void;
   onPickBestGuess: (rawQuery: string, channel: Channel) => void;
   onBrowseAll: () => void;
   onClose: () => void;
@@ -45,10 +48,13 @@ export function SearchSheet({
   suggestions,
   didYouMean,
   popularHits,
+  paymentApp,
+  paymentAppMessage,
   fallbackCategories,
   fallbackMessage,
   onSelectHit,
   onPickFallbackCategory,
+  onPickPaymentAppCategory,
   onPickBestGuess,
   onBrowseAll,
   onClose,
@@ -57,8 +63,9 @@ export function SearchSheet({
 
   const trimmed = query.trim();
   const hasQuery = trimmed.length > 0;
+  const isPaymentApp = hasQuery && Boolean(paymentApp);
   const rows = hasQuery ? suggestions : popularHits;
-  const isUnmatched = hasQuery && rows.length === 0;
+  const isUnmatched = hasQuery && !isPaymentApp && rows.length === 0;
 
   return (
     <div
@@ -68,7 +75,7 @@ export function SearchSheet({
     >
       <div class="search-sheet__head">
         <span class="search-sheet__title">
-          {isUnmatched ? 'Not found' : hasQuery ? 'Best matches' : COPY.search.sheetTitle}
+          {isPaymentApp ? paymentApp : isUnmatched ? 'Not found' : hasQuery ? 'Best matches' : COPY.search.sheetTitle}
         </span>
         <button
           type="button"
@@ -81,7 +88,7 @@ export function SearchSheet({
       </div>
 
       <div class="search-sheet__body" role="listbox" aria-label="Suggestions">
-        {hasQuery && didYouMean.length >= 2 && (
+        {hasQuery && !isPaymentApp && didYouMean.length >= 2 && (
           <div class="did-you-mean" aria-label={COPY.search.didYouMean}>
             <span class="did-you-mean__label">{COPY.search.didYouMean}</span>
             <div class="did-you-mean__chips">
@@ -94,18 +101,54 @@ export function SearchSheet({
                   onClick={() => onSelectHit(item)}
                 >
                   <span>{item.subtitle}</span>
-                  {item.winner && !item.winner.avoid && !item.winner.none && (
+                  {item.winner?.avoid ? (
+                    <span class="suggestion-row__rate--avoid">· Do not use</span>
+                  ) : item.winner?.none ? (
+                    <span>· No card earns</span>
+                  ) : item.winner ? (
                     <span class="tabular">
                       · {item.winner.short} {formatRate(item.winner.rate)}
                     </span>
-                  )}
+                  ) : null}
                 </button>
               ))}
             </div>
           </div>
         )}
 
-        {isUnmatched ? (
+        {isPaymentApp ? (
+          <div class="search-fallback" role="region" aria-label="Payment app">
+            <div class="fallback-card payment-app-card">
+              <p class="fallback-card__msg">
+                {paymentAppMessage ??
+                  'That is a payment app, not a shop. Tell me what you are paying for, for example groceries, a bill or a friend.'}
+              </p>
+              <div class="fallback-chips">
+                {fallbackCategories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    class="fallback-chip"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onPickPaymentAppCategory(cat)}
+                  >
+                    <CategoryIcon icon={cat.icon} size={15} />
+                    <span>{cat.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                class="btn btn--surface btn--small fallback-browse-btn"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onBrowseAll}
+              >
+                {COPY.search.browseAll}
+              </button>
+            </div>
+          </div>
+        ) : isUnmatched ? (
           <div class="search-fallback" role="region" aria-label="Fallback options">
             <div class="fallback-card">
               <p class="fallback-card__msg">{fallbackMessage}</p>
@@ -179,6 +222,9 @@ export function SearchSheet({
                   <span class="suggestion-row__main">
                     <span class="suggestion-row__label">{hit.label}</span>
                     <span class="suggestion-row__sub">{hit.subtitle}</span>
+                    {hit.winner?.none && (
+                      <span class="suggestion-row__guidance">{hit.winner.short}</span>
+                    )}
                   </span>
                   {hit.winner && (
                     <span class="suggestion-row__winner">
@@ -192,7 +238,7 @@ export function SearchSheet({
                           Do not use
                         </span>
                       ) : hit.winner.none ? (
-                        <span class="suggestion-row__rate">Bank</span>
+                        <span class="suggestion-row__rate">No card earns</span>
                       ) : (
                         <span class="suggestion-row__rate tabular">
                           {hit.winner.short} {formatRate(hit.winner.rate)}
@@ -214,6 +260,7 @@ interface SearchInputProps {
   query: string;
   focused: boolean;
   suggestions: SearchHit[];
+  isPaymentApp?: boolean;
   onQueryChange: (value: string) => void;
   onOpenSearch: () => void;
   onCloseSearch: () => void;
@@ -225,6 +272,7 @@ export function SearchInput({
   query,
   focused,
   suggestions,
+  isPaymentApp,
   onQueryChange,
   onOpenSearch,
   onCloseSearch,
@@ -292,7 +340,7 @@ export function SearchInput({
         if (suggestions.length > 0) {
           onSubmitTop();
           inputRef.current?.blur();
-        } else if (query.trim()) {
+        } else if (query.trim() && !isPaymentApp) {
           onSubmitUnmatched?.(query.trim());
           inputRef.current?.blur();
         }

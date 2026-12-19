@@ -1,7 +1,7 @@
 import { COPY } from '../copy/en';
 import { getChannelsForMerchant, type MerchantChannelMap } from '../engine/channel';
 import { formatRate } from '../engine/format';
-import { rankCards } from '../engine/rank';
+import { getNoEarnLabel, rankCards } from '../engine/rank';
 import { getCardAccent } from '../engine/theme';
 import type { CardsData, CategoryDef, MerchantDef } from '../engine/types';
 import { BottomSheet } from './BottomSheet';
@@ -152,10 +152,13 @@ export function BrowseView({
                           </span>
                         </span>
                       ) : (
-                        <span class="browse-tile__rate">Bank</span>
+                        <span class="browse-tile__rate">No card earns</span>
                       )}
                     </div>
                     <span class="browse-tile__label">{cat.label}</span>
+                    {!cat.avoid && !best && (
+                      <span class="browse-tile__note">{getNoEarnLabel(cat.id)}</span>
+                    )}
                   </button>
                 );
               })}
@@ -205,7 +208,7 @@ export function BrowseView({
                         ? 'Do not use'
                         : win
                           ? `${win.card.short} ${formatRate(win.rate)}`
-                          : 'Bank'}
+                          : getNoEarnLabel(m.category)}
                     </span>
                   </span>
                 </button>

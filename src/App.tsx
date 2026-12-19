@@ -408,7 +408,7 @@ export function App() {
     if (!searchFocused || !searchIndex || !state) return;
     const trimmed = query.trim();
     const norm = normalizeText(trimmed);
-    if (!searchResponse.unmatched || norm.length < 2) return;
+    if (!searchResponse.unmatched || searchResponse.paymentApp || norm.length < 2) return;
 
     const timer = window.setTimeout(() => {
       setState((prev) => {
@@ -786,7 +786,51 @@ export function App() {
             />
           )}
 
-          {route.view === 'result' && !route.categoryId && route.label && (
+          {route.view === 'result' && !route.categoryId && route.paymentApp && (
+            <div class="result-view">
+              <div class="result-header">
+                <button
+                  type="button"
+                  class="icon-btn"
+                  aria-label={COPY.nav.home}
+                  onClick={closeOverlayOrGoBack}
+                >
+                  <ArrowLeftIcon size={18} />
+                </button>
+                <div class="result-header__title-wrap">
+                  <h1 class="result-title">{route.paymentApp}</h1>
+                  <p class="result-category">Payment app</p>
+                </div>
+              </div>
+              <div class="fallback-card payment-app-card">
+                <p class="fallback-card__msg">
+                  {searchIndex?.paymentAppMessage ??
+                    'That is a payment app, not a shop. Tell me what you are paying for, for example groceries, a bill or a friend.'}
+                </p>
+                <div class="fallback-chips">
+                  {fallbackCategories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      class="fallback-chip"
+                      onClick={() => handleSelectCategory(cat)}
+                    >
+                      <span>{cat.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  class="btn btn--surface btn--small fallback-browse-btn"
+                  onClick={() => pushRoute({ view: 'browse', overlay: null })}
+                >
+                  {COPY.search.browseAll}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {route.view === 'result' && !route.categoryId && !route.paymentApp && route.label && (
             <div class="result-view">
               <div class="result-header">
                 <button
@@ -1027,6 +1071,8 @@ export function App() {
         suggestions={suggestions}
         didYouMean={didYouMean}
         popularHits={popularHits}
+        paymentApp={searchResponse.paymentApp}
+        paymentAppMessage={searchResponse.paymentAppMessage}
         fallbackCategories={fallbackCategories}
         fallbackMessage={
           searchIndex?.fallbackMessage ??
@@ -1034,6 +1080,7 @@ export function App() {
         }
         onSelectHit={handleSelectHit}
         onPickFallbackCategory={handlePickFallbackCategory}
+        onPickPaymentAppCategory={(cat) => handleSelectCategory(cat)}
         onPickBestGuess={handlePickBestGuess}
         onBrowseAll={() => {
           setQuery('');
@@ -1050,6 +1097,7 @@ export function App() {
               query={query}
               focused={searchFocused}
               suggestions={suggestions}
+              isPaymentApp={Boolean(searchResponse.paymentApp)}
               onQueryChange={setQuery}
               onOpenSearch={() => openOverlay('search')}
               onCloseSearch={closeOverlayOrGoBack}
