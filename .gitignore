@@ -2,3 +2,5 @@ node_modules/
 dist/
 .vercel/
 .DS_Store
+*_PROMPT.md
+docs/screenshots/
