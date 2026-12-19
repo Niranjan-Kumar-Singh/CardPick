@@ -1,14 +1,78 @@
+import { useRef } from 'preact/hooks';
+import { getCardAccent } from '../engine/theme';
 import type { CardDef } from '../engine/types';
-import { ContactlessIcon, EmvChip, NetworkMark, QrMatrixIcon } from './Icons';
+import { ContactlessIcon, EmvChip, QrMatrixIcon } from './Icons';
 
 interface CardArtProps {
   card: CardDef;
-  size?: 'hero' | 'tile' | 'stack';
+  size?: 'hero' | 'carousel' | 'sheet';
   rateBadge?: string;
   rewardText?: string;
-  savingsNote?: string;
-  roleLetter?: string;
-  compactStack?: boolean;
+  reasonLine?: string;
+  capProgress?: { used: number; limit: number } | null;
+}
+
+function CardPattern({ cardId, accent }: { cardId: string; accent: string }) {
+  switch (cardId) {
+    case 'axis':
+      // Soft ribbon curve
+      return (
+        <svg class="card-art__pattern" viewBox="0 0 320 202" preserveAspectRatio="none" aria-hidden="true">
+          <path
+            d="M-20 155 C 70 85, 190 190, 340 45 L 340 210 L -20 210 Z"
+            fill={accent}
+            fill-opacity="0.14"
+          />
+          <path
+            d="M-20 175 C 85 110, 210 195, 340 78"
+            fill="none"
+            stroke={accent}
+            stroke-opacity="0.34"
+            stroke-width="2"
+          />
+        </svg>
+      );
+    case 'millennia':
+      // Bold overlapping shapes
+      return (
+        <svg class="card-art__pattern" viewBox="0 0 320 202" preserveAspectRatio="none" aria-hidden="true">
+          <circle cx="268" cy="48" r="88" fill={accent} fill-opacity="0.18" />
+          <circle cx="212" cy="148" r="76" fill="#ffffff" fill-opacity="0.08" />
+        </svg>
+      );
+    case 'power':
+      // Flowing green lines
+      return (
+        <svg class="card-art__pattern" viewBox="0 0 320 202" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M-10 132 Q 95 76, 185 124 T 340 74" fill="none" stroke={accent} stroke-opacity="0.32" stroke-width="2" />
+          <path d="M-10 154 Q 105 98, 195 144 T 340 96" fill="none" stroke={accent} stroke-opacity="0.22" stroke-width="1.6" />
+          <path d="M-10 176 Q 115 120, 205 164 T 340 118" fill="none" stroke={accent} stroke-opacity="0.15" stroke-width="1.4" />
+        </svg>
+      );
+    case 'goldx':
+      // Vertical green-to-yellow stripe
+      return (
+        <svg class="card-art__pattern" viewBox="0 0 320 202" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="goldxStripe" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#3DF2A6" stop-opacity="0.88" />
+              <stop offset="100%" stop-color="#C6F432" stop-opacity="0.88" />
+            </linearGradient>
+          </defs>
+          <rect x="274" y="0" width="16" height="202" fill="url(#goldxStripe)" />
+          <rect x="296" y="0" width="5" height="202" fill="url(#goldxStripe)" opacity="0.45" />
+        </svg>
+      );
+    case 'goldx_upi':
+      // Subtle diagonal matrix for semi-transparent virtual card
+      return (
+        <svg class="card-art__pattern" viewBox="0 0 320 202" preserveAspectRatio="none" aria-hidden="true">
+          <circle cx="265" cy="145" r="78" fill={accent} fill-opacity="0.12" />
+        </svg>
+      );
+    default:
+      return null;
+  }
 }
 
 export function CardArt({
@@ -16,60 +80,97 @@ export function CardArt({
   size = 'hero',
   rateBadge,
   rewardText,
-  savingsNote,
-  roleLetter,
-  compactStack = false,
+  reasonLine,
+  capProgress,
 }: CardArtProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
   const isVirtual = card.form === 'virtual';
+  const accent = getCardAccent(card);
+
   const style = {
     '--card-from': card.theme.from,
     '--card-to': card.theme.to,
-    '--card-accent': card.theme.accent,
+    '--card-accent': accent,
   } as Record<string, string>;
+
+  const handlePointerMove = (e: PointerEvent) => {
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    el.style.setProperty('--gloss-x', `${x.toFixed(1)}%`);
+    el.style.setProperty('--gloss-y', `${y.toFixed(1)}%`);
+  };
+
+  const handlePointerLeave = () => {
+    const el = cardRef.current;
+    if (!el) return;
+    el.style.setProperty('--gloss-x', '28%');
+    el.style.setProperty('--gloss-y', '18%');
+  };
+
+  const capPct =
+    capProgress && capProgress.limit > 0
+      ? Math.min(100, Math.round((capProgress.used / capProgress.limit) * 100))
+      : 0;
 
   return (
     <div
-      class={`card-art card-art--${size} ${isVirtual ? 'card-art--virtual' : ''} ${compactStack ? 'card-art--compact' : ''}`}
+      ref={cardRef}
+      class={`card-art card-art--${size} ${isVirtual ? 'card-art--virtual' : ''}`}
       style={style}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
     >
-      <div class="card-art__sheen" aria-hidden="true" />
+      <CardPattern cardId={card.id} accent={accent} />
+      <div class="card-art__gloss" aria-hidden="true" />
+
       <div class="card-art__top">
         <div class="card-art__identity">
-          {roleLetter && <span class="card-art__role-pill">{roleLetter}</span>}
           <span class="card-art__name">{card.name}</span>
           {isVirtual && <span class="card-art__virtual-tag">Virtual</span>}
         </div>
-        <NetworkMark network={card.network} />
+        <span class="card-art__network">{card.network}</span>
       </div>
 
-      {size === 'hero' && (
-        <div class="card-art__hero-figure">
-          <div class="card-art__hero-numbers">
-            {rateBadge && <span class="card-art__rate">{rateBadge}</span>}
-            {rewardText && <span class="card-art__reward">{rewardText}</span>}
+      {size === 'hero' ? (
+        <div class="card-art__hero-body">
+          <div class="card-art__hero-figure">
+            {rateBadge && <span class="card-art__rate tabular">{rateBadge}</span>}
+            {rewardText && <span class="card-art__reward tabular">{rewardText}</span>}
           </div>
-          {savingsNote && <p class="card-art__savings">{savingsNote}</p>}
+          {reasonLine && <p class="card-art__reason">{reasonLine}</p>}
+        </div>
+      ) : (
+        <div class="card-art__mid">
+          <span class="card-art__role-label">{card.role}</span>
         </div>
       )}
 
-      {!compactStack && (
-        <div class="card-art__bottom">
-          <div class="card-art__chip-row">
-            {isVirtual ? (
-              <span class="card-art__qr-badge" aria-hidden="true">
-                <QrMatrixIcon size={16} />
-                <span>UPI QR</span>
+      <div class="card-art__bottom">
+        <div class="card-art__chip-row">
+          {isVirtual ? (
+            <span class="card-art__qr-motif" aria-hidden="true">
+              <QrMatrixIcon size={18} />
+              <span>Merchant QR</span>
+            </span>
+          ) : (
+            <div class="card-art__hardware">
+              <EmvChip />
+              <span class="card-art__nfc" aria-hidden="true">
+                <ContactlessIcon size={16} />
               </span>
-            ) : (
-              <div class="card-art__hardware">
-                <EmvChip />
-                <span class="card-art__nfc" aria-hidden="true">
-                  <ContactlessIcon size={16} />
-                </span>
-              </div>
-            )}
-            <span class="card-art__role">{card.role}</span>
-          </div>
+            </div>
+          )}
+          {size === 'hero' && <span class="card-art__role-subtle">{card.role}</span>}
+        </div>
+      </div>
+
+      {capProgress && (
+        <div class="card-art__cap-track" aria-hidden="true">
+          <div class="card-art__cap-fill" style={{ width: `${capPct}%` }} />
         </div>
       )}
     </div>

@@ -258,4 +258,25 @@ describe('Engine extras: formatting, wallet toggle, caps rollover, fuzzy search'
       activeChannel: 'swipe',
     });
   });
+
+  it('includes winning card short name, rate, and colour accent on search suggestions', () => {
+    const hits = searchDestinations(data, 'blinkit');
+    expect(hits[0]?.label).toBe('Blinkit');
+    expect(hits[0]?.winner).toMatchObject({
+      short: 'Power+',
+      rate: 5,
+      accent: '#3DF2A6',
+      avoid: false,
+    });
+
+    const shopHits = searchDestinations(data, 'kirana');
+    expect(shopHits[0]?.label).toBe('Kirana');
+    // Kirana is a shop -> defaults to UPI -> GoldX UPI 1%
+    expect(shopHits[0]?.winner).toMatchObject({
+      short: 'GoldX UPI',
+      rate: 1,
+      channel: 'upi',
+      accent: '#6BFF8A',
+    });
+  });
 });

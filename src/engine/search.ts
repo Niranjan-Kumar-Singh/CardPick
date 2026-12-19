@@ -1,4 +1,16 @@
-import type { CardsData, CategoryDef, MerchantDef } from './types';
+import { getChannelsForMerchant, type MerchantChannelMap } from './channel';
+import { rankCards } from './rank';
+import { getCardAccent } from './theme';
+import type { CardsData, CategoryDef, Channel, MerchantDef } from './types';
+
+export interface SearchHitWinner {
+  short: string;
+  rate: number;
+  accent: string;
+  avoid: boolean;
+  none: boolean;
+  channel: Channel;
+}
 
 export interface SearchHit {
   type: 'merchant' | 'category';
@@ -9,6 +21,14 @@ export interface SearchHit {
   merchant?: MerchantDef;
   category: CategoryDef;
   score: number;
+  winner?: SearchHitWinner;
+}
+
+export interface SearchOptions {
+  limit?: number;
+  enabledCardIds?: Set<string>;
+  usedByCapGroup?: Record<string, number>;
+  channelByMerchant?: MerchantChannelMap;
 }
 
 function normalize(text: string): string {
@@ -56,13 +76,11 @@ function scoreTerm(query: string, candidateRaw: string): number {
 
   if (cand.includes(query)) return 65;
 
-  // Multi-word query: all tokens appear as substrings
   const qTokens = query.split(' ').filter(Boolean);
   if (qTokens.length > 1 && qTokens.every((t) => cand.includes(t))) {
     return 60;
   }
 
-  // Fuzzy match for typos (e.g. "zomtao" -> "zomato")
   if (query.length >= 3) {
     const targets = [cand, ...words];
     let bestScore = 0;
@@ -75,7 +93,6 @@ function scoreTerm(query: string, candidateRaw: string): number {
       if (dist <= maxDist) {
         bestScore = Math.max(bestScore, 50 - dist * 12);
       }
-      // Also check prefix fuzzy match on longer words
       if (target.length > query.length) {
         const prefixDist = damerauLevenshtein(query, target.slice(0, query.length));
         if (prefixDist <= maxDist) {
@@ -89,7 +106,49 @@ function scoreTerm(query: string, candidateRaw: string): number {
   return 0;
 }
 
-export function searchDestinations(data: CardsData, rawQuery: string, limit = 6): SearchHit[] {
+function computeHitWinner(
+  data: CardsData,
+  category: CategoryDef,
+  merchant: MerchantDef | undefined,
+  options: SearchOptions
+): SearchHitWinner {
+  const channel: Channel = merchant
+    ? getChannelsForMerchant(merchant, options.channelByMerchant).activeChannel
+    : 'online';
+
+  const res = rankCards({
+    data,
+    categoryId: category.id,
+    channel,
+    usedByCapGroup: options.usedByCapGroup,
+    enabledCardIds: options.enabledCardIds,
+    merchantName: merchant?.name,
+  });
+
+  if (res.status === 'avoid') {
+    return { short: 'Do not use', rate: 0, accent: '#F43F5E', avoid: true, none: false, channel };
+  }
+  if (!res.winner) {
+    return { short: 'Bank', rate: 0, accent: '#6B7189', avoid: false, none: true, channel };
+  }
+  return {
+    short: res.winner.card.short,
+    rate: res.winner.rate,
+    accent: getCardAccent(res.winner.card),
+    avoid: false,
+    none: false,
+    channel,
+  };
+}
+
+export function searchDestinations(
+  data: CardsData,
+  rawQuery: string,
+  limitOrOptions: number | SearchOptions = 6
+): SearchHit[] {
+  const options: SearchOptions =
+    typeof limitOrOptions === 'number' ? { limit: limitOrOptions } : limitOrOptions;
+  const limit = options.limit ?? 6;
   const query = normalize(rawQuery);
   if (!query) return [];
 
@@ -139,7 +198,7 @@ export function searchDestinations(data: CardsData, rawQuery: string, limit = 6)
         subtitle: category.group,
         categoryId: category.id,
         category,
-        score: best - 5, // Slightly prefer exact merchant hits over category label when tied
+        score: best - 5,
       });
     }
   }
@@ -150,7 +209,10 @@ export function searchDestinations(data: CardsData, rawQuery: string, limit = 6)
     return a.label.localeCompare(b.label);
   });
 
-  return hits.slice(0, limit);
+  return hits.slice(0, limit).map((hit) => ({
+    ...hit,
+    winner: computeHitWinner(data, hit.category, hit.merchant, options),
+  }));
 }
 
 export function findDestinationByQuery(
@@ -159,6 +221,12 @@ export function findDestinationByQuery(
 ): { merchant?: MerchantDef; category: CategoryDef } | null {
   const q = normalize(query);
   if (!q) return null;
+
+  const exactMerchant = data.merchants.find((m) => normalize(m.name) === q);
+  if (exactMerchant) {
+    const category = data.categories.find((c) => c.id === exactMerchant.category);
+    if (category) return { merchant: exactMerchant, category };
+  }
 
   const exactCat = data.categories.find(
     (c) => normalize(c.id) === q || normalize(c.label) === q
