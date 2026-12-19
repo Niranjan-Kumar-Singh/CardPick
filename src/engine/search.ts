@@ -593,41 +593,23 @@ export function searchWithIndex(
   // 3. Prefix and standalone token match on merchant names, aliases, and keywords
   const hasExactTerm = index.exactKeyword.has(norm) || index.exactMerchantName.has(norm);
   for (const m of index.merchants) {
+    let mScore = 0;
     if (m.normName.startsWith(norm) || m.compactName.startsWith(compact)) {
       const startsWholeWord = m.normName.startsWith(`${norm} `);
-      addHit({
-        type: 'merchant',
-        id: `m:${m.merchant.name}`,
-        label: m.merchant.name,
-        subtitle: m.category.label,
-        categoryId: m.category.id,
-        merchant: m.merchant,
-        category: m.category,
-        score: startsWholeWord ? (hasExactTerm ? 950 : 910) : 820,
-      });
+      mScore = Math.max(mScore, startsWholeWord ? (hasExactTerm ? 950 : 910) : 820);
+    }
+    if (m.normAliases.some((a) => a.startsWith(`${norm} `))) {
+      mScore = Math.max(mScore, 850);
     } else if (m.normAliases.some((a) => a.startsWith(norm)) || m.compactAliases.some((a) => a.startsWith(compact))) {
-      addHit({
-        type: 'merchant',
-        id: `m:${m.merchant.name}`,
-        label: m.merchant.name,
-        subtitle: m.category.label,
-        categoryId: m.category.id,
-        merchant: m.merchant,
-        category: m.category,
-        score: 760,
-      });
-    } else if (words.length === 1 && norm.length >= 4 && m.normName.split(' ').includes(norm)) {
-      addHit({
-        type: 'merchant',
-        id: `m:${m.merchant.name}`,
-        label: m.merchant.name,
-        subtitle: m.category.label,
-        categoryId: m.category.id,
-        merchant: m.merchant,
-        category: m.category,
-        score: 880,
-      });
+      mScore = Math.max(mScore, 760);
+    }
+    if (words.length === 1 && norm.length >= 4 && m.normName.split(' ').includes(norm)) {
+      mScore = Math.max(mScore, 855);
     } else if (words.length > 1 && words.every((w) => m.normName.includes(w) || m.normAliases.some((a) => a.includes(w)))) {
+      mScore = Math.max(mScore, 680);
+    }
+
+    if (mScore > 0) {
       addHit({
         type: 'merchant',
         id: `m:${m.merchant.name}`,
@@ -636,7 +618,7 @@ export function searchWithIndex(
         categoryId: m.category.id,
         merchant: m.merchant,
         category: m.category,
-        score: 680,
+        score: mScore,
       });
     }
   }

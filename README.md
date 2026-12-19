@@ -6,7 +6,7 @@
   <a href="https://personalcardpick.vercel.app/"><img src="https://img.shields.io/badge/Live%20PWA-personalcardpick.vercel.app-0F6B4A?style=flat-square" alt="Live App" /></a>
   <img src="https://img.shields.io/badge/Stack-Preact%20%2B%20TypeScript%20%2B%20Vite-13151D?style=flat-square" alt="Stack" />
   <img src="https://img.shields.io/badge/Offline-100%25%20Service%20Worker%20%2B%20Self--Hosted%20Fonts-116649?style=flat-square" alt="Offline Ready" />
-  <img src="https://img.shields.io/badge/Tests-93%20Passing%20(Vitest)-059669?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-101%20Passing%20(Vitest)-059669?style=flat-square" alt="Tests Passing" />
 </p>
 
 # CardPick
@@ -28,7 +28,7 @@ flowchart LR
 
     subgraph LocalData ["Offline Precached Data"]
         C["cards.json (5 Cards, 23 Categories, Caps)"]
-        S["search_data.json (313 Merchants, 924 Keywords)"]
+        S["search_data.json (313 Merchants, 1,001 Keywords, 18 Payment Apps)"]
         LS["localStorage (Caps, Pins, Custom Words)"]
     end
 
@@ -49,7 +49,7 @@ flowchart LR
 
 ## Local Smart Search & Learning Flow
 
-When a query matches multiple merchants or everyday words, CardPick scores custom aliases, exact merchant/alias names, keywords, prefixes, multi-word voting, and safe typo tolerance (`>= 5` characters). Unknown terms never leave the phone — the fallback card recommends **GoldX 1%** as a safe guess and lets you teach CardPick the category in one tap.
+When a query matches multiple merchants or everyday words, CardPick scores custom aliases, payment app hints, exact merchant/alias names, keywords, prefixes, multi-word voting (preferring product nouns over institution words), and safe typo tolerance (`>= 5` characters). Unknown terms never leave the phone — the fallback card recommends **GoldX 1%** as a safe guess and lets you teach CardPick the category in one tap.
 
 ```mermaid
 flowchart TD
@@ -73,9 +73,9 @@ flowchart TD
 
 CardPick is intentionally **100% AI-API-free** by design:
 
-1. **Zero-Latency Checkout Speed:** At a basement supermarket or petrol pump with one bar of signal, network round-trips take seconds or fail completely. In-memory lookup across 313+ merchants and 924 keywords runs in **< 2 ms offline**.
+1. **Zero-Latency Checkout Speed:** At a basement supermarket or petrol pump with one bar of signal, network round-trips take seconds or fail completely. In-memory lookup across 313+ merchants and 1,001 keywords runs in **< 2 ms offline**.
 2. **Complete Privacy:** What you buy, where you shop, and how much you spend stays in your browser's `localStorage` (`"Nothing leaves this phone."`).
-3. **Deterministic Reward Accuracy:** Financial rules (`min_txn`, monthly spend caps, `limit_group` sharing, exclusions like rent/fees/wallet loads) cannot hallucinate. Every rule is backed by automated Vitest unit tests (`93/93` passing).
+3. **Deterministic Reward Accuracy:** Financial rules (`min_txn`, monthly spend caps, `limit_group` sharing, exclusions like rent/fees/wallet loads) cannot hallucinate. Every rule is backed by automated Vitest unit tests (`101/101` passing).
 4. **Learn Once Locally:** If you pay somewhere unfamiliar (e.g. a local bakery name), tapping one category chip saves it to **My words** (`customAliases`) so CardPick recognizes it immediately forever after.
 
 ---
@@ -143,7 +143,7 @@ CardPick is intentionally **100% AI-API-free** by design:
 
 ```bash
 npm install
-npm test          # Run all 93 ranking, cap, and smart-search tests
+npm test          # Run all 101 ranking, cap, and smart-search tests
 npm run typecheck # Run TypeScript strict typecheck
 npm run build     # Build optimized bundle + precache manifest into dist/
 npm run preview   # Preview production build locally on 127.0.0.1:4173

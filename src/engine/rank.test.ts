@@ -4,8 +4,9 @@ import searchDataJson from '../../public/data/search_data.json';
 import { getActiveCapUsage, getCycleKey, rolloverCaps } from './caps';
 import { getChannelsForMerchant } from './channel';
 import { formatIndianNumber, roundPaisa } from './format';
-import { rankCards } from './rank';
-import { buildSearchIndex, searchDestinations, searchWithIndex } from './search';
+import { getNoEarnLabel, rankCards } from './rank';
+import { parseInitialRoute } from './route';
+import { buildSearchIndex, findDestinationByQuery, searchDestinations, searchWithIndex } from './search';
 import type { CardsData, Channel, SearchData } from './types';
 
 const data = cardsJson as CardsData;
@@ -416,5 +417,129 @@ describe('Round 2 Smart Search (search_data.json)', () => {
 
     // Avoid categories never win by fuzzy match
     expect(searchWithIndex(searchIndex, 'challn').hits.every((h) => !h.category.avoid)).toBe(true);
+  });
+});
+
+describe('Round 3 search accuracy fixes', () => {
+  it('1. bank charges / fees resolve to avoid_wallet and stem/fuzzy matching never links different root words (charges vs charging)', () => {
+    for (const q of ['bank charges', 'annual fee', 'late fee', 'interest', 'penalty charges']) {
+      const res = searchWithIndex(searchIndex, q);
+      expect(res.unmatched).toBe(false);
+      expect(res.hits[0]?.categoryId).toBe('avoid_wallet');
+    }
+
+    // Regression: charges / xyz charges never fuzzy-match EV charging or charger
+    const bareCharges = searchWithIndex(searchIndex, 'charges');
+    expect(bareCharges.hits.some((h) => h.label === 'EV charging' || h.categoryId === 'fuel_other')).toBe(false);
+
+    const unknownCharges = searchWithIndex(searchIndex, 'courier charges');
+    expect(unknownCharges.hits.some((h) => h.label === 'EV charging' || h.categoryId === 'fuel_other')).toBe(false);
+
+    // Charging & singular/plural of same word still work cleanly
+    expect(searchWithIndex(searchIndex, 'ev charging').hits[0]?.categoryId).toBe('fuel_other');
+    expect(searchWithIndex(searchIndex, 'doctor').hits[0]?.categoryId).toBe('health');
+    expect(searchWithIndex(searchIndex, 'doctors').hits[0]?.categoryId).toBe('health');
+  });
+
+  it('2. school bag returns shopping, and multi-word queries prefer product nouns over institution words', () => {
+    const bag = searchWithIndex(searchIndex, 'school bag');
+    expect(bag.hits[0]?.categoryId).toBe('shopping');
+    expect(bag.hits[0]?.category.avoid).not.toBe(true);
+
+    // Non-exact multi-word institution + product queries prefer product category over avoid_fees
+    const shoeOrUniform = searchWithIndex(searchIndex, 'school shirt');
+    expect(shoeOrUniform.hits[0]?.categoryId).toBe('apparel');
+
+    // Explicit fee phrase still maps to avoid_fees
+    expect(searchWithIndex(searchIndex, 'school fees').hits[0]?.categoryId).toBe('avoid_fees');
+  });
+
+  it('3. payment apps show payment-app screen cleanly and app + category queries resolve the category', () => {
+    for (const app of ['paytm', 'phonepe', 'cred', 'google pay', 'gpay', 'amazon pay']) {
+      const res = searchWithIndex(searchIndex, app);
+      expect(res.paymentApp).toBeTruthy();
+      expect(res.paymentAppMessage).toContain('That is a payment app, not a shop. Tell me what you are paying for');
+      expect(res.hits).toEqual([]);
+      expect(res.unmatched).toBe(false);
+      // Never auto-opens Paytm FASTag, PhonePe Wallet, CRED RentPay, or Google One
+      expect(findDestinationByQuery(data, app, searchIndex)).toBeNull();
+    }
+
+    // Deep linking ?q=phonepe mounts the payment app screen instead of a merchant
+    const phonepeRoute = parseInitialRoute('?q=phonepe', '', data, {}, searchIndex);
+    expect(phonepeRoute.paymentApp).toBe('Phonepe');
+    expect(phonepeRoute.categoryId).toBeUndefined();
+    expect(phonepeRoute.merchantName).toBeUndefined();
+
+    // App name followed by category/product opens that category
+    const paytmGroceries = searchWithIndex(searchIndex, 'paytm groceries');
+    expect(paytmGroceries.paymentApp).toBeUndefined();
+    expect(paytmGroceries.hits[0]?.categoryId).toBe('groceries');
+
+    expect(searchWithIndex(searchIndex, 'phonepe electricity').hits[0]?.categoryId).toBe('utilities');
+    expect(searchWithIndex(searchIndex, 'gpay auto').hits[0]?.categoryId).toBe('cabs_transit');
+    expect(parseInitialRoute('?q=paytm+groceries', '', data, {}, searchIndex).categoryId).toBe('groceries');
+
+    // Merchant Amazon still works normally (only "amazon pay" is a payment app)
+    expect(searchWithIndex(searchIndex, 'amazon').hits[0]?.label).toBe('Amazon');
+    expect(searchWithIndex(searchIndex, 'amazon').hits[0]?.categoryId).toBe('shopping');
+  });
+
+  it('4. water can resolves to groceries/local_shops while bare water is ambiguous and shows both', () => {
+    for (const q of ['water can', 'water jar', 'bisleri', 'packaged water']) {
+      const res = searchWithIndex(searchIndex, q);
+      expect(['groceries', 'local_shops']).toContain(res.hits[0]?.categoryId);
+    }
+    expect(searchWithIndex(searchIndex, 'water bill').hits[0]?.categoryId).toBe('utilities');
+
+    const bareWater = searchWithIndex(searchIndex, 'water');
+    expect(bareWater.hits.some((h) => h.categoryId === 'utilities')).toBe(true);
+    expect(bareWater.hits.some((h) => h.categoryId === 'groceries' || h.categoryId === 'local_shops')).toBe(true);
+    expect(bareWater.didYouMean.length).toBeGreaterThanOrEqual(2);
+    expect(bareWater.didYouMean.some((h) => h.categoryId === 'utilities')).toBe(true);
+    expect(bareWater.didYouMean.some((h) => h.categoryId === 'groceries' || h.categoryId === 'local_shops')).toBe(true);
+  });
+
+  it('5. ac repair and appliance repair return local_shops (not shopping)', () => {
+    expect(searchWithIndex(searchIndex, 'ac repair').hits[0]?.categoryId).toBe('local_shops');
+    expect(searchWithIndex(searchIndex, 'appliance repair').hits[0]?.categoryId).toBe('local_shops');
+  });
+
+  it('6. gold is ambiguous with shopping + avoid_wallet in Did you mean, never sole Do not use', () => {
+    const bareGold = searchWithIndex(searchIndex, 'gold');
+    expect(bareGold.hits[0]?.categoryId).toBe('shopping');
+    expect(bareGold.didYouMean.length).toBeGreaterThanOrEqual(2);
+    expect(bareGold.didYouMean.some((h) => h.categoryId === 'shopping')).toBe(true);
+    expect(bareGold.didYouMean.some((h) => h.categoryId === 'avoid_wallet')).toBe(true);
+
+    // Explicitly typing digital gold goes straight to avoid_wallet without ambiguity
+    expect(searchWithIndex(searchIndex, 'digital gold').hits[0]?.categoryId).toBe('avoid_wallet');
+
+    // Ambiguous "temple" never surfaces Do not use as the only answer
+    const templeRes = searchWithIndex(searchIndex, 'temple');
+    expect(templeRes.hits.some((h) => h.categoryId === 'avoid_wallet')).toBe(true);
+    expect(templeRes.hits.some((h) => !h.category.avoid)).toBe(true);
+  });
+
+  it('7. zero-earning results never use "Bank" as the card name and Abroad shows forex advice', () => {
+    expect(getNoEarnLabel('fuel_other')).toBe('No card earns here. Pay by bank UPI.');
+    expect(getNoEarnLabel('international')).toBe('No card earns. Use Millennia or GoldX to avoid forex fees.');
+
+    const petrolHit = searchWithIndex(searchIndex, 'petrol').hits[0];
+    expect(petrolHit?.winner?.none).toBe(true);
+    expect(petrolHit?.winner?.short).toBe('No card earns here. Pay by bank UPI.');
+
+    const dubaiHit = searchWithIndex(searchIndex, 'dubai').hits[0];
+    expect(dubaiHit?.winner?.none).toBe(true);
+    expect(dubaiHit?.winner?.short).toBe('No card earns. Use Millennia or GoldX to avoid forex fees.');
+  });
+
+  it('covered Round 3 previously-unmatched words resolve cleanly', () => {
+    expect(searchWithIndex(searchIndex, 'newspaper').hits[0]?.categoryId).toBe('local_shops');
+    expect(searchWithIndex(searchIndex, 'maid').hits[0]?.categoryId).toBe('avoid_wallet');
+    expect(searchWithIndex(searchIndex, 'temple').unmatched).toBe(false);
+    expect(searchWithIndex(searchIndex, 'aadhaar').hits[0]?.categoryId).toBe('avoid_fees');
+    expect(searchWithIndex(searchIndex, 'pan card').hits[0]?.categoryId).toBe('avoid_fees');
+    expect(searchWithIndex(searchIndex, 'gpay').paymentApp).toBeTruthy();
   });
 });
