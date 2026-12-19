@@ -250,7 +250,7 @@ export function App() {
   }, [data, state, query, enabledCardIds, activeCapUsage]);
 
   const popularHits = useMemo(() => {
-    if (!data || !state) return [];
+    if (!data || !state || !searchFocused) return [];
     const hits: SearchHit[] = [];
     for (const name of POPULAR_SEARCH_NAMES) {
       const res = searchDestinations(data, name, {
@@ -262,7 +262,7 @@ export function App() {
       if (res[0]) hits.push(res[0]);
     }
     return hits;
-  }, [data, state, enabledCardIds, activeCapUsage]);
+  }, [data, state, searchFocused, enabledCardIds, activeCapUsage]);
 
   const winnerTintStyle = useMemo(() => {
     if (!data || !state || !selection) return undefined;
