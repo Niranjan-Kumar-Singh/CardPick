@@ -1,26 +1,63 @@
 import { useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
-import { formatRate, formatRupeeCopy } from '../engine/format';
+import { getChannelsForMerchant, type MerchantChannelMap } from '../engine/channel';
+import { formatRate } from '../engine/format';
 import { rankCards } from '../engine/rank';
-import type { CardsData, CategoryDef } from '../engine/types';
-import { CategoryIcon, ChevronRightIcon } from './Icons';
+import { getCardAccent } from '../engine/theme';
+import type { CardsData, CategoryDef, MerchantDef } from '../engine/types';
+import { BottomSheet } from './BottomSheet';
+import { CategoryIcon, ListIcon } from './Icons';
+
+const CHEAT_SHEET_MERCHANTS = [
+  'Blinkit',
+  'Zepto',
+  'BigBasket',
+  'DMart',
+  'Zomato',
+  'Swiggy',
+  'Swiggy Instamart',
+  "Domino's",
+  'Starbucks',
+  'Amazon',
+  'Flipkart',
+  'Myntra',
+  'Ajio',
+  'Clothing store',
+  'Kirana',
+  'Apollo Pharmacy',
+  'Netflix',
+  'BookMyShow',
+  'MakeMyTrip',
+  'IndiGo',
+  'IRCTC',
+  'Uber',
+  'Electricity bill',
+  'Mobile recharge',
+  'HPCL pump',
+  'Petrol pump',
+  'FASTag',
+  'Uni Store',
+  'Rent',
+];
 
 interface BrowseViewProps {
   data: CardsData;
   enabledCards: Record<string, boolean>;
   activeCapUsage: Record<string, number>;
+  channelByMerchant: MerchantChannelMap;
   onSelectCategory: (category: CategoryDef) => void;
+  onSelectMerchant: (merchant: MerchantDef) => void;
 }
-
-type BrowseFilter = 'all' | 'top' | 'avoid';
 
 export function BrowseView({
   data,
   enabledCards,
   activeCapUsage,
+  channelByMerchant,
   onSelectCategory,
+  onSelectMerchant,
 }: BrowseViewProps) {
-  const [filter, setFilter] = useState<BrowseFilter>('all');
+  const [cheatOpen, setCheatOpen] = useState(false);
 
   const enabledSet = new Set(
     data.cards.filter((c) => enabledCards[c.id] !== false).map((c) => c.id)
@@ -30,27 +67,6 @@ export function BrowseView({
   const groupMap = new Map<string, { name: string; avoid: boolean; items: CategoryDef[] }>();
 
   for (const cat of data.categories) {
-    if (filter === 'avoid' && !cat.avoid) continue;
-    if (filter === 'top') {
-      if (cat.avoid) continue;
-      const topRes = rankCards({
-        data,
-        categoryId: cat.id,
-        channel: 'online',
-        usedByCapGroup: activeCapUsage,
-        enabledCardIds: enabledSet,
-      });
-      const swipeRes = rankCards({
-        data,
-        categoryId: cat.id,
-        channel: 'swipe',
-        usedByCapGroup: activeCapUsage,
-        enabledCardIds: enabledSet,
-      });
-      const bestRate = Math.max(topRes.winner?.rate ?? 0, swipeRes.winner?.rate ?? 0);
-      if (bestRate <= 1) continue;
-    }
-
     const groupName = cat.avoid ? COPY.browse.avoidGroup : cat.group;
     let bucket = groupMap.get(groupName);
     if (!bucket) {
@@ -61,29 +77,22 @@ export function BrowseView({
     bucket.items.push(cat);
   }
 
+  const cheatRows = CHEAT_SHEET_MERCHANTS.map((name) =>
+    data.merchants.find((m) => m.name === name)
+  ).filter((m): m is MerchantDef => Boolean(m));
+
   return (
     <div class="browse-view">
-      <div class="page-head">
+      <div class="page-head-row">
         <h1 class="page-title">{COPY.browse.title}</h1>
-        <div class="filter-pills" role="group" aria-label="Filter categories">
-          {(
-            [
-              { id: 'all', label: 'All' },
-              { id: 'top', label: 'Bonus earners (>1%)' },
-              { id: 'avoid', label: 'Avoid' },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              class={`chip chip--small ${filter === item.id ? 'is-active' : ''}`}
-              aria-pressed={filter === item.id}
-              onClick={() => setFilter(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <button
+          type="button"
+          class="btn btn--surface btn--small"
+          onClick={() => setCheatOpen(true)}
+        >
+          <ListIcon size={16} />
+          <span>{COPY.browse.cheatSheetButton}</span>
+        </button>
       </div>
 
       <div class="browse-groups">
@@ -93,7 +102,7 @@ export function BrowseView({
             class={`browse-group ${group.avoid ? 'browse-group--avoid' : ''}`}
           >
             <h2 class="section-heading">{group.name}</h2>
-            <ul class="browse-list">
+            <div class="browse-grid">
               {group.items.map((cat) => {
                 const onlineRank = rankCards({
                   data,
@@ -115,48 +124,95 @@ export function BrowseView({
                     : onlineRank.winner;
 
                 return (
-                  <li key={cat.id}>
-                    <button
-                      type="button"
-                      class="browse-item glass-panel"
-                      onClick={() => onSelectCategory(cat)}
-                    >
-                      <span class="browse-item__icon">
-                        <CategoryIcon icon={cat.icon} size={18} />
+                  <button
+                    key={cat.id}
+                    type="button"
+                    class="browse-tile"
+                    onClick={() => onSelectCategory(cat)}
+                  >
+                    <div class="browse-tile__top">
+                      <span class="browse-tile__icon">
+                        <CategoryIcon icon={cat.icon} size={17} />
                       </span>
-                      <span class="browse-item__content">
-                        <span class="browse-item__top">
-                          <span class="browse-item__label">{cat.label}</span>
-                          {cat.avoid ? (
-                            <span class="browse-badge browse-badge--avoid">Avoid</span>
-                          ) : best ? (
-                            <span class="browse-badge">
-                              <i
-                                class="swatch-dot"
-                                style={{
-                                  '--dot-color': best.card.theme.to,
-                                  '--dot-ring': best.card.theme.accent,
-                                } as Record<string, string>}
-                              />
-                              {best.card.short} · {formatRate(best.rate)}
-                            </span>
-                          ) : (
-                            <span class="browse-badge browse-badge--muted">Bank UPI</span>
-                          )}
+                      {cat.avoid ? (
+                        <span class="browse-tile__rate browse-tile__rate--avoid">Avoid</span>
+                      ) : best ? (
+                        <span class="browse-tile__winner">
+                          <i
+                            class="winner-dot"
+                            style={{ background: getCardAccent(best.card) }}
+                            aria-hidden="true"
+                          />
+                          <span class="tabular">
+                            {best.card.short} {formatRate(best.rate)}
+                          </span>
                         </span>
-                        {cat.note && (
-                          <span class="browse-item__note">{formatRupeeCopy(cat.note)}</span>
-                        )}
-                      </span>
-                      <ChevronRightIcon size={16} class="browse-item__chevron" />
-                    </button>
-                  </li>
+                      ) : (
+                        <span class="browse-tile__rate">Bank</span>
+                      )}
+                    </div>
+                    <span class="browse-tile__label">{cat.label}</span>
+                  </button>
                 );
               })}
-            </ul>
+            </div>
           </section>
         ))}
       </div>
+
+      <BottomSheet
+        open={cheatOpen}
+        title={COPY.browse.cheatSheetTitle}
+        onClose={() => setCheatOpen(false)}
+      >
+        <ul class="cheat-table" aria-label={COPY.browse.cheatSheetTitle}>
+          {cheatRows.map((m) => {
+            const ch = getChannelsForMerchant(m, channelByMerchant).activeChannel;
+            const res = rankCards({
+              data,
+              categoryId: m.category,
+              channel: ch,
+              usedByCapGroup: activeCapUsage,
+              enabledCardIds: enabledSet,
+              merchantName: m.name,
+            });
+            const win = res.winner;
+            const accent = win
+              ? getCardAccent(win.card)
+              : res.status === 'avoid'
+                ? '#F43F5E'
+                : '#6B7189';
+
+            return (
+              <li key={m.name}>
+                <button
+                  type="button"
+                  class="cheat-row"
+                  onClick={() => {
+                    setCheatOpen(false);
+                    onSelectMerchant(m);
+                  }}
+                >
+                  <span class="cheat-row__merchant">{m.name}</span>
+                  <span class="cheat-row__channel">
+                    {ch === 'upi' ? 'UPI' : ch === 'swipe' ? 'Swipe' : 'Online'}
+                  </span>
+                  <span class="cheat-row__winner">
+                    <i class="winner-dot" style={{ background: accent }} aria-hidden="true" />
+                    <span class="tabular">
+                      {res.status === 'avoid'
+                        ? 'Do not use'
+                        : win
+                          ? `${win.card.short} ${formatRate(win.rate)}`
+                          : 'Bank'}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </BottomSheet>
     </div>
   );
 }

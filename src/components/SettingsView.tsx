@@ -5,9 +5,9 @@ import type { MetaDef } from '../engine/types';
 import type { PersistedState, ThemeMode } from '../state/storage';
 import { BottomSheet } from './BottomSheet';
 import {
+  ChevronRightIcon,
   DownloadIcon,
   InfoIcon,
-  MonitorIcon,
   MoonIcon,
   SunIcon,
   UploadIcon,
@@ -70,11 +70,14 @@ export function SettingsView({
 
   return (
     <div class="settings-view">
-      <h1 class="page-title">{COPY.settings.title}</h1>
+      <div class="page-head">
+        <h1 class="page-title">{COPY.settings.title}</h1>
+      </div>
 
-      <section class="settings-section">
+      {/* Theme */}
+      <section class="settings-group">
         <h2 class="section-heading">{COPY.settings.themeLabel}</h2>
-        <div class="segmented segmented--full glass-panel" role="group" aria-label={COPY.settings.themeLabel}>
+        <div class="segmented segmented--full" role="group" aria-label={COPY.settings.themeLabel}>
           {(['system', 'light', 'dark'] as const).map((mode) => (
             <button
               key={mode}
@@ -83,13 +86,8 @@ export function SettingsView({
               aria-pressed={state.theme === mode}
               onClick={() => onThemeChange(mode)}
             >
-              {mode === 'system' ? (
-                <MonitorIcon size={16} />
-              ) : mode === 'light' ? (
-                <SunIcon size={16} />
-              ) : (
-                <MoonIcon size={16} />
-              )}
+              {mode === 'light' && <SunIcon size={15} />}
+              {mode === 'dark' && <MoonIcon size={15} />}
               <span>
                 {mode === 'system'
                   ? COPY.settings.themeSystem
@@ -102,70 +100,83 @@ export function SettingsView({
         </div>
       </section>
 
+      {/* Install */}
       {!isStandalone && (canInstallPrompt || isIos) && (
-        <section class="settings-section">
+        <section class="settings-group">
           <h2 class="section-heading">{COPY.settings.installTitle}</h2>
-          {canInstallPrompt ? (
-            <button type="button" class="btn btn--primary" onClick={onInstallClick}>
-              <DownloadIcon size={17} />
-              <span>{COPY.settings.installButton}</span>
-            </button>
-          ) : (
-            <p class="settings-note glass-panel">{COPY.settings.iosInstallHint}</p>
-          )}
+          <div class="list-group">
+            {canInstallPrompt ? (
+              <button type="button" class="list-row" onClick={onInstallClick}>
+                <span class="list-row__label">{COPY.settings.installButton}</span>
+                <DownloadIcon size={17} class="list-row__trailing" />
+              </button>
+            ) : (
+              <div class="list-row list-row--static">
+                <span class="list-row__label">{COPY.settings.iosInstallHint}</span>
+              </div>
+            )}
+          </div>
         </section>
       )}
 
-      <section class="settings-section">
+      {/* Card data */}
+      <section class="settings-group">
         <h2 class="section-heading">{COPY.settings.freshnessTitle}</h2>
-        <dl class="kv-list glass-panel">
-          <div class="kv-row">
+        <dl class="list-group kv-list">
+          <div class="list-row list-row--static">
             <dt>{COPY.settings.versionLabel}</dt>
             <dd class="tabular">{meta.data_version}</dd>
           </div>
-          <div class="kv-row">
+          <div class="list-row list-row--static">
             <dt>{COPY.settings.verifiedLabel}</dt>
             <dd class="tabular">{meta.last_verified}</dd>
           </div>
         </dl>
       </section>
 
-      <section class="settings-section">
+      {/* Backup & restore */}
+      <section class="settings-group">
         <h2 class="section-heading">{COPY.settings.backupTitle}</h2>
-        <div class="btn-grid-2">
-          <button type="button" class="btn btn--glass" onClick={handleExport}>
-            <DownloadIcon size={17} />
-            <span>{COPY.settings.exportButton}</span>
+        <div class="list-group">
+          <button type="button" class="list-row" onClick={handleExport}>
+            <span class="list-row__label">{COPY.settings.exportButton}</span>
+            <DownloadIcon size={17} class="list-row__trailing" />
           </button>
           <button
             type="button"
-            class="btn btn--glass"
+            class="list-row"
             onClick={() => fileRef.current?.click()}
           >
-            <UploadIcon size={17} />
-            <span>{COPY.settings.importButton}</span>
+            <span class="list-row__label">{COPY.settings.importButton}</span>
+            <UploadIcon size={17} class="list-row__trailing" />
           </button>
-          <label class="sr-only" for="import-backup-file">
-            {COPY.settings.importButton}
-          </label>
-          <input
-            id="import-backup-file"
-            name="importBackup"
-            ref={fileRef}
-            type="file"
-            accept="application/json"
-            class="sr-only"
-            onChange={handleFileChange}
-          />
         </div>
+        <label class="sr-only" for="import-backup-file">
+          {COPY.settings.importButton}
+        </label>
+        <input
+          id="import-backup-file"
+          name="importBackup"
+          ref={fileRef}
+          type="file"
+          accept="application/json"
+          class="sr-only"
+          onChange={handleFileChange}
+        />
         {importStatus && <p class="settings-note" role="status">{importStatus}</p>}
       </section>
 
-      <section class="settings-section">
-        <button type="button" class="btn btn--glass" onClick={() => setRulesOpen(true)}>
-          <InfoIcon size={17} />
-          <span>{COPY.settings.goodToKnowButton}</span>
-        </button>
+      {/* Good to know */}
+      <section class="settings-group">
+        <div class="list-group">
+          <button type="button" class="list-row" onClick={() => setRulesOpen(true)}>
+            <span class="list-row__left">
+              <InfoIcon size={17} />
+              <span>{COPY.settings.goodToKnowButton}</span>
+            </span>
+            <ChevronRightIcon size={17} class="list-row__trailing" />
+          </button>
+        </div>
       </section>
 
       <p class="privacy-line">{COPY.settings.privacyLine}</p>
@@ -175,10 +186,10 @@ export function SettingsView({
         title={COPY.settings.goodToKnowButton}
         onClose={() => setRulesOpen(false)}
       >
-        <ul class="note-list">
+        <ul class="why-list">
           {generalRules.map((rule) => (
-            <li key={rule} class="note-item glass-panel">
-              {formatRupeeCopy(rule)}
+            <li key={rule} class="why-item">
+              <p class="why-item__note">{formatRupeeCopy(rule)}</p>
             </li>
           ))}
         </ul>

@@ -1,26 +1,28 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { BrowseView } from './components/BrowseView';
 import { CardsView } from './components/CardsView';
-import { HomeView, WalletDeck } from './components/HomeView';
+import { HomeView } from './components/HomeView';
 import {
   BrandLogo,
   CardsIcon,
   GridIcon,
-  HomeIcon,
-  MonitorIcon,
   MoonIcon,
   SettingsIcon,
   SunIcon,
+  UndoIcon,
+  WifiOffIcon,
 } from './components/Icons';
 import { ResultView } from './components/ResultView';
-import { SearchBar } from './components/SearchBar';
+import { SearchInput, SearchSheet } from './components/SearchBar';
 import { SettingsView } from './components/SettingsView';
 import { COPY } from './copy/en';
 import { getActiveCapUsage, getCycleKey, rolloverCaps } from './engine/caps';
 import { getChannelsForMerchant } from './engine/channel';
+import { formatRupees } from './engine/format';
 import { rankCards } from './engine/rank';
 import { findDestinationByQuery, searchDestinations, type SearchHit } from './engine/search';
-import type { CardsData, CategoryDef, Channel } from './engine/types';
+import { triggerHaptic } from './engine/theme';
+import type { CardDef, CardsData, CategoryDef, Channel, MerchantDef } from './engine/types';
 import { loadState, saveState, type PersistedState, type SavedDestination, type ThemeMode } from './state/storage';
 
 type TabView = 'home' | 'browse' | 'cards' | 'settings';
@@ -38,18 +40,21 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+interface UndoToastState {
+  capGroup: string;
+  prevUsed: number;
+  cycleKey: string;
+  message: string;
+}
+
+const POPULAR_SEARCH_NAMES = ['Blinkit', 'Zomato', 'Amazon', 'Kirana', 'Electricity bill', 'Clothing store', 'HPCL pump', 'Rent'];
+
 function isStale(lastVerified: string, staleAfterDays: number): boolean {
   const verifiedMs = Date.parse(lastVerified);
   if (Number.isNaN(verifiedMs)) return false;
   const ageDays = (Date.now() - verifiedMs) / (1000 * 60 * 60 * 24);
   return ageDays > staleAfterDays;
 }
-
-const NEXT_THEME: Record<ThemeMode, ThemeMode> = {
-  system: 'dark',
-  dark: 'light',
-  light: 'system',
-};
 
 export function App() {
   const [data, setData] = useState<CardsData | null>(null);
@@ -59,8 +64,19 @@ export function App() {
   const [selection, setSelection] = useState<ActiveSelection | null>(null);
   const [amountText, setAmountText] = useState('');
   const [query, setQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [focusCardId, setFocusCardId] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [dataUpdateReady, setDataUpdateReady] = useState(false);
+  const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+  const [prefersLight, setPrefersLight] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(prefers-color-scheme: light)').matches
+      : false
+  );
 
   const isStandalone = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -92,13 +108,43 @@ export function App() {
         setData(loaded);
         setState(nextState);
 
+        // Deep links: ?view=, ?ch=, ?q=, ?m=&amt=
         const params = new URLSearchParams(window.location.search);
         const viewParam = params.get('view');
         const chParam = params.get('ch');
         const qParam = params.get('q');
+        const mParam = params.get('m');
+        const amtParam = params.get('amt');
+
+        if (amtParam) {
+          const digits = amtParam.replace(/[^0-9]/g, '');
+          if (digits) setAmountText(digits);
+        }
 
         if (viewParam === 'cards') {
           setTab('cards');
+        } else if (viewParam === 'browse') {
+          setTab('browse');
+        } else if (viewParam === 'settings') {
+          setTab('settings');
+        } else if (mParam || qParam) {
+          const match = findDestinationByQuery(loaded, mParam ?? qParam ?? '');
+          if (match) {
+            const ch = match.merchant
+              ? getChannelsForMerchant(match.merchant, nextState.channelByMerchant)
+              : { cardChannel: 'online' as const, activeChannel: 'online' as Channel };
+            const overrideCh =
+              chParam === 'upi' || chParam === 'online' || chParam === 'swipe'
+                ? chParam
+                : ch.activeChannel;
+            setSelection({
+              label: match.merchant?.name ?? match.category.label,
+              categoryId: match.category.id,
+              merchantName: match.merchant?.name,
+              cardChannel: ch.cardChannel,
+              activeChannel: overrideCh,
+            });
+          }
         } else if (chParam === 'upi') {
           const kirana = findDestinationByQuery(loaded, 'Kirana');
           if (kirana) {
@@ -108,19 +154,6 @@ export function App() {
               merchantName: kirana.merchant?.name,
               cardChannel: 'swipe',
               activeChannel: 'upi',
-            });
-          }
-        } else if (qParam) {
-          const match = findDestinationByQuery(loaded, qParam);
-          if (match) {
-            const ch = match.merchant
-              ? getChannelsForMerchant(match.merchant, nextState.channelByMerchant)
-              : { cardChannel: 'online' as const, activeChannel: 'online' as Channel };
-            setSelection({
-              label: match.merchant?.name ?? match.category.label,
-              categoryId: match.category.id,
-              merchantName: match.merchant?.name,
-              ...ch,
             });
           }
         }
@@ -133,7 +166,14 @@ export function App() {
     };
   }, []);
 
-  // Theme application
+  // Theme & OS color-scheme listener
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const onMq = (e: MediaQueryListEvent) => setPrefersLight(e.matches);
+    mq.addEventListener?.('change', onMq);
+    return () => mq.removeEventListener?.('change', onMq);
+  }, []);
+
   useEffect(() => {
     if (!state) return;
     const root = document.documentElement;
@@ -144,13 +184,18 @@ export function App() {
     }
   }, [state?.theme]);
 
-  // Reset scroll position when switching views or opening a destination
+  // Reset scroll when changing screen
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [tab, selection?.categoryId, selection?.merchantName]);
 
-  // PWA install prompt & SW update listener
+  // Online/Offline, Install prompt, and SW update listeners
   useEffect(() => {
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
@@ -165,6 +210,8 @@ export function App() {
     navigator.serviceWorker?.addEventListener('message', onSwMessage);
 
     return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       navigator.serviceWorker?.removeEventListener('message', onSwMessage);
     };
@@ -184,34 +231,54 @@ export function App() {
     return getActiveCapUsage(data.caps, state.capUsage, state.resetDays);
   }, [data, state]);
 
+  const enabledCardIds = useMemo(() => {
+    if (!data || !state) return undefined;
+    return new Set(data.cards.filter((c) => state.enabledCards[c.id] !== false).map((c) => c.id));
+  }, [data, state]);
+
   const suggestions = useMemo(() => {
-    if (!data || !query.trim()) return [];
-    return searchDestinations(data, query, 6);
-  }, [data, query]);
+    if (!data || !state || !query.trim()) return [];
+    return searchDestinations(data, query, {
+      limit: 8,
+      enabledCardIds,
+      usedByCapGroup: activeCapUsage,
+      channelByMerchant: state.channelByMerchant,
+    });
+  }, [data, state, query, enabledCardIds, activeCapUsage]);
+
+  const popularHits = useMemo(() => {
+    if (!data || !state) return [];
+    const hits: SearchHit[] = [];
+    for (const name of POPULAR_SEARCH_NAMES) {
+      const res = searchDestinations(data, name, {
+        limit: 1,
+        enabledCardIds,
+        usedByCapGroup: activeCapUsage,
+        channelByMerchant: state.channelByMerchant,
+      });
+      if (res[0]) hits.push(res[0]);
+    }
+    return hits;
+  }, [data, state, enabledCardIds, activeCapUsage]);
 
   const winnerTintStyle = useMemo(() => {
     if (!data || !state || !selection) return undefined;
     const parsedAmount = Number(amountText);
     const amount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : undefined;
-    const enabledSet = new Set(
-      data.cards.filter((c) => state.enabledCards[c.id] !== false).map((c) => c.id)
-    );
     const res = rankCards({
       data,
       categoryId: selection.categoryId,
       channel: selection.activeChannel,
       amount,
       usedByCapGroup: activeCapUsage,
-      enabledCardIds: enabledSet,
+      enabledCardIds,
       merchantName: selection.merchantName,
     });
     if (!res.winner) return undefined;
     return {
       '--winner-tint': res.winner.card.theme.to,
-      '--winner-from': res.winner.card.theme.from,
-      '--signal': res.winner.card.theme.accent,
     } as Record<string, string>;
-  }, [data, state, selection, amountText, activeCapUsage]);
+  }, [data, state, selection, amountText, activeCapUsage, enabledCardIds]);
 
   if (loadError) {
     return (
@@ -228,13 +295,18 @@ export function App() {
     return <main class="app-shell" aria-busy="true" />;
   }
 
+  const effectiveIsLight =
+    state.theme === 'light' || (state.theme === 'system' && prefersLight);
+
   const openDestination = (
     dest: Omit<ActiveSelection, 'activeChannel'> & { activeChannel?: Channel }
   ) => {
     const activeChannel = dest.activeChannel ?? dest.cardChannel;
     const nextSel: ActiveSelection = { ...dest, activeChannel };
+    triggerHaptic(8);
     setSelection(nextSel);
     setQuery('');
+    setSearchFocused(false);
     setTab('home');
 
     const recentItem: SavedDestination = {
@@ -269,6 +341,16 @@ export function App() {
     }
   };
 
+  const handleSelectMerchant = (merchant: MerchantDef) => {
+    const ch = getChannelsForMerchant(merchant, state.channelByMerchant);
+    openDestination({
+      label: merchant.name,
+      categoryId: merchant.category,
+      merchantName: merchant.name,
+      ...ch,
+    });
+  };
+
   const handleSelectCategory = (cat: CategoryDef) => {
     openDestination({
       label: cat.label,
@@ -301,22 +383,24 @@ export function App() {
   const showHomeInstallHint =
     !isStandalone && !state.installHintDismissed && (Boolean(installPrompt) || isIos);
 
-  const activeThemeLabel =
-    state.theme === 'system'
-      ? 'Theme: System'
-      : state.theme === 'dark'
-        ? 'Theme: Dark'
-        : 'Theme: Light';
+  const goHome = () => {
+    setSelection(null);
+    setSearchFocused(false);
+    setTab('home');
+  };
+
+  const navigateTab = (next: TabView) => {
+    setSearchFocused(false);
+    setTab(next);
+  };
 
   return (
     <div
       class={`app-shell ${selection && tab === 'home' ? 'has-winner-tint' : ''}`}
       style={winnerTintStyle}
     >
-      <div class="ambient-aurora" aria-hidden="true" />
-
       {dataUpdateReady && (
-        <div class="toast glass-panel" role="status">
+        <div class="toast" role="status">
           <span>{COPY.pwa.updateReady}</span>
           <button
             type="button"
@@ -328,67 +412,64 @@ export function App() {
         </div>
       )}
 
+      {undoToast && (
+        <div class="toast" role="status">
+          <span>{undoToast.message}</span>
+          <button
+            type="button"
+            class="btn btn--surface btn--compact"
+            onClick={() => {
+              updateState((prev) => ({
+                ...prev,
+                capUsage: {
+                  ...prev.capUsage,
+                  [undoToast.capGroup]: {
+                    used: undoToast.prevUsed,
+                    cycleKey: undoToast.cycleKey,
+                  },
+                },
+              }));
+              setUndoToast(null);
+            }}
+          >
+            <UndoIcon size={15} />
+            <span>{COPY.result.undo}</span>
+          </button>
+        </div>
+      )}
+
       <div class="app-frame">
-        {/* Desktop left cockpit rail (also shows top brand header on mobile) */}
-        <aside class="desktop-rail">
+        {/* Clean Header: small wordmark left, Offline pill + Sun/Moon theme toggle right */}
+        {!(tab === 'home' && selection) && (
           <header class="brand-bar">
-            <button
-              type="button"
-              class="brand-bar__logo"
-              onClick={() => {
-                setSelection(null);
-                setTab('home');
-              }}
-            >
-              <BrandLogo size={28} />
-              <div class="brand-bar__text">
-                <span class="brand-bar__title">{COPY.appName}</span>
-                <span class="brand-bar__sub">{COPY.tagline}</span>
-              </div>
+            <button type="button" class="brand-bar__logo" onClick={goHome}>
+              <BrandLogo size={24} />
+              <span class="brand-bar__title">{COPY.appName}</span>
             </button>
 
-            <button
-              type="button"
-              class="icon-btn glass-panel"
-              aria-label={activeThemeLabel}
-              title={activeThemeLabel}
-              onClick={() =>
-                updateState((prev) => ({ ...prev, theme: NEXT_THEME[prev.theme] }))
-              }
-            >
-              {state.theme === 'system' ? (
-                <MonitorIcon size={17} />
-              ) : state.theme === 'dark' ? (
-                <MoonIcon size={17} />
-              ) : (
-                <SunIcon size={17} />
+            <div class="brand-bar__right">
+              {isOffline && (
+                <span class="offline-pill" role="status">
+                  <WifiOffIcon size={13} />
+                  <span>{COPY.pwa.offline}</span>
+                </span>
               )}
-            </button>
+              <button
+                type="button"
+                class="icon-btn"
+                aria-label={effectiveIsLight ? 'Switch to dark theme' : 'Switch to light theme'}
+                onClick={() =>
+                  updateState((prev) => ({
+                    ...prev,
+                    theme: effectiveIsLight ? 'dark' : 'light',
+                  }))
+                }
+              >
+                {effectiveIsLight ? <MoonIcon size={18} /> : <SunIcon size={18} />}
+              </button>
+            </div>
           </header>
-
-          <div class="desktop-only-deck">
-            <WalletDeck
-              cards={data.cards}
-              enabledCards={state.enabledCards}
-              caps={data.caps}
-              activeCapUsage={activeCapUsage}
-              onQuickTestCard={(q, ch) => {
-                const found = findDestinationByQuery(data, q);
-                if (!found) return;
-                const dCh = found.merchant
-                  ? getChannelsForMerchant(found.merchant, state.channelByMerchant)
-                  : { cardChannel: 'online' as const, activeChannel: 'online' as Channel };
-                openDestination({
-                  label: found.merchant?.name ?? found.category.label,
-                  categoryId: found.category.id,
-                  merchantName: found.merchant?.name,
-                  cardChannel: dCh.cardChannel,
-                  activeChannel: ch ?? dCh.activeChannel,
-                });
-              }}
-            />
-          </div>
-        </aside>
+        )}
 
         <main class="app-main">
           {tab === 'home' && !selection && (
@@ -396,14 +477,14 @@ export function App() {
               data={data}
               enabledCards={state.enabledCards}
               activeCapUsage={activeCapUsage}
+              channelByMerchant={state.channelByMerchant}
               staleBannerDate={staleBannerDate}
               pins={state.pins}
               recents={state.recents}
               showInstallHint={showHomeInstallHint}
               isIos={isIos}
-              showInlineDeck={true}
-              onSelectQuick={(chip) => {
-                const found = findDestinationByQuery(data, chip.query);
+              onSelectQuick={(pick) => {
+                const found = findDestinationByQuery(data, pick.query);
                 if (!found) return;
                 const ch = found.merchant
                   ? getChannelsForMerchant(found.merchant, state.channelByMerchant)
@@ -413,7 +494,7 @@ export function App() {
                   categoryId: found.category.id,
                   merchantName: found.merchant?.name,
                   cardChannel: ch.cardChannel,
-                  activeChannel: chip.channel ?? ch.activeChannel,
+                  activeChannel: pick.channel ?? ch.activeChannel,
                 });
               }}
               onSelectSaved={(item) => {
@@ -430,6 +511,10 @@ export function App() {
                   cardChannel: dCh.cardChannel,
                   activeChannel: merchant ? dCh.activeChannel : item.defaultChannel,
                 });
+              }}
+              onOpenCardDetails={(card: CardDef) => {
+                setFocusCardId(card.id);
+                setTab('cards');
               }}
               onInstallClick={handleInstallClick}
               onDismissInstallHint={() =>
@@ -460,20 +545,29 @@ export function App() {
                 }
               }}
               onAmountChange={setAmountText}
-              onLogSpend={(capGroup, amount) => {
+              onLogSpend={(capGroup, amount, destLabel) => {
                 const capDef = data.caps.find((c) => c.id === capGroup);
                 const resetDay = capDef ? state.resetDays[capDef.card] ?? 1 : 1;
                 const cycleKey = getCycleKey(new Date(), resetDay);
-                updateState((prev) => {
-                  const currentUsed = activeCapUsage[capGroup] ?? 0;
-                  return {
-                    ...prev,
-                    capUsage: {
-                      ...prev.capUsage,
-                      [capGroup]: { used: currentUsed + amount, cycleKey },
-                    },
-                  };
+                const prevUsed = activeCapUsage[capGroup] ?? 0;
+
+                updateState((prev) => ({
+                  ...prev,
+                  capUsage: {
+                    ...prev.capUsage,
+                    [capGroup]: { used: prevUsed + amount, cycleKey },
+                  },
+                }));
+
+                setUndoToast({
+                  capGroup,
+                  prevUsed,
+                  cycleKey,
+                  message: `Logged ${formatRupees(amount)} on ${destLabel}`,
                 });
+                setTimeout(() => {
+                  setUndoToast((cur) => (cur?.prevUsed === prevUsed && cur.capGroup === capGroup ? null : cur));
+                }, 4500);
               }}
               onTogglePin={() => {
                 if (!selection) return;
@@ -509,7 +603,7 @@ export function App() {
                   };
                 });
               }}
-              onBackHome={() => setSelection(null)}
+              onBackHome={goHome}
             />
           )}
 
@@ -518,7 +612,9 @@ export function App() {
               data={data}
               enabledCards={state.enabledCards}
               activeCapUsage={activeCapUsage}
+              channelByMerchant={state.channelByMerchant}
               onSelectCategory={handleSelectCategory}
+              onSelectMerchant={handleSelectMerchant}
             />
           )}
 
@@ -529,6 +625,8 @@ export function App() {
               enabledCards={state.enabledCards}
               activeCapUsage={activeCapUsage}
               resetDays={state.resetDays}
+              initialCardId={focusCardId}
+              onClearInitialCard={() => setFocusCardId(null)}
               onToggleCard={(cardId, enabled) =>
                 updateState((prev) => ({
                   ...prev,
@@ -579,44 +677,64 @@ export function App() {
         </main>
       </div>
 
-      <footer class="app-dock">
-        <div class="app-dock__inner">
-          <SearchBar
-            query={query}
-            suggestions={suggestions}
-            onQueryChange={setQuery}
-            onSelectHit={handleSelectHit}
-          />
+      {/* Full-height search suggestions sheet above the bottom dock when focused */}
+      <SearchSheet
+        open={searchFocused}
+        query={query}
+        suggestions={suggestions}
+        popularHits={popularHits}
+        onSelectHit={handleSelectHit}
+        onClose={() => setSearchFocused(false)}
+      />
 
-          <nav class="bottom-nav" aria-label="Main navigation">
-            {(
-              [
-                { id: 'home', label: COPY.nav.home, Icon: HomeIcon },
-                { id: 'browse', label: COPY.nav.browse, Icon: GridIcon },
-                { id: 'cards', label: COPY.nav.cards, Icon: CardsIcon },
-                { id: 'settings', label: COPY.nav.settings, Icon: SettingsIcon },
-              ] as const
-            ).map(({ id, label, Icon }) => {
-              const active = tab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  class={`bottom-nav__btn ${active ? 'is-active' : ''}`}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => {
-                    if (id === 'home' && tab === 'home') {
-                      setSelection(null);
-                    }
-                    setTab(id);
-                  }}
-                >
-                  <Icon size={17} />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </nav>
+      {/* Solid single-row bottom dock: Search field + Browse, My cards, Settings icon buttons */}
+      <footer class="app-dock">
+        <div class="app-dock__row">
+          <div class="app-dock__search">
+            <SearchInput
+              query={query}
+              focused={searchFocused}
+              suggestions={suggestions}
+              onQueryChange={setQuery}
+              onFocusChange={setSearchFocused}
+              onSubmitTop={() => {
+                if (suggestions[0]) handleSelectHit(suggestions[0]);
+              }}
+            />
+          </div>
+
+          <div class="app-dock__actions" role="navigation" aria-label="Views">
+            <button
+              type="button"
+              class={`dock-icon-btn ${tab === 'browse' ? 'is-active' : ''}`}
+              aria-label={COPY.nav.browse}
+              aria-current={tab === 'browse' ? 'page' : undefined}
+              title={COPY.nav.browse}
+              onClick={() => navigateTab(tab === 'browse' ? 'home' : 'browse')}
+            >
+              <GridIcon size={19} />
+            </button>
+            <button
+              type="button"
+              class={`dock-icon-btn ${tab === 'cards' ? 'is-active' : ''}`}
+              aria-label={COPY.nav.cards}
+              aria-current={tab === 'cards' ? 'page' : undefined}
+              title={COPY.nav.cards}
+              onClick={() => navigateTab(tab === 'cards' ? 'home' : 'cards')}
+            >
+              <CardsIcon size={19} />
+            </button>
+            <button
+              type="button"
+              class={`dock-icon-btn ${tab === 'settings' ? 'is-active' : ''}`}
+              aria-label={COPY.nav.settings}
+              aria-current={tab === 'settings' ? 'page' : undefined}
+              title={COPY.nav.settings}
+              onClick={() => navigateTab(tab === 'settings' ? 'home' : 'settings')}
+            >
+              <SettingsIcon size={19} />
+            </button>
+          </div>
         </div>
       </footer>
     </div>

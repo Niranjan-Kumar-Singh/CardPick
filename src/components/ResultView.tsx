@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
 import { formatRate, formatRupeeCopy, formatRupees } from '../engine/format';
 import { rankCards } from '../engine/rank';
+import { getCardAccent, triggerHaptic } from '../engine/theme';
 import type { CardsData, Channel } from '../engine/types';
 import { BottomSheet } from './BottomSheet';
 import { CardArt } from './CardArt';
@@ -10,11 +11,12 @@ import {
   ArrowLeftIcon,
   CheckCircleIcon,
   CheckIcon,
+  CopyIcon,
   PinIcon,
   SparkleIcon,
 } from './Icons';
 
-const AMOUNT_CHIPS = [500, 1000, 2000, 5000];
+const AMOUNT_CHIPS = [200, 500, 1000, 2000, 5000];
 
 interface ResultViewProps {
   data: CardsData;
@@ -28,7 +30,7 @@ interface ResultViewProps {
   isPinned: boolean;
   onChannelChange: (channel: Channel) => void;
   onAmountChange: (value: string) => void;
-  onLogSpend: (capGroup: string, amount: number) => void;
+  onLogSpend: (capGroup: string, amount: number, label: string) => void;
   onTogglePin: () => void;
   onBackHome: () => void;
 }
@@ -50,7 +52,7 @@ export function ResultView({
   onBackHome,
 }: ResultViewProps) {
   const [whyOpen, setWhyOpen] = useState(false);
-  const [loggedKey, setLoggedKey] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const parsedAmount = Number(amountText);
   const amount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : undefined;
@@ -73,24 +75,30 @@ export function ResultView({
   const title = merchantName ?? result.category.label;
   const isUpi = activeChannel === 'upi';
 
-  // Compute extra savings compared to the default everyday card or next best backup
-  let savingsNote: string | undefined;
-  if (winner && amount) {
-    const goldxItem = result.ranked.find(
-      (r) => r.card.id === 'goldx' || r.card.id === 'goldx_upi'
-    );
-    const baseline =
-      goldxItem && goldxItem.card.id !== winner.card.id
-        ? goldxItem
-        : result.backups[0];
-    if (baseline && winner.reward > baseline.reward + 0.01) {
-      const diff = winner.reward - baseline.reward;
-      savingsNote = `${formatRupees(diff, true)} more than ${baseline.card.short} here`;
+  const rewardSummary =
+    winner && amount
+      ? `About ${formatRupees(winner.reward)} back on ${formatRupees(amount)}`
+      : undefined;
+
+  const handleCopy = async () => {
+    if (!winner) return;
+    const summary = amount
+      ? `${title}: ${winner.card.short} ${formatRate(winner.rate)}, about ${formatRupees(winner.reward)} on ${formatRupees(amount)}`
+      : `${title}: ${winner.card.short} ${formatRate(winner.rate)}`;
+    try {
+      await navigator.clipboard.writeText(summary);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard blocked; ignore silently.
     }
-  }
+  };
 
   const warnings: string[] = [];
   if (winner) {
+    if (winner.rule.conf !== 'confirmed') {
+      warnings.push(COPY.result.unconfirmed);
+    }
     if (winner.card.acceptance === 'limited') {
       warnings.push(COPY.result.warnings.amex);
     }
@@ -106,57 +114,107 @@ export function ResultView({
     }
   }
 
-  const currentLogKey = winner?.cap && amount ? `${winner.cap.capGroup}:${amount}` : null;
-  const wasLogged = currentLogKey !== null && loggedKey === currentLogKey;
-
-  const handleLog = () => {
-    if (!winner?.cap || !amount) return;
-    onLogSpend(winner.cap.capGroup, amount);
-    setLoggedKey(`${winner.cap.capGroup}:${amount}`);
-  };
-
-  // Cap bar math
   const cap = winner?.cap;
-  const capUsedPct = cap ? Math.min(100, Math.round((cap.used / cap.capSpend) * 100)) : 0;
-  const capPreviewPct =
-    cap && amount
-      ? Math.min(100 - capUsedPct, Math.round((Math.min(amount, cap.left) / cap.capSpend) * 100))
-      : 0;
-  const capOverflowAmount = cap && amount && amount > cap.left ? amount - cap.left : 0;
+  const canLogSpend = Boolean(cap && amount && amount > 0);
 
   return (
     <div class="result-view">
+      {/* 1. Back arrow, merchant name, category + copy/pin */}
       <div class="result-header">
-        <div class="result-header__left">
-          <button type="button" class="back-btn" onClick={onBackHome}>
-            <ArrowLeftIcon size={17} />
-            <span>{COPY.nav.home}</span>
-          </button>
-          <div class="result-heading-block">
-            <h1 class="result-title">{title}</h1>
-            {merchantName && <p class="result-category">{result.category.label}</p>}
-          </div>
-        </div>
         <button
           type="button"
-          class={`pin-btn ${isPinned ? 'is-pinned' : ''}`}
-          onClick={onTogglePin}
-          aria-pressed={isPinned}
-          aria-label={isPinned ? COPY.result.pinned : COPY.result.pin}
+          class="icon-btn"
+          aria-label={COPY.nav.home}
+          onClick={onBackHome}
         >
-          <PinIcon size={16} filled={isPinned} />
-          <span>{isPinned ? COPY.result.pinned : COPY.result.pin}</span>
+          <ArrowLeftIcon size={18} />
         </button>
+
+        <div class="result-header__title-wrap">
+          <h1 class="result-title">{title}</h1>
+          {merchantName && <p class="result-category">{result.category.label}</p>}
+        </div>
+
+        <div class="result-header__actions">
+          {winner && (
+            <button
+              type="button"
+              class="icon-btn"
+              aria-label={copied ? COPY.result.copied : COPY.result.copySummary}
+              title={copied ? COPY.result.copied : COPY.result.copySummary}
+              onClick={handleCopy}
+            >
+              {copied ? <CheckIcon size={17} /> : <CopyIcon size={17} />}
+            </button>
+          )}
+          <button
+            type="button"
+            class={`icon-btn ${isPinned ? 'is-pinned' : ''}`}
+            onClick={() => {
+              triggerHaptic(8);
+              onTogglePin();
+            }}
+            aria-pressed={isPinned}
+            aria-label={isPinned ? COPY.result.pinned : COPY.result.pin}
+          >
+            <PinIcon size={17} filled={isPinned} />
+          </button>
+        </div>
       </div>
 
-      <div class="result-controls glass-panel" aria-label="Payment method and amount">
-        <div class="controls-top">
-          <div class="segmented segmented--compact" role="group" aria-label="Payment channel">
+      {/* 2. Hero card art with attached thin cap meter bar */}
+      {result.status === 'avoid' && (
+        <div class="state-card state-card--avoid" role="status">
+          <h2 class="state-card__title">{result.headline}</h2>
+          <p class="state-card__body">{formatRupeeCopy(result.subline)}</p>
+        </div>
+      )}
+
+      {result.status === 'none' && (
+        <div class="state-card state-card--none" role="status">
+          <h2 class="state-card__title">{result.headline}</h2>
+          <p class="state-card__body">{formatRupeeCopy(result.subline)}</p>
+        </div>
+      )}
+
+      {result.status === 'ok' && winner && (
+        <div key={`${winner.card.id}-${activeChannel}`} class="winner-hero-wrap">
+          <CardArt
+            card={winner.card}
+            size="hero"
+            rateBadge={formatRate(winner.rate)}
+            rewardText={rewardSummary}
+            reasonLine={formatRupeeCopy(winner.reasonLine)}
+            capProgress={cap ? { used: cap.used, limit: cap.capSpend } : null}
+          />
+          <div class="winner-submeta">
+            {winner.alsoVirtualCard && (
+              <span class="winner-submeta__item">
+                {COPY.result.alsoVirtual(winner.alsoVirtualCard.short)}
+              </span>
+            )}
+            {winner.rule.conf === 'confirmed' && (
+              <span class="winner-submeta__confirmed">
+                <CheckCircleIcon size={14} />
+                <span>{COPY.result.confirmed}</span>
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 3. Card or UPI segmented pill + amount field on one row + scrolling chips */}
+      <div class="result-controls" aria-label="Payment method and amount">
+        <div class="controls-row">
+          <div class="segmented" role="group" aria-label="Payment channel">
             <button
               type="button"
               class={`segmented__btn ${!isUpi ? 'is-active' : ''}`}
               aria-pressed={!isUpi}
-              onClick={() => onChannelChange(cardChannel)}
+              onClick={() => {
+                triggerHaptic(8);
+                onChannelChange(cardChannel);
+              }}
             >
               {COPY.result.channelCard}
             </button>
@@ -164,7 +222,10 @@ export function ResultView({
               type="button"
               class={`segmented__btn ${isUpi ? 'is-active' : ''}`}
               aria-pressed={isUpi}
-              onClick={() => onChannelChange('upi')}
+              onClick={() => {
+                triggerHaptic(8);
+                onChannelChange('upi');
+              }}
             >
               {COPY.result.channelUpi}
             </button>
@@ -192,12 +253,12 @@ export function ResultView({
           </div>
         </div>
 
-        <div class="amount-chips">
+        <div class="amount-scroll" aria-label="Quick amounts">
           {AMOUNT_CHIPS.map((val) => (
             <button
               key={val}
               type="button"
-              class={`chip chip--small ${amount === val ? 'is-active' : ''}`}
+              class={`amount-chip ${amount === val ? 'is-active' : ''}`}
               onClick={() => onAmountChange(amount === val ? '' : String(val))}
             >
               {formatRupees(val)}
@@ -206,173 +267,76 @@ export function ResultView({
         </div>
       </div>
 
-      <div class="result-body">
-        {result.status === 'avoid' && (
-          <div class="state-card state-card--avoid" role="status">
-            <h2 class="state-card__title">{result.headline}</h2>
-            <p class="state-card__body">{formatRupeeCopy(result.subline)}</p>
-          </div>
-        )}
-
-        {result.status === 'none' && (
-          <div class="state-card state-card--none glass-panel" role="status">
-            <h2 class="state-card__title">{result.headline}</h2>
-            <p class="state-card__body">{formatRupeeCopy(result.subline)}</p>
-          </div>
-        )}
-
-        {result.status === 'ok' && winner && (
-          <div class="winner-block">
-            <CardArt
-              card={winner.card}
-              size="hero"
-              rateBadge={formatRate(winner.rate)}
-              rewardText={amount ? `${formatRupees(winner.reward, true)} back` : undefined}
-              savingsNote={savingsNote}
-            />
-
-            <div class="winner-summary glass-panel">
-              <p class="winner-reason">{formatRupeeCopy(winner.reasonLine)}</p>
-              {winner.alsoVirtualCard && (
-                <p class="winner-virtual-note">
-                  {COPY.result.alsoVirtual(winner.alsoVirtualCard.short)}
-                </p>
-              )}
-              <div class={`conf-status conf-status--${winner.rule.conf}`}>
-                {winner.rule.conf === 'confirmed' ? (
-                  <CheckCircleIcon size={15} />
-                ) : (
-                  <AlertIcon size={15} />
-                )}
-                <span>
-                  {winner.rule.conf === 'confirmed'
-                    ? COPY.result.confirmed
-                    : COPY.result.unconfirmed}
-                </span>
-              </div>
-            </div>
-
-            {cap && (
-              <div class="cap-simulator glass-panel">
-                <div class="cap-simulator__head">
-                  <span>Monthly cap usage</span>
-                  <span class="tabular">
-                    {formatRupees(cap.used)} / {formatRupees(cap.capSpend)}
-                  </span>
-                </div>
-                <div class="cap-meter__bar cap-meter__bar--dual" aria-hidden="true">
-                  <div
-                    class="cap-meter__fill"
-                    style={{
-                      width: `${capUsedPct}%`,
-                      background: winner.card.theme.accent,
-                    }}
-                  />
-                  {capPreviewPct > 0 && (
-                    <div
-                      class="cap-meter__preview"
-                      style={{
-                        width: `${capPreviewPct}%`,
-                        background: winner.card.theme.accent,
-                      }}
-                    />
-                  )}
-                </div>
-                {capOverflowAmount > 0 && (
-                  <p class="cap-simulator__split">
-                    {formatRupees(cap.left)} earns {formatRate(winner.rate)}, remaining{' '}
-                    {formatRupees(capOverflowAmount)} earns {formatRate(cap.afterRate)}.
-                  </p>
-                )}
-                {amount && amount > 0 && (
-                  <button
-                    type="button"
-                    class="btn btn--primary cap-simulator__btn"
-                    onClick={handleLog}
-                    disabled={wasLogged}
-                  >
-                    {wasLogged ? (
-                      <>
-                        <CheckIcon size={16} />
-                        <span>{COPY.result.spendLogged}</span>
-                      </>
-                    ) : (
-                      <span>Log {formatRupees(amount)} spend</span>
-                    )}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {result.backups.length > 0 && (
-          <section class="backups" aria-label={COPY.result.backupsTitle}>
-            <h2 class="section-heading">{COPY.result.backupsTitle}</h2>
-            <ul class="backup-list">
-              {result.backups.map((b) => (
-                <li key={b.card.id} class="backup-row glass-panel">
-                  <span
-                    class="swatch-dot swatch-dot--lg"
-                    style={{
-                      '--dot-color': b.card.theme.to,
-                      '--dot-ring': b.card.theme.accent,
-                    } as Record<string, string>}
+      {/* 4. "Also works" swipeable row of backup mini-cards */}
+      {result.backups.length > 0 && (
+        <section class="also-works" aria-label={COPY.result.alsoWorksTitle}>
+          <h2 class="section-heading">{COPY.result.alsoWorksTitle}</h2>
+          <div class="backup-scroll">
+            {result.backups.map((b) => (
+              <div key={b.card.id} class="backup-mini">
+                <div class="backup-mini__top">
+                  <i
+                    class="winner-dot"
+                    style={{ background: getCardAccent(b.card) }}
                     aria-hidden="true"
                   />
-                  <span class="backup-name">
+                  <span class="backup-mini__name">
                     {b.card.short}
                     {b.alsoVirtualCard ? ` / ${b.alsoVirtualCard.short}` : ''}
                   </span>
-                  <span class="backup-rate tabular">{formatRate(b.rate)}</span>
+                </div>
+                <div class="backup-mini__metrics tabular">
+                  <span class="backup-mini__rate">{formatRate(b.rate)}</span>
                   {amount && (
-                    <span class="backup-reward tabular">{formatRupees(b.reward, true)}</span>
+                    <span class="backup-mini__reward">{formatRupees(b.reward, true)}</span>
                   )}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {result.perks.length > 0 && (
-          <section class="perks" aria-label={COPY.result.perksTitle}>
-            <h2 class="section-heading">{COPY.result.perksTitle}</h2>
-            <ul class="note-list">
-              {result.perks.map((perk) => (
-                <li key={perk.id} class="note-item glass-panel">
-                  <div class="note-item__row">
-                    <SparkleIcon size={16} class="note-item__icon" />
-                    <span>{formatRupeeCopy(perk.text)}</span>
-                  </div>
-                  {perk.volatile && (
-                    <span class="note-sub">{COPY.result.volatilePerk}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {warnings.length > 0 && (
-          <ul class="warning-list" aria-label="Warnings">
-            {warnings.map((w) => (
-              <li key={w} class="warning-item">
-                <AlertIcon size={16} class="warning-item__icon" />
-                <span>{w}</span>
-              </li>
+                </div>
+              </div>
             ))}
-          </ul>
-        )}
+          </div>
+        </section>
+      )}
 
-        <div class="why-row">
+      {/* 5. Perks and warnings as small tinted callouts */}
+      {(result.perks.length > 0 || warnings.length > 0) && (
+        <div class="callouts-stack">
+          {result.perks.map((perk) => (
+            <div key={perk.id} class="callout callout--perk">
+              <SparkleIcon size={16} class="callout__icon" />
+              <div class="callout__text">
+                <span>{formatRupeeCopy(perk.text)}</span>
+                {perk.volatile && <span class="callout__sub">{COPY.result.volatilePerk}</span>}
+              </div>
+            </div>
+          ))}
+
+          {warnings.map((w) => (
+            <div key={w} class="callout callout--warn">
+              <AlertIcon size={16} class="callout__icon" />
+              <span>{w}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 6. "Why this card?" + "Log this spend" (capped rules only) */}
+      <div class="result-actions">
+        <button type="button" class="btn btn--surface" onClick={() => setWhyOpen(true)}>
+          {COPY.result.whyButton}
+        </button>
+
+        {canLogSpend && cap && amount && (
           <button
             type="button"
-            class="btn btn--glass"
-            onClick={() => setWhyOpen(true)}
+            class="btn btn--primary"
+            onClick={() => {
+              triggerHaptic(8);
+              onLogSpend(cap.capGroup, amount, title);
+            }}
           >
-            {COPY.result.whyButton}
+            {COPY.result.logSpend} ({formatRupees(amount)})
           </button>
-        </div>
+        )}
       </div>
 
       <BottomSheet
@@ -415,12 +379,7 @@ export function ResultView({
                 rows.push({ card: item.card, isWinner: false, value, note });
                 seen.add(item.card.id);
                 if (item.alsoVirtualCard && !seen.has(item.alsoVirtualCard.id)) {
-                  rows.push({
-                    card: item.alsoVirtualCard,
-                    isWinner: false,
-                    value,
-                    note,
-                  });
+                  rows.push({ card: item.alsoVirtualCard, isWinner: false, value, note });
                   seen.add(item.alsoVirtualCard.id);
                 }
               }
@@ -472,11 +431,9 @@ export function ResultView({
                 <div class="why-item__top">
                   <span class="why-item__name">
                     <i
-                      class="swatch-dot"
-                      style={{
-                        '--dot-color': row.card.theme.to,
-                        '--dot-ring': row.card.theme.accent,
-                      } as Record<string, string>}
+                      class="winner-dot"
+                      style={{ background: getCardAccent(row.card) }}
+                      aria-hidden="true"
                     />
                     {row.card.name}
                     {row.isWinner && <span class="winner-tag">Best</span>}

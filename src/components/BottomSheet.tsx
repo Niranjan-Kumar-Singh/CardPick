@@ -25,7 +25,7 @@ export function BottomSheet({ open, title, onClose, children }: BottomSheetProps
   return (
     <div class="sheet-backdrop" onClick={onClose} role="presentation">
       <section
-        class="sheet glass-panel"
+        class="sheet"
         role="dialog"
         aria-modal="true"
         aria-label={title}
