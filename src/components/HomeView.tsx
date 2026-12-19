@@ -80,30 +80,6 @@ export function HomeView({
         </div>
       )}
 
-      {showInstallHint && (
-        <div class="install-banner" role="region" aria-label={COPY.settings.installTitle}>
-          <div class="install-banner__copy">
-            <DownloadIcon size={16} />
-            <span>{isIos ? COPY.settings.iosInstallHint : COPY.pwa.installHint}</span>
-          </div>
-          <div class="install-banner__actions">
-            {!isIos && (
-              <button type="button" class="btn btn--primary btn--compact" onClick={onInstallClick}>
-                {COPY.settings.installButton}
-              </button>
-            )}
-            <button
-              type="button"
-              class="icon-btn icon-btn--ghost"
-              aria-label={COPY.pwa.dismiss}
-              onClick={onDismissInstallHint}
-            >
-              <ClearIcon size={16} />
-            </button>
-          </div>
-        </div>
-      )}
-
       <h1 class="home-headline">
         {COPY.home.headlineLine1}
         <br />
@@ -229,6 +205,30 @@ export function HomeView({
         </span>
         <span>{COPY.home.memoryLine}</span>
       </p>
+
+      {showInstallHint && (
+        <div class="install-banner" role="region" aria-label={COPY.settings.installTitle}>
+          <div class="install-banner__copy">
+            <DownloadIcon size={16} />
+            <span>{isIos ? COPY.settings.iosInstallHint : COPY.pwa.installHint}</span>
+          </div>
+          <div class="install-banner__actions">
+            {!isIos && (
+              <button type="button" class="btn btn--primary btn--compact" onClick={onInstallClick}>
+                {COPY.settings.installButton}
+              </button>
+            )}
+            <button
+              type="button"
+              class="icon-btn icon-btn--ghost"
+              aria-label={COPY.pwa.dismiss}
+              onClick={onDismissInstallHint}
+            >
+              <ClearIcon size={16} />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

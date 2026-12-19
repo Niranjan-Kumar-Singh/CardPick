@@ -361,7 +361,7 @@ input {
   padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
   border-radius: var(--r-row);
   background: var(--surface);
-  margin-bottom: var(--sp-4);
+  margin-top: var(--sp-4);
   font-size: 0.8125rem;
 }
 

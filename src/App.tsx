@@ -93,7 +93,10 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/data/cards.json')
+    const w = window as unknown as { __cardsFetch?: Promise<Response> };
+    const req = w.__cardsFetch ?? fetch('/data/cards.json');
+    delete w.__cardsFetch;
+    req
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<CardsData>;

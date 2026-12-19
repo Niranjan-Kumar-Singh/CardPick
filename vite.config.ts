@@ -30,6 +30,17 @@ function swPrecachePlugin(): Plugin {
         ...optionalAssets,
       ];
 
+      // Inject woff2 font preloads into index.html so fonts download in parallel with JS/CSS
+      const indexPath = resolve(distDir, 'index.html');
+      const fontPreloads = assetFiles
+        .filter((f) => f.endsWith('.woff2') && (f.includes('figtree-latin-400') || f.includes('figtree-latin-600') || f.includes('bricolage-grotesque-latin-700')))
+        .map((f) => `<link rel="preload" as="font" type="font/woff2" crossorigin href="${f}" />`)
+        .join('\n    ');
+      if (fontPreloads) {
+        const html = readFileSync(indexPath, 'utf8');
+        writeFileSync(indexPath, html.replace('</head>', `    ${fontPreloads}\n  </head>`), 'utf8');
+      }
+
       const swPath = resolve(distDir, 'sw.js');
       const swSource = readFileSync(swPath, 'utf8');
       const version = Date.now().toString(36);
