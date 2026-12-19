@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0A0B10"/>
+      <stop offset="100%" stop-color="#131622"/>
+    </linearGradient>
+    <linearGradient id="cardGrad" x1="64" y1="108" x2="448" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0C1F17"/>
+      <stop offset="100%" stop-color="#135E42"/>
+    </linearGradient>
+    <linearGradient id="edgeGrad" x1="64" y1="108" x2="448" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3DF2A6"/>
+      <stop offset="100%" stop-color="#C6F432"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+  <rect x="64" y="108" width="384" height="296" rx="44" fill="url(#cardGrad)" stroke="url(#edgeGrad)" stroke-width="12"/>
+  <rect x="108" y="152" width="64" height="44" rx="10" fill="#E6C260" opacity="0.92"/>
+  <path d="M164 260 L228 324 L352 192" fill="none" stroke="#3DF2A6" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

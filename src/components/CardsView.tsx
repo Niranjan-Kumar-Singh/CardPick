@@ -26,27 +26,12 @@ export function CardsView({
   onChangeCapUsed,
 }: CardsViewProps) {
   const activeCount = cards.filter((c) => enabledCards[c.id] !== false).length;
-  const totalHeadroom = caps.reduce((acc, cap) => {
-    if (enabledCards[cap.card] === false) return acc;
-    const used = activeCapUsage[cap.id] ?? 0;
-    return acc + Math.max(0, cap.limit_spend - used);
-  }, 0);
 
   return (
     <div class="cards-view">
       <div class="page-head">
         <h1 class="page-title">{COPY.cards.title}</h1>
-        <div class="cards-summary glass-panel">
-          <div class="cards-summary__stat">
-            <span class="cards-summary__num tabular">{activeCount}/{cards.length}</span>
-            <span class="cards-summary__label">Active cards</span>
-          </div>
-          <div class="cards-summary__divider" aria-hidden="true" />
-          <div class="cards-summary__stat">
-            <span class="cards-summary__num tabular">{formatRupees(totalHeadroom)}</span>
-            <span class="cards-summary__label">Bonus cap left</span>
-          </div>
-        </div>
+        <p class="cards-count">{activeCount} of {cards.length} active in wallet</p>
       </div>
 
       <div class="cards-list">

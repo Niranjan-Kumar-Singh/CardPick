@@ -1,12 +1,16 @@
-const SHELL_CACHE = 'cardpick-shell-v1';
-const DATA_CACHE = 'cardpick-data-v1';
-const PRECACHE_URLS = __PRECACHE_URLS__;
+const SHELL_CACHE = 'cardpick-shell-v2';
+const DATA_CACHE = 'cardpick-data-v2';
+const REQUIRED_URLS = __REQUIRED_URLS__;
+const ICON_URLS = __ICON_URLS__;
 const DATA_URL = '/data/cards.json';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     Promise.all([
-      caches.open(SHELL_CACHE).then((cache) => cache.addAll(PRECACHE_URLS)),
+      caches.open(SHELL_CACHE).then(async (cache) => {
+        await cache.addAll(REQUIRED_URLS);
+        await Promise.allSettled(ICON_URLS.map((url) => cache.add(url)));
+      }),
       caches.open(DATA_CACHE).then((cache) => cache.add(DATA_URL)),
     ]).then(() => self.skipWaiting())
   );
@@ -71,12 +75,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for app shell and fonts
+  // Cache-first for app shell, fonts, and icons
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
       return fetch(request).then((response) => {
-        if (response.ok && url.pathname.startsWith('/assets/')) {
+        if (
+          response.ok &&
+          (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/'))
+        ) {
           const copy = response.clone();
           caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy));
         }

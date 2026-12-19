@@ -17,9 +17,10 @@ import { SearchBar } from './components/SearchBar';
 import { SettingsView } from './components/SettingsView';
 import { COPY } from './copy/en';
 import { getActiveCapUsage, getCycleKey, rolloverCaps } from './engine/caps';
+import { getChannelsForMerchant } from './engine/channel';
 import { rankCards } from './engine/rank';
 import { findDestinationByQuery, searchDestinations, type SearchHit } from './engine/search';
-import type { CardsData, CategoryDef, Channel, MerchantDef } from './engine/types';
+import type { CardsData, CategoryDef, Channel } from './engine/types';
 import { loadState, saveState, type PersistedState, type SavedDestination, type ThemeMode } from './state/storage';
 
 type TabView = 'home' | 'browse' | 'cards' | 'settings';
@@ -35,12 +36,6 @@ interface ActiveSelection {
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
-
-function defaultChannelsForMerchant(m: MerchantDef): { cardChannel: 'swipe' | 'online'; activeChannel: Channel } {
-  const cardChannel = m.kind === 'shop' ? 'swipe' : 'online';
-  const activeChannel = m.channels.includes(cardChannel) ? cardChannel : m.channels[0] ?? 'online';
-  return { cardChannel, activeChannel };
 }
 
 function isStale(lastVerified: string, staleAfterDays: number): boolean {
@@ -119,7 +114,7 @@ export function App() {
           const match = findDestinationByQuery(loaded, qParam);
           if (match) {
             const ch = match.merchant
-              ? defaultChannelsForMerchant(match.merchant)
+              ? getChannelsForMerchant(match.merchant, nextState.channelByMerchant)
               : { cardChannel: 'online' as const, activeChannel: 'online' as Channel };
             setSelection({
               label: match.merchant?.name ?? match.category.label,
@@ -258,7 +253,7 @@ export function App() {
 
   const handleSelectHit = (hit: SearchHit) => {
     if (hit.merchant) {
-      const ch = defaultChannelsForMerchant(hit.merchant);
+      const ch = getChannelsForMerchant(hit.merchant, state.channelByMerchant);
       openDestination({
         label: hit.merchant.name,
         categoryId: hit.categoryId,
@@ -381,7 +376,7 @@ export function App() {
                 const found = findDestinationByQuery(data, q);
                 if (!found) return;
                 const dCh = found.merchant
-                  ? defaultChannelsForMerchant(found.merchant)
+                  ? getChannelsForMerchant(found.merchant, state.channelByMerchant)
                   : { cardChannel: 'online' as const, activeChannel: 'online' as Channel };
                 openDestination({
                   label: found.merchant?.name ?? found.category.label,
@@ -411,7 +406,7 @@ export function App() {
                 const found = findDestinationByQuery(data, chip.query);
                 if (!found) return;
                 const ch = found.merchant
-                  ? defaultChannelsForMerchant(found.merchant)
+                  ? getChannelsForMerchant(found.merchant, state.channelByMerchant)
                   : { cardChannel: 'online' as const, activeChannel: 'online' as Channel };
                 openDestination({
                   label: found.merchant?.name ?? found.category.label,
@@ -425,13 +420,15 @@ export function App() {
                 const merchant = item.merchantName
                   ? data.merchants.find((m) => m.name === item.merchantName)
                   : undefined;
-                const cardChannel = merchant?.kind === 'shop' ? 'swipe' : 'online';
+                const dCh = merchant
+                  ? getChannelsForMerchant(merchant, state.channelByMerchant)
+                  : { cardChannel: 'online' as const, activeChannel: item.defaultChannel };
                 openDestination({
                   label: item.label,
                   categoryId: item.categoryId,
                   merchantName: item.merchantName,
-                  cardChannel,
-                  activeChannel: item.defaultChannel,
+                  cardChannel: dCh.cardChannel,
+                  activeChannel: merchant ? dCh.activeChannel : item.defaultChannel,
                 });
               }}
               onInstallClick={handleInstallClick}
@@ -452,9 +449,16 @@ export function App() {
               usedByCapGroup={activeCapUsage}
               enabledCards={state.enabledCards}
               isPinned={isPinned}
-              onChannelChange={(ch) =>
-                setSelection((prev) => (prev ? { ...prev, activeChannel: ch } : prev))
-              }
+              onChannelChange={(ch) => {
+                setSelection((prev) => (prev ? { ...prev, activeChannel: ch } : prev));
+                if (selection?.merchantName) {
+                  const mName = selection.merchantName;
+                  updateState((prev) => ({
+                    ...prev,
+                    channelByMerchant: { ...prev.channelByMerchant, [mName]: ch },
+                  }));
+                }
+              }}
               onAmountChange={setAmountText}
               onLogSpend={(capGroup, amount) => {
                 const capDef = data.caps.find((c) => c.id === capGroup);

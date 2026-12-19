@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import cardsJson from '../../public/data/cards.json';
 import { getActiveCapUsage, getCycleKey, rolloverCaps } from './caps';
+import { getChannelsForMerchant } from './channel';
 import { formatIndianNumber, roundPaisa } from './format';
 import { rankCards } from './rank';
 import { searchDestinations } from './search';
@@ -229,5 +230,32 @@ describe('Engine extras: formatting, wallet toggle, caps rollover, fuzzy search'
 
     const limited = searchDestinations(data, 'a');
     expect(limited.length).toBeLessThanOrEqual(6);
+  });
+
+  it('defaults shop merchants to upi and remembers chosen channel per merchant', () => {
+    const kirana = data.merchants.find((m) => m.name === 'Kirana');
+    const blinkit = data.merchants.find((m) => m.name === 'Blinkit');
+    expect(kirana).toBeDefined();
+    expect(blinkit).toBeDefined();
+
+    // Shop defaults to UPI when upi is supported, with swipe as card fallback
+    expect(getChannelsForMerchant(kirana!)).toEqual({
+      cardChannel: 'swipe',
+      activeChannel: 'upi',
+    });
+
+    // App defaults to online
+    expect(getChannelsForMerchant(blinkit!)).toEqual({
+      cardChannel: 'online',
+      activeChannel: 'online',
+    });
+
+    // Remembered channel overrides the default for that merchant
+    expect(
+      getChannelsForMerchant(kirana!, { Kirana: 'swipe' })
+    ).toEqual({
+      cardChannel: 'swipe',
+      activeChannel: 'swipe',
+    });
   });
 });

@@ -15,6 +15,7 @@ export interface PersistedState {
   enabledCards: Record<string, boolean>;
   capUsage: CapUsageMap;
   resetDays: CardResetDays;
+  channelByMerchant: Record<string, Channel>;
   recents: SavedDestination[];
   pins: SavedDestination[];
   theme: ThemeMode;
@@ -35,6 +36,7 @@ export function getDefaultState(cardIds: string[]): PersistedState {
     enabledCards,
     capUsage: {},
     resetDays,
+    channelByMerchant: {},
     recents: [],
     pins: [],
     theme: 'system',
@@ -55,6 +57,10 @@ export function loadState(cardIds: string[]): PersistedState {
       enabledCards: { ...fallback.enabledCards, ...(parsed.enabledCards ?? {}) },
       capUsage: parsed.capUsage ?? {},
       resetDays: { ...fallback.resetDays, ...(parsed.resetDays ?? {}) },
+      channelByMerchant:
+        parsed.channelByMerchant && typeof parsed.channelByMerchant === 'object'
+          ? parsed.channelByMerchant
+          : {},
       recents: Array.isArray(parsed.recents) ? parsed.recents.slice(0, 8) : [],
       pins: Array.isArray(parsed.pins) ? parsed.pins : [],
       theme:

@@ -10,23 +10,33 @@ function swPrecachePlugin(): Plugin {
       const distDir = resolve(import.meta.dirname, 'dist');
       const assetsDir = resolve(distDir, 'assets');
       const assetFiles = readdirSync(assetsDir).map((f) => `/assets/${f}`);
-      const precacheUrls = [
+      const requiredAssets = assetFiles.filter((f) => !f.endsWith('.woff'));
+      const optionalAssets = assetFiles.filter((f) => f.endsWith('.woff'));
+
+      const requiredUrls = [
         '/',
         '/index.html',
         '/manifest.webmanifest',
         '/data/cards.json',
+        ...requiredAssets,
+      ];
+
+      const iconUrls = [
+        '/icons/favicon.svg',
         '/icons/icon-192.png',
         '/icons/icon-512.png',
         '/icons/icon-512-maskable.png',
         '/icons/apple-touch-icon.png',
-        ...assetFiles,
+        ...optionalAssets,
       ];
+
       const swPath = resolve(distDir, 'sw.js');
       const swSource = readFileSync(swPath, 'utf8');
       const version = Date.now().toString(36);
       const updated = swSource
-        .replace('__PRECACHE_URLS__', JSON.stringify(precacheUrls))
-        .replace('cardpick-shell-v1', `cardpick-shell-${version}`);
+        .replace('__REQUIRED_URLS__', JSON.stringify(requiredUrls))
+        .replace('__ICON_URLS__', JSON.stringify(iconUrls))
+        .replace('cardpick-shell-v2', `cardpick-shell-v2-${version}`);
       writeFileSync(swPath, updated, 'utf8');
     },
   };

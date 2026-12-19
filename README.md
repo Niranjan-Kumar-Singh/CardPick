@@ -32,8 +32,8 @@ CardPick is a personal credit card chooser PWA built for one-handed use in a sho
 
 ## Tech Stack
 
-- **UI:** Preact + TypeScript + plain CSS frosted glassmorphism & custom properties (~28.8 KB gzipped app shell)
-- **Fonts:** Self-hosted `@fontsource/sora` & `@fontsource/manrope` (latin `.woff2`, 100% offline)
+- **UI:** Preact + TypeScript + plain CSS with custom properties
+- **Fonts:** Self-hosted `@fontsource/bricolage-grotesque` & `@fontsource/figtree` (latin `.woff2`, 100% offline)
 - **Build & Test:** Vite + Vitest (23 acceptance & engine unit tests)
 - **Hosting:** Static site + Service Worker (`vercel.json` configured)
 
@@ -67,9 +67,9 @@ npm run preview # Preview production build locally
 
 ## Updating Card Rules (`cards.json`)
 
-[`public/data/cards.json`](public/data/cards.json) is the single source of truth read at runtime.
+[`public/data/cards.json`](public/data/cards.json) is the single source of truth for card rules, merchants, caps, and perks read at runtime.
 
-1. Edit `public/data/cards.json` (and keep root `cards.json` in sync if desired).
+1. Edit `public/data/cards.json`.
 2. Bump `meta.data_version` and `meta.last_verified` (for example `"2027-01-15"`).
 3. Run `npm test` and `npm run build` to verify all rules pass.
 4. Push to GitHub / redeploy to Vercel.
