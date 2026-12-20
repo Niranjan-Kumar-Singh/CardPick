@@ -3,7 +3,15 @@ import { findDestinationByQuery, searchWithIndex, type SearchIndex } from './sea
 import type { CardsData, Channel } from './types';
 
 export type RouteView = 'home' | 'result' | 'browse' | 'cards' | 'settings';
-export type RouteOverlay = 'search' | 'why' | 'card-detail' | 'cheat-sheet' | 'good-to-know' | null;
+export type RouteOverlay =
+  | 'search'
+  | 'why'
+  | 'card-detail'
+  | 'add-card'
+  | 'onboarding'
+  | 'cheat-sheet'
+  | 'good-to-know'
+  | null;
 
 export interface AppRouteState {
   view: RouteView;

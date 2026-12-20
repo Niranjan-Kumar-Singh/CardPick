@@ -128,3 +128,85 @@ export interface SearchData {
   notes?: Record<string, string>;
   payment_apps?: SearchDataPaymentApps;
 }
+
+export type CardNetwork = 'Visa' | 'Mastercard' | 'RuPay' | 'Amex' | 'Diners';
+
+export interface CustomCategoryOverride {
+  categoryId: string;
+  rate: number;
+  capSpendRupees?: number;
+  noRewards?: boolean;
+  minTxn?: number;
+}
+
+export interface CustomCardRules {
+  baseRate: number;
+  minTxn?: number;
+  pointValueRupees?: number;
+  overrides: CustomCategoryOverride[];
+}
+
+export interface UserCard {
+  id: string;
+  catalogId: string | null;
+  nickname: string;
+  short: string;
+  issuer: string;
+  network: CardNetwork;
+  form: CardForm;
+  last4?: string;
+  theme: CardTheme;
+  role?: string;
+  limit: number; // integer paise (0 if not set)
+  openingBalance?: number; // integer paise (Phase B)
+  limitGroup?: string;
+  billingDay?: number; // 1-31 statement date
+  dueDay?: number; // 1-31 payment due date
+  annualFee: number; // integer paise
+  feeWaiverSpend?: number; // integer paise
+  feeMonth?: number; // 1-12
+  supports: Channel[];
+  acceptance?: Acceptance;
+  rewardCurrency?: string;
+  verifiedDate?: string;
+  notes?: string[];
+  rules?: CustomCardRules;
+  active: boolean;
+  archivedAt?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type TransactionType = 'spend' | 'payment' | 'refund';
+
+export interface Transaction {
+  id: string;
+  cardId: string;
+  type: TransactionType;
+  amount: number; // integer paise
+  date: string; // YYYY-MM-DD in Asia/Kolkata
+  merchant: string;
+  categoryId: string;
+  note: string;
+  channel: Channel;
+  rewardEstimate: number; // integer paise
+  bestCardId: string;
+  bestReward: number; // integer paise
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CapAdjustmentEntry {
+  capId: string;
+  cycleKey: string;
+  usedPaise: number;
+  updatedAt: number;
+}
+
+export interface CatalogExtraCard extends CardDef {
+  issuer?: string;
+  rates?: Record<string, RateRule>;
+  caps?: CapDef[];
+  verified_date?: string;
+}
+

@@ -3,7 +3,7 @@ import { getChannelsForMerchant, type MerchantChannelMap } from '../engine/chann
 import { formatRate } from '../engine/format';
 import { rankCards } from '../engine/rank';
 import { getCardAccent } from '../engine/theme';
-import type { CardDef, CardsData, Channel } from '../engine/types';
+import type { CardDef, CardsData, Channel, UserCard } from '../engine/types';
 import type { SavedDestination } from '../state/storage';
 import { CardArt } from './CardArt';
 import { CategoryIcon, ChevronRightIcon, ClearIcon, DownloadIcon } from './Icons';
@@ -26,6 +26,8 @@ const QUICK_PICKS: QuickPick[] = [
 
 interface HomeViewProps {
   data: CardsData;
+  userCards?: UserCard[];
+  privacyMode?: boolean;
   enabledCards: Record<string, boolean>;
   activeCapUsage: Record<string, number>;
   channelByMerchant: MerchantChannelMap;
@@ -37,12 +39,15 @@ interface HomeViewProps {
   onSelectQuick: (pick: QuickPick) => void;
   onSelectSaved: (item: SavedDestination) => void;
   onOpenCardDetails: (card: CardDef) => void;
+  onOpenAddCard?: () => void;
   onInstallClick: () => void;
   onDismissInstallHint: () => void;
 }
 
 export function HomeView({
   data,
+  userCards,
+  privacyMode = false,
   enabledCards,
   activeCapUsage,
   channelByMerchant,
@@ -54,6 +59,7 @@ export function HomeView({
   onSelectQuick,
   onSelectSaved,
   onOpenCardDetails,
+  onOpenAddCard,
   onInstallClick,
   onDismissInstallHint,
 }: HomeViewProps) {
@@ -189,23 +195,48 @@ export function HomeView({
       </section>
 
       <section class="home-section">
-        <h2 class="section-heading">{COPY.home.walletTitle}</h2>
-        <div class="wallet-carousel" role="region" aria-label={COPY.home.walletTitle}>
-          {data.cards.map((card) => {
-            const isOff = enabledCards[card.id] === false;
-            return (
-              <button
-                key={card.id}
-                type="button"
-                class={`wallet-carousel__slide ${isOff ? 'is-off' : ''}`}
-                aria-label={`${card.name}, ${card.role}`}
-                onClick={() => onOpenCardDetails(card)}
-              >
-                <CardArt card={card} size="carousel" />
-              </button>
-            );
-          })}
+        <div class="page-head-row" style={{ marginBottom: '12px' }}>
+          <h2 class="section-heading" style={{ margin: 0 }}>{COPY.home.walletTitle}</h2>
+          {onOpenAddCard && (
+            <button type="button" class="text-btn" onClick={onOpenAddCard}>
+              + {COPY.cards.addCard}
+            </button>
+          )}
         </div>
+        {data.cards.length === 0 ? (
+          <div class="empty-state empty-state--compact">
+            <p class="empty-state__title">No cards added yet</p>
+            <p class="empty-state__sub">Add your cards to see exact recommendations.</p>
+            {onOpenAddCard && (
+              <button type="button" class="btn btn--primary btn--small" onClick={onOpenAddCard}>
+                {COPY.cards.addCard}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div class="wallet-carousel" role="region" aria-label={COPY.home.walletTitle}>
+            {data.cards.map((card) => {
+              const isOff = enabledCards[card.id] === false;
+              const uCard = userCards?.find((u) => u.id === card.id);
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  class={`wallet-carousel__slide ${isOff ? 'is-off' : ''}`}
+                  aria-label={`${card.name}, ${card.role}`}
+                  onClick={() => onOpenCardDetails(card)}
+                >
+                  <CardArt
+                    card={card}
+                    size="carousel"
+                    last4={uCard?.last4}
+                    privacyMode={privacyMode}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       <p class="home-memory-line">

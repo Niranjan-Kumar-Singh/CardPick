@@ -1,4 +1,5 @@
 import { useRef } from 'preact/hooks';
+import { maskLast4 } from '../engine/cardsModel';
 import { getCardAccent } from '../engine/theme';
 import type { CardDef } from '../engine/types';
 import { ContactlessIcon, EmvChip, QrMatrixIcon } from './Icons';
@@ -6,6 +7,8 @@ import { ContactlessIcon, EmvChip, QrMatrixIcon } from './Icons';
 interface CardArtProps {
   card: CardDef;
   size?: 'hero' | 'carousel' | 'sheet';
+  last4?: string;
+  privacyMode?: boolean;
   rateBadge?: string;
   rewardText?: string;
   reasonLine?: string;
@@ -78,6 +81,8 @@ function CardPattern({ cardId, accent }: { cardId: string; accent: string }) {
 export function CardArt({
   card,
   size = 'hero',
+  last4,
+  privacyMode = false,
   rateBadge,
   rewardText,
   reasonLine,
@@ -167,6 +172,11 @@ export function CardArt({
           )}
           {size === 'hero' && <span class="card-art__role-subtle">{card.role}</span>}
         </div>
+        {last4 && (
+          <span class={`card-art__last4 tabular ${privacyMode ? 'is-masked' : ''}`}>
+            {maskLast4(last4)}
+          </span>
+        )}
       </div>
 
       {capProgress && (

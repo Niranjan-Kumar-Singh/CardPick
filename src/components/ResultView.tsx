@@ -4,7 +4,7 @@ import { copyTextWithFallback } from '../engine/clipboard';
 import { formatRate, formatRupeeCopy, formatRupees } from '../engine/format';
 import { getNoEarnLabel, rankCards } from '../engine/rank';
 import { getCardAccent, triggerHaptic } from '../engine/theme';
-import type { CardsData, Channel } from '../engine/types';
+import type { CardsData, Channel, UserCard } from '../engine/types';
 import { BottomSheet } from './BottomSheet';
 import { CardArt } from './CardArt';
 import {
@@ -22,6 +22,8 @@ const AMOUNT_CHIPS = [200, 500, 1000, 2000, 5000];
 
 interface ResultViewProps {
   data: CardsData;
+  userCards?: UserCard[];
+  privacyMode?: boolean;
   categoryId: string;
   merchantName?: string;
   titleLabel?: string;
@@ -44,6 +46,8 @@ interface ResultViewProps {
 
 export function ResultView({
   data,
+  userCards,
+  privacyMode = false,
   categoryId,
   merchantName,
   titleLabel,
@@ -218,6 +222,8 @@ export function ResultView({
           <CardArt
             card={winner.card}
             size="hero"
+            last4={userCards?.find((u) => u.id === winner.card.id)?.last4}
+            privacyMode={privacyMode}
             rateBadge={formatRate(winner.rate)}
             rewardText={rewardSummary}
             reasonLine={formatRupeeCopy(winner.reasonLine)}

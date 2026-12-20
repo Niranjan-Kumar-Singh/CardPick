@@ -63,14 +63,34 @@ export const COPY = {
   },
   cards: {
     title: 'My cards',
-    inWallet: 'In my wallet',
+    addCard: 'Add card',
+    inWallet: 'Active in ranking',
     limitsTitle: 'Limits this cycle',
-    cycleResetLabel: 'Cycle resets on day',
+    cycleResetLabel: 'Statement day (1–31)',
+    dueDayLabel: 'Payment due day (1–31)',
+    limitLabel: 'Credit limit (₹)',
+    last4Label: 'Last 4 digits (optional)',
+    last4Truncated: 'Only the last 4 digits are kept.',
+    nicknameLabel: 'Card nickname',
+    addLimitPrompt: 'Add your limit and billing date',
+    rulesVerifiedOn: (date: string) => `Rules verified on ${date}`,
+    customRulesNote: 'Entered by you, not verified.',
+    archiveCard: 'Archive card',
+    restoreCard: 'Restore',
+    deleteCard: 'Delete permanently',
+    deleteConfirm: (count: number) =>
+      count === 0
+        ? 'Delete this card permanently? No logged transactions are affected.'
+        : count === 1
+          ? 'Delete permanently? This will also delete 1 logged transaction.'
+          : `Delete permanently? This will also delete ${count} logged transactions.`,
+    archivedTitle: 'Archived cards',
     usedLabel: 'Used',
     ofLabel: 'of',
     editCapLabel: 'Edit spend',
     feesJoining: 'Joining fee',
     feesAnnual: 'Annual fee',
+    feeWaiverLabel: 'Fee waiver spend (₹)',
     free: 'Lifetime free',
   },
   browse: {

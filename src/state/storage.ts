@@ -10,6 +10,13 @@ export interface SavedDestination {
   defaultChannel: Channel;
 }
 
+export interface AppLockConfig {
+  enabled: boolean;
+  saltHex: string;
+  hashHex: string;
+  iterations: number;
+}
+
 export interface PersistedState {
   version: 1;
   enabledCards: Record<string, boolean>;
@@ -22,9 +29,22 @@ export interface PersistedState {
   unmatchedSearches: string[];
   theme: ThemeMode;
   installHintDismissed: boolean;
+  onboardingDone?: boolean;
+  privacyMode?: boolean;
+  lastBackupAt?: number;
+  lastOpenedAt?: number;
+  appLock?: AppLockConfig;
 }
 
-const STORAGE_KEY = 'cardpick.state.v1';
+export const STORAGE_KEY = 'cardpick.state.v1';
+
+export function hasLegacyOrExistingLocalState(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
 
 export function getDefaultState(cardIds: string[]): PersistedState {
   const enabledCards: Record<string, boolean> = {};
@@ -45,6 +65,8 @@ export function getDefaultState(cardIds: string[]): PersistedState {
     unmatchedSearches: [],
     theme: 'system',
     installHintDismissed: false,
+    onboardingDone: false,
+    privacyMode: false,
   };
 }
 
@@ -79,6 +101,17 @@ export function loadState(cardIds: string[]): PersistedState {
           ? parsed.theme
           : 'system',
       installHintDismissed: Boolean(parsed.installHintDismissed),
+      onboardingDone: Boolean(parsed.onboardingDone),
+      privacyMode: Boolean(parsed.privacyMode),
+      lastBackupAt: typeof parsed.lastBackupAt === 'number' ? parsed.lastBackupAt : undefined,
+      lastOpenedAt: typeof parsed.lastOpenedAt === 'number' ? parsed.lastOpenedAt : undefined,
+      appLock:
+        parsed.appLock &&
+        typeof parsed.appLock === 'object' &&
+        typeof parsed.appLock.hashHex === 'string' &&
+        typeof parsed.appLock.saltHex === 'string'
+          ? parsed.appLock
+          : undefined,
     };
   } catch {
     return fallback;
