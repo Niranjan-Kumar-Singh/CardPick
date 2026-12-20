@@ -8,6 +8,12 @@ import {
   parseBackupText,
 } from '../engine/backup';
 import { copyTextWithFallback } from '../engine/clipboard';
+import {
+  decryptBackupJson,
+  encryptBackupJson,
+  hashPin,
+  isValidPin,
+} from '../engine/crypto';
 import { formatRupeeCopy } from '../engine/format';
 import { toTitleLabel } from '../engine/search';
 import type {
@@ -17,18 +23,23 @@ import type {
   Transaction,
   UserCard,
 } from '../engine/types';
-import type { PersistedState, ThemeMode } from '../state/storage';
+import type { AppLockConfig, PersistedState, ThemeMode } from '../state/storage';
 import { BottomSheet } from './BottomSheet';
 import {
+  AlertIcon,
   ChevronRightIcon,
   ClearIcon,
   CopyIcon,
   DownloadIcon,
+  EyeOffIcon,
   InfoIcon,
+  LockIcon,
   MoonIcon,
   SunIcon,
   UploadIcon,
 } from './Icons';
+
+export type StoragePersistStatus = 'unknown' | 'granted' | 'denied';
 
 interface SettingsViewProps {
   meta: MetaDef;
@@ -41,10 +52,14 @@ interface SettingsViewProps {
   canInstallPrompt: boolean;
   isStandalone: boolean;
   isIos: boolean;
+  storagePersistStatus: StoragePersistStatus;
   rulesOpen: boolean;
   onOpenRules: () => void;
   onCloseRules: () => void;
   onThemeChange: (theme: ThemeMode) => void;
+  onTogglePrivacyMode: (enabled: boolean) => void;
+  onUpdateAppLock: (appLock?: AppLockConfig) => void;
+  onLockNow: () => void;
   onInstallClick: () => void;
   onImportState: (next: PersistedState) => void;
   onImportFullBackup: (payload: CardPickBackupPayload) => void;
@@ -63,10 +78,14 @@ export function SettingsView({
   canInstallPrompt,
   isStandalone,
   isIos,
+  storagePersistStatus,
   rulesOpen,
   onOpenRules,
   onCloseRules,
   onThemeChange,
+  onTogglePrivacyMode,
+  onUpdateAppLock,
+  onLockNow,
   onInstallClick,
   onImportState,
   onImportFullBackup,
@@ -76,26 +95,91 @@ export function SettingsView({
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<BackupPreview | null>(null);
   const [unmatchedStatus, setUnmatchedStatus] = useState<string | null>(null);
+
+  // Phase D: App Lock & Encrypted Backup state
+  const [pinInput, setPinInput] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [pinStatus, setPinStatus] = useState<string | null>(null);
+  const [pinBusy, setPinBusy] = useState(false);
+
+  const [exportPassphrase, setExportPassphrase] = useState('');
+  const [importPassphrase, setImportPassphrase] = useState('');
+  const [decryptError, setDecryptError] = useState<string | null>(null);
+  const [cryptoBusy, setCryptoBusy] = useState(false);
+
   const fileRef = useRef<HTMLInputElement>(null);
 
   const categoryLabelMap = new Map(categories.map((c) => [c.id, c.label]));
   const customAliasEntries = Object.entries(state.customAliases ?? {});
+  const appLockEnabled = Boolean(state.appLock?.enabled);
 
-  const handleExportJson = () => {
-    const payload = buildBackupPayload({
-      cards: userCards,
-      transactions,
-      capAdjustments,
-      settings: state,
-    });
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `cardpick-backup-${meta.data_version}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    onBackupCompleted();
+  const handleSavePin = async () => {
+    setPinError(null);
+    setPinStatus(null);
+    const clean = pinInput.trim();
+    if (!isValidPin(clean)) {
+      setPinError('Enter a 4 to 6 digit numeric PIN.');
+      return;
+    }
+    if (clean !== pinConfirm.trim()) {
+      setPinError('Both PIN entries must match.');
+      return;
+    }
+    setPinBusy(true);
+    try {
+      const rec = await hashPin(clean);
+      onUpdateAppLock({ enabled: true, ...rec });
+      setPinInput('');
+      setPinConfirm('');
+      setPinStatus('App lock PIN saved. Auto-locks after 1 minute in the background.');
+    } catch {
+      setPinError('Could not set PIN in this browser.');
+    } finally {
+      setPinBusy(false);
+    }
+  };
+
+  const handleRemovePin = () => {
+    onUpdateAppLock(undefined);
+    setPinInput('');
+    setPinConfirm('');
+    setPinError(null);
+    setPinStatus('App lock disabled.');
+  };
+
+  const handleExportJson = async () => {
+    setImportStatus(null);
+    setCryptoBusy(true);
+    try {
+      const payload = buildBackupPayload({
+        cards: userCards,
+        transactions,
+        capAdjustments,
+        settings: state,
+      });
+      const pass = exportPassphrase.trim();
+      const outputData = pass ? await encryptBackupJson(payload, pass) : payload;
+      const blob = new Blob([JSON.stringify(outputData, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = pass
+        ? `cardpick-encrypted-backup-${meta.data_version}.json`
+        : `cardpick-backup-${meta.data_version}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      onBackupCompleted();
+      if (pass) {
+        setImportStatus('Encrypted backup downloaded.');
+      }
+    } catch {
+      setImportStatus('Could not encrypt backup.');
+    } finally {
+      setCryptoBusy(false);
+    }
   };
 
   const handleExportCsv = () => {
@@ -114,6 +198,8 @@ export function SettingsView({
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
+    setDecryptError(null);
+    setImportPassphrase('');
     try {
       const text = await file.text();
       const preview = parseBackupText(text);
@@ -130,8 +216,31 @@ export function SettingsView({
     input.value = '';
   };
 
+  const handleDecryptPending = async () => {
+    if (!pendingImport?.rawObject) return;
+    setDecryptError(null);
+    setCryptoBusy(true);
+    try {
+      const payload = await decryptBackupJson(pendingImport.rawObject, importPassphrase);
+      setPendingImport({
+        valid: true,
+        isEncrypted: false,
+        cardsCount: payload.cards.length,
+        transactionsCount: payload.transactions.length,
+        payload,
+      });
+      setImportPassphrase('');
+    } catch (err) {
+      setDecryptError(
+        err instanceof Error ? err.message : 'Wrong passphrase or damaged backup file.'
+      );
+    } finally {
+      setCryptoBusy(false);
+    }
+  };
+
   const confirmImport = () => {
-    if (!pendingImport) return;
+    if (!pendingImport || pendingImport.isEncrypted) return;
     if (pendingImport.payload) {
       onImportFullBackup(pendingImport.payload);
       setImportStatus(
@@ -176,6 +285,134 @@ export function SettingsView({
       <div class="page-head">
         <h1 class="page-title">{COPY.settings.title}</h1>
       </div>
+
+      {/* Privacy & Security */}
+      <section class="settings-group">
+        <h2 class="section-heading">Privacy &amp; security</h2>
+
+        {storagePersistStatus === 'denied' && (
+          <div class="callout callout--warn" role="status" style={{ marginBottom: '12px' }}>
+            <AlertIcon size={16} class="callout__icon" />
+            <span>
+              Browser refused persistent storage. Clearing browser data may delete your wallet and
+              transactions — export a backup regularly.
+            </span>
+          </div>
+        )}
+
+        <div class="list-group">
+          <div class="list-row">
+            <span class="list-row__left">
+              <EyeOffIcon size={17} />
+              <span>Privacy mode (hide ₹ &amp; last 4)</span>
+            </span>
+            <label class="toggle-switch" for="toggle-privacy-mode">
+              <span class="sr-only">Hide amounts and last 4 digits</span>
+              <input
+                id="toggle-privacy-mode"
+                type="checkbox"
+                class="toggle-switch__input"
+                checked={Boolean(state.privacyMode)}
+                onChange={(e) => onTogglePrivacyMode(e.currentTarget.checked)}
+              />
+              <span class="toggle-switch__track" aria-hidden="true">
+                <span class="toggle-switch__thumb" />
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="security-card">
+          <div class="security-card__head">
+            <span class="list-row__left">
+              <LockIcon size={17} />
+              <strong>{appLockEnabled ? 'App lock enabled' : 'App lock (optional)'}</strong>
+            </span>
+            {appLockEnabled && (
+              <button type="button" class="btn btn--surface btn--compact" onClick={onLockNow}>
+                Lock now
+              </button>
+            )}
+          </div>
+          <p class="settings-note" style={{ margin: 0 }}>
+            Protect wallet &amp; transactions with a 4–6 digit PIN. Auto-locks after 1 minute in the
+            background.
+          </p>
+
+          <div class="field-grid-2">
+            <div class="field-row">
+              <label class="field-label" for="pin-setup-input">
+                {appLockEnabled ? 'New PIN (4–6 digits)' : 'PIN (4–6 digits)'}
+              </label>
+              <input
+                id="pin-setup-input"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="••••"
+                class="text-input tabular"
+                value={pinInput}
+                onInput={(e) =>
+                  setPinInput(e.currentTarget.value.replace(/\D/g, '').slice(0, 6))
+                }
+              />
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="pin-confirm-input">
+                Confirm PIN
+              </label>
+              <input
+                id="pin-confirm-input"
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="••••"
+                class="text-input tabular"
+                value={pinConfirm}
+                onInput={(e) =>
+                  setPinConfirm(e.currentTarget.value.replace(/\D/g, '').slice(0, 6))
+                }
+              />
+            </div>
+          </div>
+
+          {pinError && (
+            <p class="util-warning util-warning--strong" role="alert">
+              {pinError}
+            </p>
+          )}
+          {pinStatus && (
+            <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+              {pinStatus}
+            </p>
+          )}
+
+          <div class="archived-actions">
+            <button
+              type="button"
+              class="btn btn--primary btn--compact"
+              disabled={pinBusy}
+              onClick={() => void handleSavePin()}
+            >
+              {appLockEnabled ? 'Change PIN' : 'Enable PIN lock'}
+            </button>
+            {appLockEnabled && (
+              <button
+                type="button"
+                class="btn btn--danger btn--compact"
+                onClick={handleRemovePin}
+              >
+                Remove PIN
+              </button>
+            )}
+          </div>
+        </div>
+
+        <p class="privacy-statement">
+          Your data stays on this phone unless you turn on Google sync. Then it is saved only to
+          your own Google Drive, never to our servers.
+        </p>
+      </section>
 
       {/* Theme */}
       <section class="settings-group">
@@ -240,20 +477,46 @@ export function SettingsView({
       {/* Backup & restore */}
       <section class="settings-group">
         <h2 class="section-heading">{COPY.settings.backupTitle}</h2>
+
+        <div class="security-card" style={{ marginBottom: '8px' }}>
+          <div class="field-row">
+            <label class="field-label" for="export-passphrase-input">
+              Encryption passphrase (optional)
+            </label>
+            <input
+              id="export-passphrase-input"
+              type="password"
+              placeholder="Leave blank for unencrypted JSON"
+              class="text-input"
+              value={exportPassphrase}
+              onInput={(e) => setExportPassphrase(e.currentTarget.value)}
+            />
+          </div>
+          <p class="settings-note" style={{ margin: 0 }}>
+            If you set a passphrase, your JSON backup is encrypted on this device with AES-GCM. If
+            you forget this passphrase, your backup cannot be recovered.
+          </p>
+        </div>
+
         <div class="list-group">
-          <button type="button" class="list-row" onClick={handleExportJson}>
-            <span class="list-row__label">Export all data (JSON)</span>
+          <button
+            type="button"
+            class="list-row"
+            disabled={cryptoBusy}
+            onClick={() => void handleExportJson()}
+          >
+            <span class="list-row__label">
+              {exportPassphrase.trim()
+                ? 'Export encrypted backup (JSON)'
+                : 'Export all data (JSON)'}
+            </span>
             <DownloadIcon size={17} class="list-row__trailing" />
           </button>
           <button type="button" class="list-row" onClick={handleExportCsv}>
             <span class="list-row__label">Export transactions (CSV)</span>
             <DownloadIcon size={17} class="list-row__trailing" />
           </button>
-          <button
-            type="button"
-            class="list-row"
-            onClick={() => fileRef.current?.click()}
-          >
+          <button type="button" class="list-row" onClick={() => fileRef.current?.click()}>
             <span class="list-row__label">Import backup (JSON)</span>
             <UploadIcon size={17} class="list-row__trailing" />
           </button>
@@ -268,7 +531,48 @@ export function SettingsView({
           </button>
         </div>
 
-        {pendingImport && (
+        {pendingImport && pendingImport.isEncrypted && (
+          <div class="callout callout--warn delete-confirm-box" role="alertdialog">
+            <span>This backup is encrypted. Enter its passphrase to preview and restore.</span>
+            <input
+              id="import-passphrase-input"
+              type="password"
+              placeholder="Backup passphrase"
+              class="text-input"
+              aria-label="Backup passphrase"
+              value={importPassphrase}
+              onInput={(e) => setImportPassphrase(e.currentTarget.value)}
+            />
+            {decryptError && (
+              <p class="util-warning util-warning--strong" role="alert">
+                {decryptError}
+              </p>
+            )}
+            <div class="archived-actions">
+              <button
+                type="button"
+                class="btn btn--primary btn--compact"
+                disabled={cryptoBusy || !importPassphrase}
+                onClick={() => void handleDecryptPending()}
+              >
+                {cryptoBusy ? 'Decrypting...' : 'Decrypt & preview'}
+              </button>
+              <button
+                type="button"
+                class="btn btn--surface btn--compact"
+                onClick={() => {
+                  setPendingImport(null);
+                  setDecryptError(null);
+                  setImportPassphrase('');
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {pendingImport && !pendingImport.isEncrypted && (
           <div class="callout callout--warn delete-confirm-box" role="alertdialog">
             <span>
               Backup contains {pendingImport.cardsCount} cards, {pendingImport.transactionsCount}{' '}
@@ -288,6 +592,7 @@ export function SettingsView({
             </div>
           </div>
         )}
+
         <label class="sr-only" for="import-backup-file">
           {COPY.settings.importButton}
         </label>
@@ -300,8 +605,16 @@ export function SettingsView({
           class="sr-only"
           onChange={handleFileChange}
         />
-        {importStatus && <p class="settings-note" role="status">{importStatus}</p>}
-        {unmatchedStatus && <p class="settings-note" role="status">{unmatchedStatus}</p>}
+        {importStatus && (
+          <p class="settings-note" role="status">
+            {importStatus}
+          </p>
+        )}
+        {unmatchedStatus && (
+          <p class="settings-note" role="status">
+            {unmatchedStatus}
+          </p>
+        )}
       </section>
 
       {/* My words (saved custom aliases) */}
@@ -315,9 +628,7 @@ export function SettingsView({
               <div key={word} class="list-row list-row--static">
                 <div class="my-word-row">
                   <span class="list-row__label">{toTitleLabel(word)}</span>
-                  <span class="my-word-row__cat">
-                    {categoryLabelMap.get(catId) ?? catId}
-                  </span>
+                  <span class="my-word-row__cat">{categoryLabelMap.get(catId) ?? catId}</span>
                 </div>
                 <button
                   type="button"

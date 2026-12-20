@@ -8,6 +8,7 @@ import {
   ArrowLeftIcon,
   BrandLogo,
   CardsIcon,
+  EyeOffIcon,
   GridIcon,
   MoonIcon,
   PlusIcon,
@@ -17,16 +18,18 @@ import {
   WifiOffIcon,
 } from './components/Icons';
 import { InsightsView } from './components/InsightsView';
+import { LockScreen, PrivacyCurtain } from './components/LockScreen';
 import { LogTransactionSheet, type LogTransactionInitial } from './components/LogTransactionSheet';
 import { OnboardingFlow } from './components/OnboardingFlow';
 import { ResultView } from './components/ResultView';
 import { SearchInput, SearchSheet } from './components/SearchBar';
-import { SettingsView } from './components/SettingsView';
+import { SettingsView, type StoragePersistStatus } from './components/SettingsView';
 import { TransactionsView } from './components/TransactionsView';
 import { COPY } from './copy/en';
 import { rolloverCaps } from './engine/caps';
 import { buildRuntimeCardsData, migrateLegacyStateToUserCards } from './engine/cardsModel';
 import { getChannelsForMerchant } from './engine/channel';
+import { shouldAutoLockOnResume, verifyPin } from './engine/crypto';
 import { getStatementCycleForDate, getTodayYmdIST } from './engine/cycles';
 import { formatPaise, rupeesToPaise } from './engine/format';
 import { computeInsightsSummary, deriveLedgerCapUsage } from './engine/ledger';
@@ -141,6 +144,10 @@ export function App() {
   const [dataUpdateReady, setDataUpdateReady] = useState(false);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
   const [exitToast, setExitToast] = useState(false);
+  const [isLocked, setIsLocked] = useState(false);
+  const [appHidden, setAppHidden] = useState(false);
+  const [storagePersistStatus, setStoragePersistStatus] =
+    useState<StoragePersistStatus>('unknown');
   const [isOffline, setIsOffline] = useState(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
@@ -154,6 +161,9 @@ export function App() {
   const historyDepthRef = useRef(0);
   const scrollMapRef = useRef<Record<string, number>>({});
   const lastExitBackRef = useRef(0);
+  const hiddenAtRef = useRef<number | null>(null);
+  const stateRef = useRef<PersistedState | null>(null);
+  stateRef.current = state;
 
   const isStandalone = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -283,7 +293,21 @@ export function App() {
         setTransactions(resolvedTx);
         setCapAdjustments(resolvedAdj);
         setSearchData(loadedSearchData);
+        if (nextState.appLock?.enabled) {
+          setIsLocked(true);
+        }
         setState(nextState);
+
+        if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+          navigator.storage
+            .persist()
+            .then((granted) => {
+              if (!cancelled) setStoragePersistStatus(granted ? 'granted' : 'denied');
+            })
+            .catch(() => {
+              if (!cancelled) setStoragePersistStatus('denied');
+            });
+        }
 
         const { runtimeData } = buildRuntimeCardsData(loaded, resolvedCards);
         const initialIndex = buildSearchIndex(runtimeData, loadedSearchData);
@@ -381,6 +405,40 @@ export function App() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, [isStandalone]);
+
+  // Privacy curtain + 1-minute background auto-lock when PIN lock is enabled
+  useEffect(() => {
+    const onVisibility = () => {
+      const lockEnabled = Boolean(stateRef.current?.appLock?.enabled);
+      if (document.visibilityState === 'hidden') {
+        hiddenAtRef.current = Date.now();
+        if (lockEnabled) {
+          setAppHidden(true);
+        }
+      } else {
+        setAppHidden(false);
+        if (shouldAutoLockOnResume(hiddenAtRef.current, Date.now(), lockEnabled)) {
+          setIsLocked(true);
+        }
+        hiddenAtRef.current = null;
+      }
+    };
+
+    const onPageHide = () => {
+      const lockEnabled = Boolean(stateRef.current?.appLock?.enabled);
+      hiddenAtRef.current = Date.now();
+      if (lockEnabled) {
+        setAppHidden(true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, []);
 
   // Theme & OS color-scheme listener
   useEffect(() => {
@@ -918,6 +976,22 @@ export function App() {
         </div>
       )}
 
+      {appHidden && Boolean(state.appLock?.enabled) && !isLocked && <PrivacyCurtain />}
+
+      {isLocked && state.appLock?.enabled && (
+        <LockScreen
+          onVerify={async (pin) => {
+            if (!state.appLock) return true;
+            const ok = await verifyPin(pin, state.appLock);
+            if (ok) {
+              hiddenAtRef.current = null;
+              setIsLocked(false);
+            }
+            return ok;
+          }}
+        />
+      )}
+
       <div class="app-frame">
         {route.view !== 'result' && (
           <header class="brand-bar">
@@ -947,6 +1021,21 @@ export function App() {
                   <PlusIcon size={18} />
                 </button>
               )}
+              <button
+                type="button"
+                class={`icon-btn ${state.privacyMode ? 'is-pinned' : ''}`}
+                aria-label={state.privacyMode ? 'Show amounts and last 4' : 'Hide amounts and last 4'}
+                title={state.privacyMode ? 'Show amounts and last 4' : 'Hide amounts and last 4'}
+                aria-pressed={Boolean(state.privacyMode)}
+                onClick={() =>
+                  updateState((prev) => ({
+                    ...prev,
+                    privacyMode: !prev.privacyMode,
+                  }))
+                }
+              >
+                <EyeOffIcon size={18} />
+              </button>
               <button
                 type="button"
                 class="icon-btn"
@@ -1301,12 +1390,22 @@ export function App() {
               canInstallPrompt={Boolean(installPrompt)}
               isStandalone={isStandalone}
               isIos={isIos}
+              storagePersistStatus={storagePersistStatus}
               rulesOpen={route.overlay === 'good-to-know'}
               onOpenRules={() => openOverlay('good-to-know')}
               onCloseRules={closeOverlayOrGoBack}
               onThemeChange={(theme: ThemeMode) =>
                 updateState((prev) => ({ ...prev, theme }))
               }
+              onTogglePrivacyMode={(enabled) =>
+                updateState((prev) => ({ ...prev, privacyMode: enabled }))
+              }
+              onUpdateAppLock={(appLock) =>
+                updateState((prev) => ({ ...prev, appLock }))
+              }
+              onLockNow={() => {
+                if (state.appLock?.enabled) setIsLocked(true);
+              }}
               onInstallClick={handleInstallClick}
               onDeleteAlias={(word) =>
                 updateState((prev) => {

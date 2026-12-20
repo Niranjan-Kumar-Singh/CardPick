@@ -12,6 +12,17 @@ import {
   needsLimitOrBillingPrompt,
 } from './cardsModel';
 import {
+  BACKUP_PBKDF2_ITERATIONS,
+  BACKGROUND_AUTO_LOCK_MS,
+  PIN_PBKDF2_ITERATIONS,
+  decryptBackupJson,
+  encryptBackupJson,
+  hashPin,
+  isValidPin,
+  shouldAutoLockOnResume,
+  verifyPin,
+} from './crypto';
+import {
   computeTimingHint,
   getCardCycleStatus,
   getDueDateForStatement,
@@ -586,5 +597,90 @@ describe('Phase B: Billing cycles, ledger, utilisation, cap meters, timing hint,
     const csv = exportTransactionsCsv([tx], [card], catalogData.categories);
     expect(csv).toContain('Main Visa,4417,spend,Amazon');
     expect(csv).toContain('500.00,7.50');
+  });
+});
+
+describe('Phase D: App lock PBKDF2 PIN, auto-lock timeout, and AES-GCM encrypted backup', () => {
+  it('hashes and verifies 4-to-6 digit PINs with salted PBKDF2 and rejects wrong PINs', async () => {
+    expect(isValidPin('123')).toBe(false);
+    expect(isValidPin('1234')).toBe(true);
+    expect(isValidPin('123456')).toBe(true);
+    expect(isValidPin('1234567')).toBe(false);
+    expect(isValidPin('12ab')).toBe(false);
+
+    const h1 = await hashPin('4417');
+    const h2 = await hashPin('4417');
+    expect(h1.iterations).toBeGreaterThanOrEqual(PIN_PBKDF2_ITERATIONS);
+    expect(h1.saltHex).not.toBe(h2.saltHex);
+    expect(h1.hashHex).not.toBe(h2.hashHex);
+
+    expect(await verifyPin('4417', h1)).toBe(true);
+    expect(await verifyPin('4418', h1)).toBe(false);
+    expect(await verifyPin('abcd', h1)).toBe(false);
+  });
+
+  it('auto-locks after 1 minute in the background only when PIN lock is enabled', () => {
+    const start = 1_700_000_000_000;
+    expect(BACKGROUND_AUTO_LOCK_MS).toBe(60_000);
+    expect(shouldAutoLockOnResume(start, start + 59_999, true)).toBe(false);
+    expect(shouldAutoLockOnResume(start, start + 60_000, true)).toBe(true);
+    expect(shouldAutoLockOnResume(start, start + 120_000, false)).toBe(false);
+    expect(shouldAutoLockOnResume(null, start + 120_000, true)).toBe(false);
+  });
+
+  it('encrypts and decrypts backup payloads with AES-GCM/PBKDF2 >= 300k iterations and refuses wrong passphrases', async () => {
+    const card = createCustomUserCard({
+      nickname: 'Secret Visa',
+      issuer: 'HDFC',
+      network: 'Visa',
+      form: 'physical',
+      last4: '4417',
+      theme: { from: '#12151C', to: '#232B24', accent: '#C6F432' },
+      limitPaise: 8000000,
+      billingDay: 15,
+      dueDay: 4,
+      annualFeePaise: 0,
+      supports: ['swipe', 'online'],
+      rules: { baseRate: 1.5, overrides: [] },
+    });
+
+    const payload = buildBackupPayload({
+      cards: [card],
+      transactions: [],
+      capAdjustments: [],
+      settings: {
+        version: 1,
+        enabledCards: {},
+        capUsage: {},
+        resetDays: {},
+        channelByMerchant: {},
+        recents: [],
+        pins: [],
+        customAliases: { chai: 'dining' },
+        unmatchedSearches: [],
+        theme: 'dark',
+        installHintDismissed: true,
+        privacyMode: true,
+      },
+    });
+
+    const encrypted = await encryptBackupJson(payload, 'correct horse 4417', BACKUP_PBKDF2_ITERATIONS);
+    expect(encrypted.encrypted).toBe(true);
+    expect(encrypted.kdf).toBe('PBKDF2');
+    expect(encrypted.iterations).toBeGreaterThanOrEqual(300_000);
+    expect(encrypted.ciphertext).not.toContain('Secret Visa');
+
+    const preview = parseBackupText(JSON.stringify(encrypted));
+    expect(preview.valid).toBe(true);
+    expect(preview.isEncrypted).toBe(true);
+
+    const decrypted = await decryptBackupJson(encrypted as unknown as Record<string, unknown>, 'correct horse 4417');
+    expect(decrypted.cards).toHaveLength(1);
+    expect(decrypted.cards[0].last4).toBe('4417');
+    expect(decrypted.settings.customAliases).toEqual({ chai: 'dining' });
+
+    await expect(
+      decryptBackupJson(encrypted as unknown as Record<string, unknown>, 'wrong-passphrase')
+    ).rejects.toThrow(/Wrong passphrase/);
   });
 });
