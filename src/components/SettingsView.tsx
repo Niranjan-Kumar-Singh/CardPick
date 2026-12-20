@@ -1,9 +1,22 @@
 import { useRef, useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
+import {
+  type BackupPreview,
+  type CardPickBackupPayload,
+  buildBackupPayload,
+  exportTransactionsCsv,
+  parseBackupText,
+} from '../engine/backup';
 import { copyTextWithFallback } from '../engine/clipboard';
 import { formatRupeeCopy } from '../engine/format';
 import { toTitleLabel } from '../engine/search';
-import type { CategoryDef, MetaDef } from '../engine/types';
+import type {
+  CapAdjustmentEntry,
+  CategoryDef,
+  MetaDef,
+  Transaction,
+  UserCard,
+} from '../engine/types';
 import type { PersistedState, ThemeMode } from '../state/storage';
 import { BottomSheet } from './BottomSheet';
 import {
@@ -22,6 +35,9 @@ interface SettingsViewProps {
   categories: CategoryDef[];
   generalRules: string[];
   state: PersistedState;
+  userCards: UserCard[];
+  transactions: Transaction[];
+  capAdjustments: CapAdjustmentEntry[];
   canInstallPrompt: boolean;
   isStandalone: boolean;
   isIos: boolean;
@@ -31,6 +47,8 @@ interface SettingsViewProps {
   onThemeChange: (theme: ThemeMode) => void;
   onInstallClick: () => void;
   onImportState: (next: PersistedState) => void;
+  onImportFullBackup: (payload: CardPickBackupPayload) => void;
+  onBackupCompleted: () => void;
   onDeleteAlias: (word: string) => void;
 }
 
@@ -39,6 +57,9 @@ export function SettingsView({
   categories,
   generalRules,
   state,
+  userCards,
+  transactions,
+  capAdjustments,
   canInstallPrompt,
   isStandalone,
   isIos,
@@ -48,23 +69,45 @@ export function SettingsView({
   onThemeChange,
   onInstallClick,
   onImportState,
+  onImportFullBackup,
+  onBackupCompleted,
   onDeleteAlias,
 }: SettingsViewProps) {
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [pendingImport, setPendingImport] = useState<BackupPreview | null>(null);
   const [unmatchedStatus, setUnmatchedStatus] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const categoryLabelMap = new Map(categories.map((c) => [c.id, c.label]));
   const customAliasEntries = Object.entries(state.customAliases ?? {});
 
-  const handleExport = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const handleExportJson = () => {
+    const payload = buildBackupPayload({
+      cards: userCards,
+      transactions,
+      capAdjustments,
+      settings: state,
+    });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `cardpick-backup-${meta.data_version}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    onBackupCompleted();
+  };
+
+  const handleExportCsv = () => {
+    const csv = exportTransactionsCsv(transactions, userCards, categories);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `cardpick-transactions-${meta.data_version}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onBackupCompleted();
   };
 
   const handleFileChange = async (e: Event) => {
@@ -73,10 +116,32 @@ export function SettingsView({
     if (!file) return;
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as PersistedState;
-      if (parsed.version !== 1 || typeof parsed.enabledCards !== 'object') {
-        throw new Error('Invalid');
+      const preview = parseBackupText(text);
+      if (!preview.valid) {
+        setImportStatus(COPY.settings.importError);
+        setPendingImport(null);
+      } else {
+        setImportStatus(null);
+        setPendingImport(preview);
       }
+    } catch {
+      setImportStatus(COPY.settings.importError);
+    }
+    input.value = '';
+  };
+
+  const confirmImport = () => {
+    if (!pendingImport) return;
+    if (pendingImport.payload) {
+      onImportFullBackup(pendingImport.payload);
+      setImportStatus(
+        `Restored ${pendingImport.cardsCount} cards and ${pendingImport.transactionsCount} transactions`
+      );
+      setPendingImport(null);
+      return;
+    }
+    if (pendingImport.rawObject) {
+      const parsed = pendingImport.rawObject as unknown as PersistedState;
       onImportState({
         ...parsed,
         customAliases:
@@ -88,10 +153,8 @@ export function SettingsView({
           : [],
       });
       setImportStatus(COPY.settings.importSuccess);
-    } catch {
-      setImportStatus(COPY.settings.importError);
+      setPendingImport(null);
     }
-    input.value = '';
   };
 
   const handleCopyUnmatched = async () => {
@@ -178,8 +241,12 @@ export function SettingsView({
       <section class="settings-group">
         <h2 class="section-heading">{COPY.settings.backupTitle}</h2>
         <div class="list-group">
-          <button type="button" class="list-row" onClick={handleExport}>
-            <span class="list-row__label">{COPY.settings.exportButton}</span>
+          <button type="button" class="list-row" onClick={handleExportJson}>
+            <span class="list-row__label">Export all data (JSON)</span>
+            <DownloadIcon size={17} class="list-row__trailing" />
+          </button>
+          <button type="button" class="list-row" onClick={handleExportCsv}>
+            <span class="list-row__label">Export transactions (CSV)</span>
             <DownloadIcon size={17} class="list-row__trailing" />
           </button>
           <button
@@ -187,7 +254,7 @@ export function SettingsView({
             class="list-row"
             onClick={() => fileRef.current?.click()}
           >
-            <span class="list-row__label">{COPY.settings.importButton}</span>
+            <span class="list-row__label">Import backup (JSON)</span>
             <UploadIcon size={17} class="list-row__trailing" />
           </button>
           <button type="button" class="list-row" onClick={handleCopyUnmatched}>
@@ -200,6 +267,27 @@ export function SettingsView({
             <CopyIcon size={17} class="list-row__trailing" />
           </button>
         </div>
+
+        {pendingImport && (
+          <div class="callout callout--warn delete-confirm-box" role="alertdialog">
+            <span>
+              Backup contains {pendingImport.cardsCount} cards, {pendingImport.transactionsCount}{' '}
+              transactions. Replace current data?
+            </span>
+            <div class="archived-actions">
+              <button type="button" class="btn btn--primary btn--compact" onClick={confirmImport}>
+                Replace data
+              </button>
+              <button
+                type="button"
+                class="btn btn--surface btn--compact"
+                onClick={() => setPendingImport(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
         <label class="sr-only" for="import-backup-file">
           {COPY.settings.importButton}
         </label>

@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
 import { copyTextWithFallback } from '../engine/clipboard';
+import { computeTimingHint, getTodayYmdIST } from '../engine/cycles';
 import { formatRate, formatRupeeCopy, formatRupees } from '../engine/format';
+import { getUtilisationForCard } from '../engine/ledger';
 import { getNoEarnLabel, rankCards } from '../engine/rank';
 import { getCardAccent, triggerHaptic } from '../engine/theme';
-import type { CardsData, Channel, UserCard } from '../engine/types';
+import type { CardsData, Channel, Transaction, UserCard } from '../engine/types';
 import { BottomSheet } from './BottomSheet';
 import { CardArt } from './CardArt';
 import {
   AlertIcon,
   ArrowLeftIcon,
+  CalendarIcon,
   CheckCircleIcon,
   CheckIcon,
   CopyIcon,
@@ -17,12 +20,14 @@ import {
   PinIcon,
   SparkleIcon,
 } from './Icons';
+import type { LogTransactionInitial } from './LogTransactionSheet';
 
 const AMOUNT_CHIPS = [200, 500, 1000, 2000, 5000];
 
 interface ResultViewProps {
   data: CardsData;
   userCards?: UserCard[];
+  transactions?: Transaction[];
   privacyMode?: boolean;
   categoryId: string;
   merchantName?: string;
@@ -39,7 +44,7 @@ interface ResultViewProps {
   onCloseWhy: () => void;
   onChannelChange: (channel: Channel) => void;
   onAmountChange: (value: string) => void;
-  onLogSpend: (capGroup: string, amount: number, label: string) => void;
+  onOpenLogSpend: (initial: LogTransactionInitial) => void;
   onTogglePin: () => void;
   onBackHome: () => void;
 }
@@ -47,6 +52,7 @@ interface ResultViewProps {
 export function ResultView({
   data,
   userCards,
+  transactions = [],
   privacyMode = false,
   categoryId,
   merchantName,
@@ -63,7 +69,7 @@ export function ResultView({
   onCloseWhy,
   onChannelChange,
   onAmountChange,
-  onLogSpend,
+  onOpenLogSpend,
   onTogglePin,
   onBackHome,
 }: ResultViewProps) {
@@ -129,6 +135,10 @@ export function ResultView({
 
   const warnings: string[] = [];
   if (winner) {
+    const util = userCards ? getUtilisationForCard(winner.card.id, userCards, transactions) : undefined;
+    if (util && util.utilisation >= 0.8) {
+      warnings.push('Near your limit — using 80% or more can lower your credit score.');
+    }
     if (winner.rule.conf !== 'confirmed') {
       warnings.push(COPY.result.unconfirmed);
     }
@@ -147,8 +157,18 @@ export function ResultView({
     }
   }
 
+  const timingHint =
+    userCards && amount && amount >= 5000
+      ? computeTimingHint({
+          rankResult: result,
+          userCards,
+          amountRupees: amount,
+          todayYmd: getTodayYmdIST(),
+        })
+      : null;
+
   const cap = winner?.cap;
-  const canLogSpend = Boolean(cap && amount && amount > 0);
+  const canLogSpend = Boolean(winner);
 
   return (
     <div class="result-view">
@@ -339,9 +359,16 @@ export function ResultView({
         </section>
       )}
 
-      {/* 5. Perks, search notes, and warnings as small tinted callouts */}
-      {(result.perks.length > 0 || warnings.length > 0 || searchNote) && (
+      {/* 5. Perks, timing hint, search notes, and warnings as small tinted callouts */}
+      {(result.perks.length > 0 || warnings.length > 0 || searchNote || timingHint) && (
         <div class="callouts-stack">
+          {timingHint && (
+            <div class="callout callout--info" role="status">
+              <CalendarIcon size={16} class="callout__icon" />
+              <span>{timingHint}</span>
+            </div>
+          )}
+
           {searchNote && (
             <div class="callout callout--info">
               <InfoIcon size={16} class="callout__icon" />
@@ -368,19 +395,25 @@ export function ResultView({
         </div>
       )}
 
-      {/* 6. "Why this card?" + "Log this spend" (capped rules only) */}
+      {/* 6. "Why this card?" + "Log this spend" */}
       <div class="result-actions">
         <button type="button" class="btn btn--surface" onClick={onOpenWhy}>
           {COPY.result.whyButton}
         </button>
 
-        {canLogSpend && cap && amount && (
+        {canLogSpend && winner && (
           <button
             type="button"
             class="btn btn--primary"
             onClick={() => {
               triggerHaptic(8);
-              onLogSpend(cap.capGroup, amount, title);
+              onOpenLogSpend({
+                cardId: winner.card.id,
+                amountRupees: amount ? String(amount) : '',
+                merchant: title,
+                categoryId: result.category.id,
+                channel: activeChannel,
+              });
             }}
           >
             {COPY.result.logSpend}

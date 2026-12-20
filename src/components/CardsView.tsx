@@ -6,11 +6,15 @@ import {
   maskLast4,
   needsLimitOrBillingPrompt,
 } from '../engine/cardsModel';
-import { formatPaise, formatRupeeCopy, formatRupees, rupeesToPaise } from '../engine/format';
+import { getCardCycleStatus, getTodayYmdIST } from '../engine/cycles';
+import { formatPaise, formatRupeeCopy, formatRupees, paiseToRupees, rupeesToPaise } from '../engine/format';
+import { generateCardRemindersIcs } from '../engine/ics';
+import { computeLimitGroupUtilisation, getUtilisationForCard } from '../engine/ledger';
 import { getCardAccent, triggerHaptic } from '../engine/theme';
 import type { CapDef, CardDef, Transaction, UserCard } from '../engine/types';
 import { BottomSheet } from './BottomSheet';
 import { CardArt } from './CardArt';
+import { CalendarIcon } from './Icons';
 
 interface CardsViewProps {
   userCards: UserCard[];
@@ -65,6 +69,7 @@ export function CardsView({
   const [editDueDay, setEditDueDay] = useState('');
   const [editFeeRupees, setEditFeeRupees] = useState('');
   const [editWaiverRupees, setEditWaiverRupees] = useState('');
+  const [editOpeningRupees, setEditOpeningRupees] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -80,10 +85,15 @@ export function CardsView({
     setEditWaiverRupees(
       selectedUserCard.feeWaiverSpend ? String(Math.round(selectedUserCard.feeWaiverSpend / 100)) : ''
     );
+    setEditOpeningRupees(
+      selectedUserCard.openingBalance ? String(paiseToRupees(selectedUserCard.openingBalance)) : ''
+    );
   }, [selectedUserCard?.id]);
 
   const txCountForCard = (cardId: string) =>
     transactions.filter((t) => t.cardId === cardId).length;
+
+  const utilGroups = computeLimitGroupUtilisation(userCards, transactions);
 
   const handleSaveCardDetails = () => {
     if (!selectedUserCard) return;
@@ -92,6 +102,7 @@ export function CardsView({
     const dNum = Number(editDueDay);
     const feeNum = Number(editFeeRupees);
     const wNum = Number(editWaiverRupees);
+    const openNum = Number(editOpeningRupees);
     const cleanLast4 = extractLast4(editLast4).value;
 
     onUpdateCard({
@@ -99,6 +110,10 @@ export function CardsView({
       nickname: editNickname.trim() || selectedUserCard.nickname,
       last4: cleanLast4.length === 4 ? cleanLast4 : undefined,
       limit: Number.isFinite(limNum) && limNum > 0 ? rupeesToPaise(limNum) : 0,
+      openingBalance:
+        editOpeningRupees.trim() && Number.isFinite(openNum)
+          ? rupeesToPaise(openNum)
+          : 0,
       billingDay:
         editBillingDay.trim() && Number.isFinite(bNum)
           ? Math.max(1, Math.min(31, Math.round(bNum)))
@@ -115,6 +130,17 @@ export function CardsView({
       updatedAt: Date.now(),
     });
     triggerHaptic(8);
+  };
+
+  const handleDownloadIcs = (card: UserCard) => {
+    const ics = generateCardRemindersIcs(card);
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${card.nickname.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-reminders.ics`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -146,6 +172,8 @@ export function CardsView({
             const accent = getCardAccent(card);
             const showPrompt = needsLimitOrBillingPrompt(card);
 
+            const util = utilGroups.find((g) => g.cardIds.includes(card.id));
+
             return (
               <div key={card.id} class={`card-row ${isOn ? '' : 'card-row--off'}`}>
                 <button
@@ -174,6 +202,12 @@ export function CardsView({
                     <span class="card-row__sub">
                       {formatNetworkDisplay(card.network)} · {card.role ?? card.issuer}
                     </span>
+                    {util && util.limitPaise > 0 && (
+                      <span class={`card-row__sub tabular ${privacyMode ? 'is-masked' : ''}`}>
+                        {formatPaise(util.outstandingPaise)} of {formatPaise(util.limitPaise)} used (
+                        {Math.round(util.utilisation * 100)}%)
+                      </span>
+                    )}
                     {showPrompt && (
                       <span class="card-row__prompt">{COPY.cards.addLimitPrompt}</span>
                     )}
@@ -380,6 +414,59 @@ export function CardsView({
               />
             )}
 
+            {/* Cycle dates & Limit Utilisation */}
+            {(() => {
+              const util = getUtilisationForCard(selectedUserCard.id, userCards, transactions);
+              const cycleStatus = selectedUserCard.billingDay
+                ? getCardCycleStatus(getTodayYmdIST(), selectedUserCard.billingDay, selectedUserCard.dueDay)
+                : null;
+              return (
+                <>
+                  {cycleStatus && (
+                    <div class="callout callout--info">
+                      <CalendarIcon size={16} class="callout__icon" />
+                      <span>
+                        Cycle {cycleStatus.cycleStart} to {cycleStatus.cycleEnd}
+                        {cycleStatus.nextDueDate
+                          ? ` · Due ${cycleStatus.nextDueDate} (${cycleStatus.daysUntilDue}d)`
+                          : ''}
+                      </span>
+                    </div>
+                  )}
+                  {util && util.limitPaise > 0 && (
+                    <div class="cap-meter">
+                      <div class="cap-meter__head">
+                        <span>Credit utilisation ({util.label})</span>
+                        <span class={`tabular ${privacyMode ? 'is-masked' : ''}`}>
+                          {formatPaise(util.outstandingPaise)} of {formatPaise(util.limitPaise)} (
+                          {Math.round(util.utilisation * 100)}%)
+                        </span>
+                      </div>
+                      <div class="cap-meter__bar" aria-hidden="true">
+                        <div
+                          class="cap-meter__fill"
+                          style={{
+                            width: `${Math.min(100, Math.round(util.utilisation * 100))}%`,
+                            background:
+                              util.warningLevel === 'strong'
+                                ? '#F43F5E'
+                                : util.warningLevel === 'soft'
+                                  ? '#F59E0B'
+                                  : '#3DF2A6',
+                          }}
+                        />
+                      </div>
+                      {util.warningMessage && (
+                        <p class={`util-warning util-warning--${util.warningLevel}`}>
+                          {util.warningMessage}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+
             <div class="callout callout--info">
               <span>
                 {selectedUserCard.catalogId
@@ -543,9 +630,35 @@ export function CardsView({
                 </div>
               </div>
 
-              <button type="button" class="btn btn--primary" onClick={handleSaveCardDetails}>
-                Save card details
-              </button>
+              <div class="field-row">
+                <label class="field-label" for={`sheet-opening-${selectedUserCard.id}`}>
+                  Opening balance (₹, optional)
+                </label>
+                <input
+                  id={`sheet-opening-${selectedUserCard.id}`}
+                  class="text-input tabular"
+                  type="number"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={editOpeningRupees}
+                  onInput={(e) => setEditOpeningRupees(e.currentTarget.value)}
+                />
+              </div>
+
+              <div class="result-actions">
+                <button type="button" class="btn btn--primary" onClick={handleSaveCardDetails}>
+                  Save card details
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--surface"
+                  onClick={() => handleDownloadIcs(selectedUserCard)}
+                >
+                  <CalendarIcon size={16} />
+                  <span>Add reminders to my calendar</span>
+                </button>
+              </div>
             </div>
 
             {selectedCaps.length > 0 && (

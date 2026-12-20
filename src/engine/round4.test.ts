@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import cardsJson from '../../public/data/cards.json';
+import { buildBackupPayload, exportTransactionsCsv, parseBackupText } from './backup';
 import {
   buildMergedCatalog,
   buildRuntimeCardsData,
@@ -10,7 +11,22 @@ import {
   migrateLegacyStateToUserCards,
   needsLimitOrBillingPrompt,
 } from './cardsModel';
+import {
+  computeTimingHint,
+  getCardCycleStatus,
+  getDueDateForStatement,
+  getInterestFreeDays,
+  getStatementCycleForDate,
+  getTodayYmdIST,
+} from './cycles';
 import { formatPaise, paiseToRupees, roundPaisa, rupeesToPaise } from './format';
+import { generateCardRemindersIcs } from './ics';
+import {
+  computeInsightsSummary,
+  computeLimitGroupUtilisation,
+  computeTransactionRewardEstimates,
+  deriveLedgerCapUsage,
+} from './ledger';
 import { rankCards } from './rank';
 import type { CardsData, CatalogExtraCard, Transaction } from './types';
 import {
@@ -255,5 +271,320 @@ describe('Phase A: Card manager, migration, custom rules, last 4, and archive', 
     expect(merged.categories.find((c) => c.id === 'shopping')?.rates['sbi_cashback']?.rate).toBe(5);
     // Original cards.json untouched
     expect(catalogData.cards).toHaveLength(5);
+  });
+});
+
+describe('Phase B: Billing cycles, ledger, utilisation, cap meters, timing hint, insights, ICS, and backup', () => {
+  it('computes billing cycles for days 1, 15, 28, 29, 30, 31 across leap years and Dec->Jan boundaries', () => {
+    // IST midnight edge: 18:45 UTC on Dec 19 is 00:15 IST on Dec 20
+    expect(getTodayYmdIST(new Date('2026-12-19T18:45:00Z'))).toBe('2026-12-20');
+
+    // Day 15 with dueDay earlier than billingDay (15 -> due 4 next month) across Dec->Jan
+    const decBeforeStmt = getStatementCycleForDate('2026-12-10', 15, 4);
+    expect(decBeforeStmt.cycleStart).toBe('2026-11-16');
+    expect(decBeforeStmt.cycleEnd).toBe('2026-12-15');
+    expect(decBeforeStmt.dueDate).toBe('2027-01-04');
+
+    const decAfterStmt = getStatementCycleForDate('2026-12-20', 15, 4);
+    expect(decAfterStmt.cycleStart).toBe('2026-12-16');
+    expect(decAfterStmt.cycleEnd).toBe('2027-01-15');
+    expect(decAfterStmt.dueDate).toBe('2027-02-04');
+
+    // Billing on 1st with dueDay 20 (same month)
+    const day1 = getStatementCycleForDate('2026-12-10', 1, 20);
+    expect(day1.cycleStart).toBe('2026-12-02');
+    expect(day1.cycleEnd).toBe('2027-01-01');
+    expect(day1.dueDate).toBe('2027-01-20');
+
+    // Billing on 28th, 29th, 30th, 31st in leap vs non-leap February
+    expect(getStatementCycleForDate('2024-02-15', 31, 20).statementDate).toBe('2024-02-29'); // leap year
+    expect(getStatementCycleForDate('2026-02-15', 31, 20).statementDate).toBe('2026-02-28'); // non-leap
+    expect(getStatementCycleForDate('2026-02-15', 30, 20).statementDate).toBe('2026-02-28');
+    expect(getStatementCycleForDate('2024-02-15', 29, 20).statementDate).toBe('2024-02-29');
+    expect(getStatementCycleForDate('2026-02-15', 28, 20).statementDate).toBe('2026-02-28');
+    expect(getDueDateForStatement('2026-12-31', 20)).toBe('2027-01-20');
+
+    // Interest-free days: buying on statement day (15th) vs day after (16th)
+    expect(getInterestFreeDays('2026-01-15', 15, 4)).toBe(20); // Jan 15 -> Feb 4
+    expect(getInterestFreeDays('2026-01-16', 15, 4)).toBe(47); // Jan 16 -> Mar 4
+    const status = getCardCycleStatus('2027-01-01', 15, 4);
+    expect(status.nextDueDate).toBe('2027-01-04');
+    expect(status.daysUntilDue).toBe(3);
+  });
+
+  it('derives shared limitGroup utilisation, warns at 30% & 80%, and stays silent below 30%', () => {
+    const gx = createUserCardFromCatalog(
+      catalogData.cards.find((c) => c.id === 'goldx')!,
+      { id: 'gx', limitPaise: rupeesToPaise(100000), limitGroup: 'goldx', openingBalancePaise: rupeesToPaise(10000) }
+    );
+    const gxu = createUserCardFromCatalog(
+      catalogData.cards.find((c) => c.id === 'goldx_upi')!,
+      { id: 'gxu', limitPaise: rupeesToPaise(100000), limitGroup: 'goldx' }
+    );
+
+    const makeTx = (id: string, cardId: string, type: Transaction['type'], amountRs: number): Transaction => ({
+      id,
+      cardId,
+      type,
+      amount: rupeesToPaise(amountRs),
+      date: '2026-12-10',
+      merchant: 'Test',
+      categoryId: 'shopping',
+      note: '',
+      channel: 'online',
+      rewardEstimate: 0,
+      bestCardId: cardId,
+      bestReward: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    // Opening 10k + 15k spend = 25k -> 25% -> zero warning
+    let util = computeLimitGroupUtilisation([gx, gxu], [makeTx('1', 'gx', 'spend', 15000)]);
+    expect(util[0].warningLevel).toBe('none');
+    expect(util[0].warningMessage).toBeUndefined();
+
+    // Add 20k on virtual GoldX UPI - 10k payment -> combined = 35k (35% -> soft warning)
+    util = computeLimitGroupUtilisation([gx, gxu], [
+      makeTx('1', 'gx', 'spend', 15000),
+      makeTx('2', 'gxu', 'spend', 20000),
+      makeTx('3', 'gx', 'payment', 10000),
+    ]);
+    // wait: 10k opening + 15k + 20k - 10k = 35k -> 35%
+    expect(util[0].outstandingPaise).toBe(rupeesToPaise(35000));
+    expect(util[0].warningLevel).toBe('soft');
+    expect(util[0].warningMessage).toContain('can lower your credit score');
+
+    // Push above 80% -> strong warning
+    util = computeLimitGroupUtilisation([gx, gxu], [
+      makeTx('1', 'gx', 'spend', 40000),
+      makeTx('2', 'gxu', 'spend', 35000),
+    ]);
+    expect(util[0].outstandingPaise).toBe(rupeesToPaise(85000));
+    expect(util[0].warningLevel).toBe('strong');
+  });
+
+  it('fills cap meters from the ledger and resets cleanly on card statement date (incl. custom 31st -> Feb 28/29)', () => {
+    const customVisa = createCustomUserCard({
+      nickname: 'Dining Visa',
+      issuer: 'Test',
+      network: 'Visa',
+      form: 'physical',
+      last4: '4417',
+      theme: { from: '#12151C', to: '#232B24', accent: '#C6F432' },
+      limitPaise: rupeesToPaise(80000),
+      billingDay: 31,
+      dueDay: 20,
+      annualFeePaise: 0,
+      supports: ['swipe', 'online'],
+      rules: {
+        baseRate: 1.5,
+        overrides: [{ categoryId: 'dining', rate: 5, capSpendRupees: 1000 }],
+      },
+    });
+    const rt = buildRuntimeCardsData(catalogData, [customVisa]);
+    const capId = rt.runtimeData.caps[0].id;
+
+    const febDining: Transaction = {
+      id: 'tx_feb',
+      cardId: customVisa.id,
+      type: 'spend',
+      amount: rupeesToPaise(1000),
+      date: '2026-02-20',
+      merchant: 'Cafe',
+      categoryId: 'dining',
+      note: '',
+      channel: 'swipe',
+      rewardEstimate: 5000,
+      bestCardId: customVisa.id,
+      bestReward: 5000,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+
+    // On Feb 25 (same Feb 1..28 cycle), cap is ₹1,000 filled
+    const febUsage = deriveLedgerCapUsage(
+      rt.runtimeData.caps,
+      rt.runtimeData.categories,
+      [customVisa],
+      [febDining],
+      [],
+      '2026-02-25'
+    );
+    expect(febUsage[capId]).toBe(1000);
+
+    // On Mar 1 (after Feb 28 statement date), cycle resets to 0
+    const marUsage = deriveLedgerCapUsage(
+      rt.runtimeData.caps,
+      rt.runtimeData.categories,
+      [customVisa],
+      [febDining],
+      [],
+      '2026-03-01'
+    );
+    expect(marUsage[capId]).toBe(0);
+  });
+
+  it('computes missed rewards when non-winner is logged and aggregates Insights correctly', () => {
+    const power = createUserCardFromCatalog(
+      catalogData.cards.find((c) => c.id === 'power')!,
+      { id: 'power', limitPaise: rupeesToPaise(100000), billingDay: 15, dueDay: 4, feeWaiverSpendPaise: rupeesToPaise(150000) }
+    );
+    const goldx = createUserCardFromCatalog(
+      catalogData.cards.find((c) => c.id === 'goldx')!,
+      { id: 'goldx', limitPaise: rupeesToPaise(100000), billingDay: 20, dueDay: 10 }
+    );
+    const rt = buildRuntimeCardsData(catalogData, [power, goldx]);
+
+    const est = computeTransactionRewardEstimates({
+      runtimeData: rt.runtimeData,
+      enabledCardIds: rt.enabledCardIds,
+      userCards: [power, goldx],
+      existingTransactions: [],
+      capAdjustments: [],
+      cardId: 'goldx',
+      type: 'spend',
+      amountPaise: rupeesToPaise(3000),
+      dateYmd: '2026-12-10',
+      merchant: 'Blinkit',
+      categoryId: 'groceries',
+      channel: 'online',
+    });
+
+    // Power+: 5% on 2000 (100) + 0.5% on 1000 (5) = ₹105; GoldX: 1% on 3000 = ₹30 -> missed ₹75
+    expect(est.bestCardId).toBe('power');
+    expect(est.rewardEstimate).toBe(3000);
+    expect(est.bestReward).toBe(10500);
+    expect(est.missedPaise).toBe(7500);
+
+    const tx: Transaction = {
+      id: 'tx_groc',
+      cardId: 'goldx',
+      type: 'spend',
+      amount: rupeesToPaise(3000),
+      date: '2026-12-10',
+      merchant: 'Blinkit',
+      categoryId: 'groceries',
+      note: 'Forgot Power+',
+      channel: 'online',
+      rewardEstimate: est.rewardEstimate,
+      bestCardId: est.bestCardId,
+      bestReward: est.bestReward,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+
+    const insights = computeInsightsSummary([power, goldx], [tx], catalogData.categories, '2026-12-12');
+    expect(insights.totalCycleSpendPaise).toBe(300000);
+    expect(insights.totalRewardEarnedPaise).toBe(3000);
+    expect(insights.totalRewardMissedPaise).toBe(7500);
+    expect(insights.byCategory[0]?.category.id).toBe('groceries');
+    expect(insights.perCard.find((r) => r.card.id === 'power')?.feeWaiverText).toContain('more to waive the annual fee');
+  });
+
+  it('shows interest-free timing hint only at >= ₹5,000 when a close card benefits after statement reset', () => {
+    const goldx = createUserCardFromCatalog(
+      catalogData.cards.find((c) => c.id === 'goldx')!,
+      { id: 'goldx', billingDay: 25, dueDay: 10 }
+    );
+    const millennia = createUserCardFromCatalog(
+      catalogData.cards.find((c) => c.id === 'millennia')!,
+      { id: 'millennia', billingDay: 15, dueDay: 4 }
+    );
+    const rt = buildRuntimeCardsData(catalogData, [goldx, millennia]);
+    const res = rankCards({
+      data: rt.runtimeData,
+      categoryId: 'shopping',
+      channel: 'online',
+      amount: 6000,
+      enabledCardIds: rt.enabledCardIds,
+    });
+
+    // Winner is GoldX (1%), Millennia is 0.375% (within 1%!), today is Dec 12 (Millennia stmt Dec 15 -> due Feb 4 if bought Dec 16 = 50d vs GoldX 29d = +21d!)
+    const hint = computeTimingHint({
+      rankResult: res,
+      userCards: [goldx, millennia],
+      amountRupees: 6000,
+      todayYmd: '2026-12-12',
+    });
+    expect(hint).toContain('Buy after the 15th with Millennia for');
+    expect(hint).toContain('more interest-free days');
+
+    // Never triggers under ₹5,000
+    expect(
+      computeTimingHint({
+        rankResult: res,
+        userCards: [goldx, millennia],
+        amountRupees: 4000,
+        todayYmd: '2026-12-12',
+      })
+    ).toBeNull();
+  });
+
+  it('generates valid ICS monthly calendar reminders and exports/imports JSON & CSV cleanly', () => {
+    const card = createCustomUserCard({
+      nickname: 'Main Visa',
+      issuer: 'HDFC',
+      network: 'Visa',
+      form: 'physical',
+      last4: '4417',
+      theme: { from: '#12151C', to: '#232B24', accent: '#C6F432' },
+      limitPaise: 8000000,
+      billingDay: 15,
+      dueDay: 4,
+      annualFeePaise: 0,
+      supports: ['swipe', 'online'],
+      rules: { baseRate: 1.5, overrides: [] },
+    });
+
+    const ics = generateCardRemindersIcs(card, '2026-12-10');
+    expect(ics).toContain('BEGIN:VCALENDAR');
+    expect(ics).toContain('RRULE:FREQ=MONTHLY;INTERVAL=1');
+    expect(ics).toContain('TRIGGER:-P2D');
+    expect(ics).toContain('Main Visa (•••• 4417)');
+
+    const tx: Transaction = {
+      id: 'tx_bkp',
+      cardId: card.id,
+      type: 'spend',
+      amount: 50000,
+      date: '2026-12-10',
+      merchant: 'Amazon',
+      categoryId: 'shopping',
+      note: 'Cable',
+      channel: 'online',
+      rewardEstimate: 750,
+      bestCardId: card.id,
+      bestReward: 750,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+
+    const payload = buildBackupPayload({
+      cards: [card],
+      transactions: [tx],
+      capAdjustments: [],
+      settings: {
+        version: 1,
+        enabledCards: {},
+        capUsage: {},
+        resetDays: {},
+        channelByMerchant: {},
+        recents: [],
+        pins: [],
+        customAliases: { zuca: 'dining' },
+        unmatchedSearches: [],
+        theme: 'dark',
+        installHintDismissed: true,
+      },
+    });
+    const preview = parseBackupText(JSON.stringify(payload));
+    expect(preview.valid).toBe(true);
+    expect(preview.cardsCount).toBe(1);
+    expect(preview.transactionsCount).toBe(1);
+
+    const csv = exportTransactionsCsv([tx], [card], catalogData.categories);
+    expect(csv).toContain('Main Visa,4417,spend,Amazon');
+    expect(csv).toContain('500.00,7.50');
   });
 });

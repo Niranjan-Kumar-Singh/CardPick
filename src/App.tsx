@@ -9,20 +9,26 @@ import {
   CardsIcon,
   GridIcon,
   MoonIcon,
+  PlusIcon,
   SettingsIcon,
   SunIcon,
   UndoIcon,
   WifiOffIcon,
 } from './components/Icons';
+import { InsightsView } from './components/InsightsView';
+import { LogTransactionSheet, type LogTransactionInitial } from './components/LogTransactionSheet';
 import { OnboardingFlow } from './components/OnboardingFlow';
 import { ResultView } from './components/ResultView';
 import { SearchInput, SearchSheet } from './components/SearchBar';
 import { SettingsView } from './components/SettingsView';
+import { TransactionsView } from './components/TransactionsView';
 import { COPY } from './copy/en';
-import { getActiveCapUsage, getCycleKey, rolloverCaps } from './engine/caps';
+import { rolloverCaps } from './engine/caps';
 import { buildRuntimeCardsData, migrateLegacyStateToUserCards } from './engine/cardsModel';
 import { getChannelsForMerchant } from './engine/channel';
-import { formatRupees } from './engine/format';
+import { getStatementCycleForDate, getTodayYmdIST } from './engine/cycles';
+import { formatPaise, rupeesToPaise } from './engine/format';
+import { computeInsightsSummary, deriveLedgerCapUsage } from './engine/ledger';
 import { rankCards } from './engine/rank';
 import {
   type AppRouteState,
@@ -57,10 +63,14 @@ import type {
   UserCard,
 } from './engine/types';
 import {
+  deleteTransaction,
   deleteUserCardPermanent,
   isDbInitialized,
   loadDbSnapshot,
+  putCapAdjustment,
+  putTransaction,
   putUserCard,
+  replaceAllDbData,
   saveInitialMigration,
 } from './state/db';
 import {
@@ -89,6 +99,11 @@ type UndoToastState =
       kind: 'archive';
       cardId: string;
       message: string;
+    }
+  | {
+      kind: 'delete-tx';
+      tx: Transaction;
+      message: string;
     };
 
 const POPULAR_SEARCH_NAMES = [
@@ -113,7 +128,8 @@ export function App() {
   const [catalogData, setCatalogData] = useState<CardsData | null>(null);
   const [userCards, setUserCards] = useState<UserCard[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [, setCapAdjustments] = useState<CapAdjustmentEntry[]>([]);
+  const [capAdjustments, setCapAdjustments] = useState<CapAdjustmentEntry[]>([]);
+  const [logInitial, setLogInitial] = useState<LogTransactionInitial | null>(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [searchData, setSearchData] = useState<SearchData | undefined>(undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -459,9 +475,20 @@ export function App() {
   }, [userCards, state?.resetDays]);
 
   const activeCapUsage = useMemo(() => {
-    if (!data || !state) return {};
-    return getActiveCapUsage(data.caps, state.capUsage, resetDaysMap);
-  }, [data, state, resetDaysMap]);
+    if (!data) return {};
+    return deriveLedgerCapUsage(
+      data.caps,
+      data.categories,
+      userCards,
+      transactions,
+      capAdjustments
+    );
+  }, [data, userCards, transactions, capAdjustments]);
+
+  const insightsSummary = useMemo(() => {
+    if (!data) return undefined;
+    return computeInsightsSummary(userCards, transactions, data.categories);
+  }, [data, userCards, transactions]);
 
   const searchIndex = useMemo(
     () => (data ? buildSearchIndex(data, searchData) : null),
@@ -785,13 +812,16 @@ export function App() {
                     },
                   },
                 }));
-              } else {
+              } else if (undoToast.kind === 'archive') {
                 const archived = userCards.find((u) => u.id === undoToast.cardId);
                 if (archived) {
                   const restored: UserCard = { ...archived, archivedAt: undefined, updatedAt: Date.now() };
                   setUserCards((prev) => prev.map((c) => (c.id === restored.id ? restored : c)));
                   putUserCard(restored);
                 }
+              } else if (undoToast.kind === 'delete-tx') {
+                setTransactions((prev) => [...prev, undoToast.tx]);
+                putTransaction(undoToast.tx);
               }
               setUndoToast(null);
             }}
@@ -817,6 +847,20 @@ export function App() {
                   <span>{COPY.pwa.offline}</span>
                 </span>
               )}
+              {userCards.some((c) => !c.archivedAt) && (
+                <button
+                  type="button"
+                  class="icon-btn"
+                  aria-label="Log transaction"
+                  title="Log transaction"
+                  onClick={() => {
+                    setLogInitial(null);
+                    openOverlay('log-tx');
+                  }}
+                >
+                  <PlusIcon size={18} />
+                </button>
+              )}
               <button
                 type="button"
                 class="icon-btn"
@@ -839,6 +883,11 @@ export function App() {
             <HomeView
               data={data}
               userCards={userCards}
+              insightsSummary={insightsSummary}
+              showBackupReminder={Boolean(
+                transactions.length > 0 &&
+                  (!state.lastBackupAt || Date.now() - state.lastBackupAt > 30 * 86400 * 1000)
+              )}
               privacyMode={Boolean(state.privacyMode)}
               enabledCards={enabledCardsMap}
               activeCapUsage={activeCapUsage}
@@ -884,6 +933,11 @@ export function App() {
                 pushRoute({ view: 'cards', overlay: 'card-detail', cardId: card.id });
               }}
               onOpenAddCard={() => openOverlay('add-card')}
+              onOpenInsights={() => pushRoute({ view: 'insights', overlay: null })}
+              onOpenSettings={() => pushRoute({ view: 'settings', overlay: null })}
+              onDismissBackupReminder={() =>
+                updateState((prev) => ({ ...prev, lastBackupAt: Date.now() }))
+              }
               onInstallClick={handleInstallClick}
               onDismissInstallHint={() =>
                 updateState((prev) => ({ ...prev, installHintDismissed: true }))
@@ -995,6 +1049,7 @@ export function App() {
             <ResultView
               data={data}
               userCards={userCards}
+              transactions={transactions}
               privacyMode={Boolean(state.privacyMode)}
               categoryId={route.categoryId}
               merchantName={route.merchantName}
@@ -1022,34 +1077,9 @@ export function App() {
               onAmountChange={(amt) => {
                 replaceRoute({ ...routeRef.current, amount: amt });
               }}
-              onLogSpend={(capGroup, amount, destLabel) => {
-                const capDef = data.caps.find((c) => c.id === capGroup);
-                const resetDay = capDef ? resetDaysMap[capDef.card] ?? 1 : 1;
-                const cycleKey = getCycleKey(new Date(), resetDay);
-                const prevUsed = activeCapUsage[capGroup] ?? 0;
-
-                updateState((prev) => ({
-                  ...prev,
-                  capUsage: {
-                    ...prev.capUsage,
-                    [capGroup]: { used: prevUsed + amount, cycleKey },
-                  },
-                }));
-
-                setUndoToast({
-                  kind: 'cap',
-                  capGroup,
-                  prevUsed,
-                  cycleKey,
-                  message: `Logged ${formatRupees(amount)} on ${destLabel}`,
-                });
-                setTimeout(() => {
-                  setUndoToast((cur) =>
-                    cur?.kind === 'cap' && cur.prevUsed === prevUsed && cur.capGroup === capGroup
-                      ? null
-                      : cur
-                  );
-                }, 4500);
+              onOpenLogSpend={(initial) => {
+                setLogInitial(initial);
+                openOverlay('log-tx');
               }}
               onTogglePin={() => {
                 if (!route.categoryId) return;
@@ -1155,17 +1185,80 @@ export function App() {
                 setTransactions((prev) => prev.filter((t) => t.cardId !== cardId));
                 deleteUserCardPermanent(cardId);
               }}
-              onChangeCapUsed={(capId, used) => {
+              onChangeCapUsed={(capId, desiredRupees) => {
                 const capDef = data.caps.find((c) => c.id === capId);
                 const resetDay = capDef ? resetDaysMap[capDef.card] ?? 1 : 1;
-                const cycleKey = getCycleKey(new Date(), resetDay);
-                updateState((prev) => ({
-                  ...prev,
-                  capUsage: {
-                    ...prev.capUsage,
-                    [capId]: { used, cycleKey },
-                  },
-                }));
+                const todayYmd = getTodayYmdIST();
+                const cycle = getStatementCycleForDate(todayYmd, resetDay);
+                // Compute pure ledger usage without adjustment so manual edit stores exact offset
+                const pureLedger = deriveLedgerCapUsage(
+                  capDef ? [capDef] : [],
+                  data.categories,
+                  userCards,
+                  transactions,
+                  [],
+                  todayYmd
+                )[capId] ?? 0;
+                const offsetPaise = rupeesToPaise(desiredRupees - pureLedger);
+                const nextEntry: CapAdjustmentEntry = {
+                  capId,
+                  cycleKey: cycle.cycleKey,
+                  usedPaise: offsetPaise,
+                  updatedAt: Date.now(),
+                };
+                setCapAdjustments((prev) => [
+                  ...prev.filter((a) => a.capId !== capId),
+                  nextEntry,
+                ]);
+                putCapAdjustment(nextEntry);
+              }}
+            />
+          )}
+
+          {route.view === 'insights' && (
+            <InsightsView
+              userCards={userCards}
+              transactions={transactions}
+              categories={data.categories}
+              privacyMode={Boolean(state.privacyMode)}
+              onOpenTransactions={() => pushRoute({ view: 'transactions', overlay: null })}
+              onOpenLogNew={() => {
+                setLogInitial(null);
+                openOverlay('log-tx');
+              }}
+              onOpenCard={(cardId) =>
+                pushRoute({ view: 'cards', overlay: 'card-detail', cardId })
+              }
+            />
+          )}
+
+          {route.view === 'transactions' && (
+            <TransactionsView
+              userCards={userCards}
+              transactions={transactions}
+              categories={data.categories}
+              privacyMode={Boolean(state.privacyMode)}
+              onEditTransaction={(tx) => {
+                setLogInitial({ editingTx: tx });
+                openOverlay('log-tx');
+              }}
+              onDeleteTransaction={(tx) => {
+                setTransactions((prev) => prev.filter((t) => t.id !== tx.id));
+                deleteTransaction(tx.id);
+                setUndoToast({
+                  kind: 'delete-tx',
+                  tx,
+                  message: `Deleted ${tx.merchant} (${formatPaise(tx.amount)})`,
+                });
+                setTimeout(() => {
+                  setUndoToast((cur) =>
+                    cur?.kind === 'delete-tx' && cur.tx.id === tx.id ? null : cur
+                  );
+                }, 4500);
+              }}
+              onOpenLogNew={() => {
+                setLogInitial(null);
+                openOverlay('log-tx');
               }}
             />
           )}
@@ -1176,6 +1269,9 @@ export function App() {
               categories={data.categories}
               generalRules={data.general_rules}
               state={state}
+              userCards={userCards}
+              transactions={transactions}
+              capAdjustments={capAdjustments}
               canInstallPrompt={Boolean(installPrompt)}
               isStandalone={isStandalone}
               isIos={isIos}
@@ -1199,6 +1295,24 @@ export function App() {
                 saveState(merged);
                 setState(merged);
               }}
+              onImportFullBackup={(payload) => {
+                setUserCards(payload.cards);
+                setTransactions(payload.transactions);
+                setCapAdjustments(payload.capAdjustments ?? []);
+                replaceAllDbData({
+                  cards: payload.cards,
+                  transactions: payload.transactions,
+                  capAdjustments: payload.capAdjustments ?? [],
+                });
+                updateState((prev) => ({
+                  ...prev,
+                  ...(payload.settings ?? {}),
+                  onboardingDone: true,
+                }));
+              }}
+              onBackupCompleted={() =>
+                updateState((prev) => ({ ...prev, lastBackupAt: Date.now() }))
+              }
             />
           )}
         </main>
@@ -1247,6 +1361,39 @@ export function App() {
                   : prev.resetDays,
               }));
               triggerHaptic(8);
+            }}
+          />
+
+          <LogTransactionSheet
+            open={route.overlay === 'log-tx'}
+            initial={logInitial}
+            runtimeData={data}
+            enabledCardIds={enabledCardIds ?? new Set()}
+            userCards={userCards}
+            transactions={transactions}
+            capAdjustments={capAdjustments}
+            onClose={closeOverlayOrGoBack}
+            onSave={(tx) => {
+              setTransactions((prev) => {
+                const idx = prev.findIndex((t) => t.id === tx.id);
+                if (idx >= 0) return prev.map((t) => (t.id === tx.id ? tx : t));
+                return [...prev, tx];
+              });
+              putTransaction(tx);
+            }}
+            onDelete={(tx) => {
+              setTransactions((prev) => prev.filter((t) => t.id !== tx.id));
+              deleteTransaction(tx.id);
+              setUndoToast({
+                kind: 'delete-tx',
+                tx,
+                message: `Deleted ${tx.merchant} (${formatPaise(tx.amount)})`,
+              });
+              setTimeout(() => {
+                setUndoToast((cur) =>
+                  cur?.kind === 'delete-tx' && cur.tx.id === tx.id ? null : cur
+                );
+              }, 4500);
             }}
           />
 

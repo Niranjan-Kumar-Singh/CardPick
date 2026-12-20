@@ -1,12 +1,22 @@
 import { COPY } from '../copy/en';
 import { getChannelsForMerchant, type MerchantChannelMap } from '../engine/channel';
-import { formatRate } from '../engine/format';
+import { formatShortDate } from '../engine/cycles';
+import { formatPaise, formatRate } from '../engine/format';
+import type { InsightsSummary } from '../engine/ledger';
 import { rankCards } from '../engine/rank';
 import { getCardAccent } from '../engine/theme';
 import type { CardDef, CardsData, Channel, UserCard } from '../engine/types';
 import type { SavedDestination } from '../state/storage';
 import { CardArt } from './CardArt';
-import { CategoryIcon, ChevronRightIcon, ClearIcon, DownloadIcon } from './Icons';
+import {
+  AlertIcon,
+  CalendarIcon,
+  CategoryIcon,
+  ChartIcon,
+  ChevronRightIcon,
+  ClearIcon,
+  DownloadIcon,
+} from './Icons';
 
 export interface QuickPick {
   label: string;
@@ -27,6 +37,8 @@ const QUICK_PICKS: QuickPick[] = [
 interface HomeViewProps {
   data: CardsData;
   userCards?: UserCard[];
+  insightsSummary?: InsightsSummary;
+  showBackupReminder?: boolean;
   privacyMode?: boolean;
   enabledCards: Record<string, boolean>;
   activeCapUsage: Record<string, number>;
@@ -40,6 +52,9 @@ interface HomeViewProps {
   onSelectSaved: (item: SavedDestination) => void;
   onOpenCardDetails: (card: CardDef) => void;
   onOpenAddCard?: () => void;
+  onOpenInsights?: () => void;
+  onOpenSettings?: () => void;
+  onDismissBackupReminder?: () => void;
   onInstallClick: () => void;
   onDismissInstallHint: () => void;
 }
@@ -47,6 +62,8 @@ interface HomeViewProps {
 export function HomeView({
   data,
   userCards,
+  insightsSummary,
+  showBackupReminder = false,
   privacyMode = false,
   enabledCards,
   activeCapUsage,
@@ -60,6 +77,9 @@ export function HomeView({
   onSelectSaved,
   onOpenCardDetails,
   onOpenAddCard,
+  onOpenInsights,
+  onOpenSettings,
+  onDismissBackupReminder,
   onInstallClick,
   onDismissInstallHint,
 }: HomeViewProps) {
@@ -86,11 +106,70 @@ export function HomeView({
         </div>
       )}
 
+      {insightsSummary && insightsSummary.dueSoonAlerts.length > 0 && (
+        <div class="callout callout--warn home-alert" role="status">
+          <CalendarIcon size={16} class="callout__icon" />
+          <span>
+            Payment due soon:{' '}
+            {insightsSummary.dueSoonAlerts
+              .map(
+                (a) =>
+                  `${a.card.short} (${formatPaise(a.outstandingPaise)}) on ${formatShortDate(a.dueDate)}`
+              )
+              .join(', ')}
+          </span>
+        </div>
+      )}
+
+      {showBackupReminder && (
+        <div class="install-banner home-alert" role="region" aria-label="Backup reminder">
+          <div class="install-banner__copy">
+            <AlertIcon size={16} />
+            <span>Back up your data so browser cleanup cannot erase your cards or ledger.</span>
+          </div>
+          <div class="install-banner__actions">
+            {onOpenSettings && (
+              <button type="button" class="btn btn--primary btn--compact" onClick={onOpenSettings}>
+                Back up
+              </button>
+            )}
+            {onDismissBackupReminder && (
+              <button
+                type="button"
+                class="icon-btn icon-btn--ghost"
+                aria-label="Dismiss backup reminder"
+                onClick={onDismissBackupReminder}
+              >
+                <ClearIcon size={16} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <h1 class="home-headline">
         {COPY.home.headlineLine1}
         <br />
         {COPY.home.headlineLine2}
       </h1>
+
+      {insightsSummary && onOpenInsights && (
+        <button type="button" class="home-summary-strip" onClick={onOpenInsights}>
+          <span class="home-summary-strip__left">
+            <ChartIcon size={16} />
+            <span class={privacyMode ? 'is-masked' : ''}>
+              This cycle{' '}
+              <strong class="tabular">{formatPaise(insightsSummary.totalCycleSpendPaise)}</strong>{' '}
+              across {insightsSummary.activeCardsWithSpend}{' '}
+              {insightsSummary.activeCardsWithSpend === 1 ? 'card' : 'cards'}
+              {insightsSummary.nextOverallDue
+                ? ` · Due ${formatShortDate(insightsSummary.nextOverallDue.dueDate)}`
+                : ''}
+            </span>
+          </span>
+          <ChevronRightIcon size={16} />
+        </button>
+      )}
 
       {savedPills.length > 0 && (
         <div class="saved-pills-row" aria-label="Pinned and recent">
