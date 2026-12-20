@@ -25,6 +25,22 @@ export function formatRupeeCopy(text: string): string {
   return text.replace(/\bRs\s?(?=\d)/g, '₹');
 }
 
+/** Convert integer paise to decimal rupees. */
+export function paiseToRupees(paise: number): number {
+  return paise / 100;
+}
+
+/** Convert decimal rupees to integer paise safely. */
+export function rupeesToPaise(rupees: number): number {
+  if (!Number.isFinite(rupees)) return 0;
+  return Math.round((rupees + Number.EPSILON) * 100);
+}
+
+/** Format integer paise as Indian-grouped rupees (e.g. ₹18,400 or ₹18,400.50). */
+export function formatPaise(paise: number, decimals = false): string {
+  return formatRupees(paiseToRupees(paise), decimals);
+}
+
 /** Format a percentage rate cleanly without trailing zeroes. */
 export function formatRate(rate: number): string {
   return `${Number(rate.toFixed(3))}%`;

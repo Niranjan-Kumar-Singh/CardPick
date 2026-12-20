@@ -1,25 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { AddCardSheet } from './components/AddCardSheet';
 import { BrowseView } from './components/BrowseView';
+import { CardDetailView } from './components/CardDetailView';
 import { CardsView } from './components/CardsView';
 import { HomeView } from './components/HomeView';
 import {
   ArrowLeftIcon,
   BrandLogo,
   CardsIcon,
+  EyeOffIcon,
   GridIcon,
   MoonIcon,
+  PlusIcon,
   SettingsIcon,
   SunIcon,
   UndoIcon,
   WifiOffIcon,
 } from './components/Icons';
+import { InsightsView } from './components/InsightsView';
+import { LockScreen, PrivacyCurtain } from './components/LockScreen';
+import { LogTransactionSheet, type LogTransactionInitial } from './components/LogTransactionSheet';
+import { OnboardingFlow } from './components/OnboardingFlow';
 import { ResultView } from './components/ResultView';
 import { SearchInput, SearchSheet } from './components/SearchBar';
-import { SettingsView } from './components/SettingsView';
+import { SettingsView, type StoragePersistStatus } from './components/SettingsView';
+import { TransactionsView } from './components/TransactionsView';
 import { COPY } from './copy/en';
-import { getActiveCapUsage, getCycleKey, rolloverCaps } from './engine/caps';
+import { rolloverCaps } from './engine/caps';
+import { buildRuntimeCardsData, migrateLegacyStateToUserCards } from './engine/cardsModel';
 import { getChannelsForMerchant } from './engine/channel';
-import { formatRupees } from './engine/format';
+import { shouldAutoLockOnResume, verifyPin } from './engine/crypto';
+import { getStatementCycleForDate, getTodayYmdIST } from './engine/cycles';
+import { formatPaise, rupeesToPaise } from './engine/format';
+import { computeInsightsSummary, deriveLedgerCapUsage } from './engine/ledger';
 import { rankCards } from './engine/rank';
 import {
   type AppRouteState,
@@ -42,20 +55,60 @@ import {
   type SearchHit,
 } from './engine/search';
 import { mixHex, triggerHaptic } from './engine/theme';
-import type { CardDef, CardsData, CategoryDef, Channel, MerchantDef, SearchData } from './engine/types';
-import { loadState, saveState, type PersistedState, type SavedDestination, type ThemeMode } from './state/storage';
+import type {
+  CapAdjustmentEntry,
+  CardDef,
+  CardsData,
+  CategoryDef,
+  Channel,
+  MerchantDef,
+  SearchData,
+  Transaction,
+  UserCard,
+} from './engine/types';
+import {
+  deleteTransaction,
+  deleteUserCardPermanent,
+  isDbInitialized,
+  loadDbSnapshot,
+  putCapAdjustment,
+  putTransaction,
+  putUserCard,
+  replaceAllDbData,
+  saveInitialMigration,
+} from './state/db';
+import {
+  hasLegacyOrExistingLocalState,
+  loadState,
+  saveState,
+  type PersistedState,
+  type SavedDestination,
+  type ThemeMode,
+} from './state/storage';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-interface UndoToastState {
-  capGroup: string;
-  prevUsed: number;
-  cycleKey: string;
-  message: string;
-}
+type UndoToastState =
+  | {
+      kind: 'cap';
+      capGroup: string;
+      prevUsed: number;
+      cycleKey: string;
+      message: string;
+    }
+  | {
+      kind: 'archive';
+      cardId: string;
+      message: string;
+    }
+  | {
+      kind: 'delete-tx';
+      tx: Transaction;
+      message: string;
+    };
 
 const POPULAR_SEARCH_NAMES = [
   'Blinkit',
@@ -76,7 +129,12 @@ function isStale(lastVerified: string, staleAfterDays: number): boolean {
 }
 
 export function App() {
-  const [data, setData] = useState<CardsData | null>(null);
+  const [catalogData, setCatalogData] = useState<CardsData | null>(null);
+  const [userCards, setUserCards] = useState<UserCard[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [capAdjustments, setCapAdjustments] = useState<CapAdjustmentEntry[]>([]);
+  const [logInitial, setLogInitial] = useState<LogTransactionInitial | null>(null);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [searchData, setSearchData] = useState<SearchData | undefined>(undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [state, setState] = useState<PersistedState | null>(null);
@@ -86,6 +144,10 @@ export function App() {
   const [dataUpdateReady, setDataUpdateReady] = useState(false);
   const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
   const [exitToast, setExitToast] = useState(false);
+  const [isLocked, setIsLocked] = useState(false);
+  const [appHidden, setAppHidden] = useState(false);
+  const [storagePersistStatus, setStoragePersistStatus] =
+    useState<StoragePersistStatus>('unknown');
   const [isOffline, setIsOffline] = useState(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
@@ -99,6 +161,9 @@ export function App() {
   const historyDepthRef = useRef(0);
   const scrollMapRef = useRef<Record<string, number>>({});
   const lastExitBackRef = useRef(0);
+  const hiddenAtRef = useRef<number | null>(null);
+  const stateRef = useRef<PersistedState | null>(null);
+  stateRef.current = state;
 
   const isStandalone = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -189,26 +254,76 @@ export function App() {
       }),
       searchReq,
     ])
-      .then(([loaded, loadedSearchData]) => {
+      .then(async ([loaded, loadedSearchData]) => {
         if (cancelled) return;
+        const legacyExists = hasLegacyOrExistingLocalState();
         const cardIds = loaded.cards.map((c) => c.id);
         const initial = loadState(cardIds);
         const rolled = rolloverCaps(loaded.caps, initial.capUsage, initial.resetDays);
-        const nextState = { ...initial, capUsage: rolled };
+        const nextState: PersistedState = { ...initial, capUsage: rolled };
+
+        const dbInitialized = await isDbInitialized();
+        if (cancelled) return;
+
+        let resolvedCards: UserCard[] = [];
+        let resolvedTx: Transaction[] = [];
+        let resolvedAdj: CapAdjustmentEntry[] = [];
+        let showOnboarding = false;
+
+        if (dbInitialized) {
+          const snap = await loadDbSnapshot();
+          resolvedCards = snap.cards;
+          resolvedTx = snap.transactions;
+          resolvedAdj = snap.capAdjustments;
+          showOnboarding = !initial.onboardingDone && snap.cards.length === 0 && !legacyExists;
+        } else if (legacyExists) {
+          const migrated = migrateLegacyStateToUserCards(nextState, loaded);
+          resolvedCards = migrated.userCards;
+          resolvedAdj = migrated.manualCapAdjustments;
+          await saveInitialMigration(resolvedCards, resolvedAdj, []);
+          nextState.onboardingDone = true;
+        } else {
+          showOnboarding = !initial.onboardingDone;
+        }
+
+        if (cancelled) return;
         saveState(nextState);
-        setData(loaded);
+        setCatalogData(loaded);
+        setUserCards(resolvedCards);
+        setTransactions(resolvedTx);
+        setCapAdjustments(resolvedAdj);
         setSearchData(loadedSearchData);
+        if (nextState.appLock?.enabled) {
+          setIsLocked(true);
+        }
         setState(nextState);
 
-        const initialIndex = buildSearchIndex(loaded, loadedSearchData);
+        if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+          navigator.storage
+            .persist()
+            .then((granted) => {
+              if (!cancelled) setStoragePersistStatus(granted ? 'granted' : 'denied');
+            })
+            .catch(() => {
+              if (!cancelled) setStoragePersistStatus('denied');
+            });
+        }
+
+        const { runtimeData } = buildRuntimeCardsData(loaded, resolvedCards);
+        const initialIndex = buildSearchIndex(runtimeData, loadedSearchData);
         const initialRoute = parseInitialRoute(
           window.location.search,
           window.location.hash,
-          loaded,
+          runtimeData,
           nextState.channelByMerchant,
           initialIndex,
           nextState.customAliases
         );
+
+        if (initialRoute.view !== 'home') {
+          showOnboarding = false;
+        }
+        setOnboardingOpen(showOnboarding);
 
         if (isStandalone) {
           // Guard entry below Home so standalone Back prompts "Press back again to exit"
@@ -245,7 +360,16 @@ export function App() {
   // Listen for browser / Android Back button via popstate
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
-      const incoming = (event.state as AppRouteState | null) ?? HOME_ROUTE;
+      const hashView = window.location.hash.replace(/^#/, '').toLowerCase();
+      const hashRoute: AppRouteState =
+        hashView === 'cards' ||
+        hashView === 'browse' ||
+        hashView === 'insights' ||
+        hashView === 'transactions' ||
+        hashView === 'settings'
+          ? { view: hashView as RouteView, overlay: null }
+          : HOME_ROUTE;
+      const incoming = (event.state as AppRouteState | null) ?? hashRoute;
 
       if (incoming.exitGuard && isStandalone) {
         const now = Date.now();
@@ -281,6 +405,40 @@ export function App() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, [isStandalone]);
+
+  // Privacy curtain + 1-minute background auto-lock when PIN lock is enabled
+  useEffect(() => {
+    const onVisibility = () => {
+      const lockEnabled = Boolean(stateRef.current?.appLock?.enabled);
+      if (document.visibilityState === 'hidden') {
+        hiddenAtRef.current = Date.now();
+        if (lockEnabled) {
+          setAppHidden(true);
+        }
+      } else {
+        setAppHidden(false);
+        if (shouldAutoLockOnResume(hiddenAtRef.current, Date.now(), lockEnabled)) {
+          setIsLocked(true);
+        }
+        hiddenAtRef.current = null;
+      }
+    };
+
+    const onPageHide = () => {
+      const lockEnabled = Boolean(stateRef.current?.appLock?.enabled);
+      hiddenAtRef.current = Date.now();
+      if (lockEnabled) {
+        setAppHidden(true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, []);
 
   // Theme & OS color-scheme listener
   useEffect(() => {
@@ -360,15 +518,45 @@ export function App() {
     });
   };
 
-  const activeCapUsage = useMemo(() => {
-    if (!data || !state) return {};
-    return getActiveCapUsage(data.caps, state.capUsage, state.resetDays);
-  }, [data, state]);
+  const runtimeBundle = useMemo(() => {
+    if (!catalogData) return null;
+    return buildRuntimeCardsData(catalogData, userCards);
+  }, [catalogData, userCards]);
 
-  const enabledCardIds = useMemo(() => {
-    if (!data || !state) return undefined;
-    return new Set(data.cards.filter((c) => state.enabledCards[c.id] !== false).map((c) => c.id));
-  }, [data, state]);
+  const data = runtimeBundle?.runtimeData ?? null;
+  const enabledCardIds = runtimeBundle?.enabledCardIds;
+
+  const enabledCardsMap = useMemo(() => {
+    const map: Record<string, boolean> = {};
+    for (const uc of userCards) {
+      if (!uc.archivedAt) map[uc.id] = uc.active;
+    }
+    return map;
+  }, [userCards]);
+
+  const resetDaysMap = useMemo(() => {
+    const map: Record<string, number> = { ...(state?.resetDays ?? {}) };
+    for (const uc of userCards) {
+      if (uc.billingDay) map[uc.id] = uc.billingDay;
+    }
+    return map;
+  }, [userCards, state?.resetDays]);
+
+  const activeCapUsage = useMemo(() => {
+    if (!data) return {};
+    return deriveLedgerCapUsage(
+      data.caps,
+      data.categories,
+      userCards,
+      transactions,
+      capAdjustments
+    );
+  }, [data, userCards, transactions, capAdjustments]);
+
+  const insightsSummary = useMemo(() => {
+    if (!data) return undefined;
+    return computeInsightsSummary(userCards, transactions, data.categories);
+  }, [data, userCards, transactions]);
 
   const searchIndex = useMemo(
     () => (data ? buildSearchIndex(data, searchData) : null),
@@ -650,6 +838,82 @@ export function App() {
       ? 'swipe'
       : 'online';
 
+  const handleUpdateCard = (updated: UserCard) => {
+    setUserCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    putUserCard(updated);
+    updateState((prev) => ({
+      ...prev,
+      enabledCards: { ...prev.enabledCards, [updated.id]: updated.active },
+      resetDays: updated.billingDay
+        ? { ...prev.resetDays, [updated.id]: updated.billingDay }
+        : prev.resetDays,
+    }));
+  };
+
+  const handleArchiveCard = (cardId: string) => {
+    const target = userCards.find((c) => c.id === cardId);
+    if (!target) return;
+    const archived: UserCard = { ...target, archivedAt: Date.now(), updatedAt: Date.now() };
+    setUserCards((prev) => prev.map((c) => (c.id === cardId ? archived : c)));
+    putUserCard(archived);
+    setUndoToast({
+      kind: 'archive',
+      cardId,
+      message: `Archived ${target.nickname}`,
+    });
+    setTimeout(() => {
+      setUndoToast((cur) => (cur?.kind === 'archive' && cur.cardId === cardId ? null : cur));
+    }, 4500);
+  };
+
+  const handleRestoreCard = (cardId: string) => {
+    const target = userCards.find((c) => c.id === cardId);
+    if (!target) return;
+    const restored: UserCard = { ...target, archivedAt: undefined, updatedAt: Date.now() };
+    setUserCards((prev) => prev.map((c) => (c.id === cardId ? restored : c)));
+    putUserCard(restored);
+  };
+
+  const handleDeleteCardPermanent = (cardId: string) => {
+    setUserCards((prev) => prev.filter((c) => c.id !== cardId));
+    setTransactions((prev) => prev.filter((t) => t.cardId !== cardId));
+    deleteUserCardPermanent(cardId);
+  };
+
+  const handleChangeCapUsed = (capId: string, desiredRupees: number) => {
+    const capDef = data.caps.find((c) => c.id === capId);
+    const resetDay = capDef ? resetDaysMap[capDef.card] ?? 1 : 1;
+    const todayYmd = getTodayYmdIST();
+    const cycle = getStatementCycleForDate(todayYmd, resetDay);
+    const pureLedger =
+      deriveLedgerCapUsage(
+        capDef ? [capDef] : [],
+        data.categories,
+        userCards,
+        transactions,
+        [],
+        todayYmd
+      )[capId] ?? 0;
+    const offsetPaise = rupeesToPaise(desiredRupees - pureLedger);
+    const nextEntry: CapAdjustmentEntry = {
+      capId,
+      cycleKey: cycle.cycleKey,
+      usedPaise: offsetPaise,
+      updatedAt: Date.now(),
+    };
+    setCapAdjustments((prev) => [...prev.filter((a) => a.capId !== capId), nextEntry]);
+    putCapAdjustment(nextEntry);
+  };
+
+  const selectedDetailCard =
+    route.overlay === 'card-detail' && route.cardId
+      ? userCards.find((c) => c.id === route.cardId) ?? null
+      : null;
+  const selectedDetailRuntime =
+    selectedDetailCard
+      ? data.cards.find((c) => c.id === selectedDetailCard.id) ?? null
+      : null;
+
   return (
     <div
       class={`app-shell ${route.view === 'result' && route.categoryId ? 'has-winner-tint' : ''}`}
@@ -681,16 +945,28 @@ export function App() {
             type="button"
             class="btn btn--surface btn--compact"
             onClick={() => {
-              updateState((prev) => ({
-                ...prev,
-                capUsage: {
-                  ...prev.capUsage,
-                  [undoToast.capGroup]: {
-                    used: undoToast.prevUsed,
-                    cycleKey: undoToast.cycleKey,
+              if (undoToast.kind === 'cap') {
+                updateState((prev) => ({
+                  ...prev,
+                  capUsage: {
+                    ...prev.capUsage,
+                    [undoToast.capGroup]: {
+                      used: undoToast.prevUsed,
+                      cycleKey: undoToast.cycleKey,
+                    },
                   },
-                },
-              }));
+                }));
+              } else if (undoToast.kind === 'archive') {
+                const archived = userCards.find((u) => u.id === undoToast.cardId);
+                if (archived) {
+                  const restored: UserCard = { ...archived, archivedAt: undefined, updatedAt: Date.now() };
+                  setUserCards((prev) => prev.map((c) => (c.id === restored.id ? restored : c)));
+                  putUserCard(restored);
+                }
+              } else if (undoToast.kind === 'delete-tx') {
+                setTransactions((prev) => [...prev, undoToast.tx]);
+                putTransaction(undoToast.tx);
+              }
               setUndoToast(null);
             }}
           >
@@ -698,6 +974,22 @@ export function App() {
             <span>{COPY.result.undo}</span>
           </button>
         </div>
+      )}
+
+      {appHidden && Boolean(state.appLock?.enabled) && !isLocked && <PrivacyCurtain />}
+
+      {isLocked && state.appLock?.enabled && (
+        <LockScreen
+          onVerify={async (pin) => {
+            if (!state.appLock) return true;
+            const ok = await verifyPin(pin, state.appLock);
+            if (ok) {
+              hiddenAtRef.current = null;
+              setIsLocked(false);
+            }
+            return ok;
+          }}
+        />
       )}
 
       <div class="app-frame">
@@ -715,6 +1007,35 @@ export function App() {
                   <span>{COPY.pwa.offline}</span>
                 </span>
               )}
+              {userCards.some((c) => !c.archivedAt) && (
+                <button
+                  type="button"
+                  class="icon-btn"
+                  aria-label="Log transaction"
+                  title="Log transaction"
+                  onClick={() => {
+                    setLogInitial(null);
+                    openOverlay('log-tx');
+                  }}
+                >
+                  <PlusIcon size={18} />
+                </button>
+              )}
+              <button
+                type="button"
+                class={`icon-btn ${state.privacyMode ? 'is-pinned' : ''}`}
+                aria-label={state.privacyMode ? 'Show amounts and last 4' : 'Hide amounts and last 4'}
+                title={state.privacyMode ? 'Show amounts and last 4' : 'Hide amounts and last 4'}
+                aria-pressed={Boolean(state.privacyMode)}
+                onClick={() =>
+                  updateState((prev) => ({
+                    ...prev,
+                    privacyMode: !prev.privacyMode,
+                  }))
+                }
+              >
+                <EyeOffIcon size={18} />
+              </button>
               <button
                 type="button"
                 class="icon-btn"
@@ -736,7 +1057,14 @@ export function App() {
           {route.view === 'home' && (
             <HomeView
               data={data}
-              enabledCards={state.enabledCards}
+              userCards={userCards}
+              insightsSummary={insightsSummary}
+              showBackupReminder={Boolean(
+                transactions.length > 0 &&
+                  (!state.lastBackupAt || Date.now() - state.lastBackupAt > 30 * 86400 * 1000)
+              )}
+              privacyMode={Boolean(state.privacyMode)}
+              enabledCards={enabledCardsMap}
               activeCapUsage={activeCapUsage}
               channelByMerchant={state.channelByMerchant}
               staleBannerDate={staleBannerDate}
@@ -777,8 +1105,14 @@ export function App() {
                 });
               }}
               onOpenCardDetails={(card: CardDef) => {
-                pushRoute({ view: 'cards', overlay: 'card-detail', cardId: card.id });
+                openOverlay('card-detail', card.id);
               }}
+              onOpenAddCard={() => openOverlay('add-card')}
+              onOpenInsights={() => pushRoute({ view: 'insights', overlay: null })}
+              onOpenSettings={() => pushRoute({ view: 'settings', overlay: null })}
+              onDismissBackupReminder={() =>
+                updateState((prev) => ({ ...prev, lastBackupAt: Date.now() }))
+              }
               onInstallClick={handleInstallClick}
               onDismissInstallHint={() =>
                 updateState((prev) => ({ ...prev, installHintDismissed: true }))
@@ -847,6 +1181,13 @@ export function App() {
                 </div>
               </div>
               <div class="fallback-card">
+                <div class="fallback-card__illus" aria-hidden="true">
+                  <svg width="48" height="48" viewBox="0 0 64 64" fill="none">
+                    <circle cx="29" cy="29" r="16" stroke="currentColor" stroke-opacity="0.4" stroke-width="2.5" />
+                    <path d="M41 41l12 12" stroke="var(--signal)" stroke-width="3" stroke-linecap="round" />
+                    <path d="M29 22v6M29 33h.01" stroke="currentColor" stroke-opacity="0.65" stroke-width="2.5" stroke-linecap="round" />
+                  </svg>
+                </div>
                 <p class="fallback-card__msg">{searchIndex?.fallbackMessage}</p>
                 <button
                   type="button"
@@ -889,6 +1230,9 @@ export function App() {
           {route.view === 'result' && route.categoryId && (
             <ResultView
               data={data}
+              userCards={userCards}
+              transactions={transactions}
+              privacyMode={Boolean(state.privacyMode)}
               categoryId={route.categoryId}
               merchantName={route.merchantName}
               titleLabel={route.label}
@@ -897,7 +1241,7 @@ export function App() {
               activeChannel={route.channel ?? 'online'}
               amountText={route.amount ?? ''}
               usedByCapGroup={activeCapUsage}
-              enabledCards={state.enabledCards}
+              enabledCards={enabledCardsMap}
               isPinned={isPinned}
               whyOpen={route.overlay === 'why'}
               onOpenWhy={() => openOverlay('why')}
@@ -915,31 +1259,9 @@ export function App() {
               onAmountChange={(amt) => {
                 replaceRoute({ ...routeRef.current, amount: amt });
               }}
-              onLogSpend={(capGroup, amount, destLabel) => {
-                const capDef = data.caps.find((c) => c.id === capGroup);
-                const resetDay = capDef ? state.resetDays[capDef.card] ?? 1 : 1;
-                const cycleKey = getCycleKey(new Date(), resetDay);
-                const prevUsed = activeCapUsage[capGroup] ?? 0;
-
-                updateState((prev) => ({
-                  ...prev,
-                  capUsage: {
-                    ...prev.capUsage,
-                    [capGroup]: { used: prevUsed + amount, cycleKey },
-                  },
-                }));
-
-                setUndoToast({
-                  capGroup,
-                  prevUsed,
-                  cycleKey,
-                  message: `Logged ${formatRupees(amount)} on ${destLabel}`,
-                });
-                setTimeout(() => {
-                  setUndoToast((cur) =>
-                    cur?.prevUsed === prevUsed && cur.capGroup === capGroup ? null : cur
-                  );
-                }, 4500);
+              onOpenLogSpend={(initial) => {
+                setLogInitial(initial);
+                openOverlay('log-tx');
               }}
               onTogglePin={() => {
                 if (!route.categoryId) return;
@@ -982,7 +1304,7 @@ export function App() {
           {route.view === 'browse' && (
             <BrowseView
               data={data}
-              enabledCards={state.enabledCards}
+              enabledCards={enabledCardsMap}
               activeCapUsage={activeCapUsage}
               channelByMerchant={state.channelByMerchant}
               cheatOpen={route.overlay === 'cheat-sheet'}
@@ -995,37 +1317,63 @@ export function App() {
 
           {route.view === 'cards' && (
             <CardsView
-              cards={data.cards}
+              userCards={userCards}
+              runtimeCards={data.cards}
               caps={data.caps}
-              enabledCards={state.enabledCards}
+              transactions={transactions}
               activeCapUsage={activeCapUsage}
-              resetDays={state.resetDays}
-              selectedCardId={route.overlay === 'card-detail' ? route.cardId ?? null : null}
+              privacyMode={Boolean(state.privacyMode)}
               onOpenCard={(cardId) => openOverlay('card-detail', cardId)}
-              onCloseCard={closeOverlayOrGoBack}
-              onToggleCard={(cardId, enabled) =>
-                updateState((prev) => ({
-                  ...prev,
-                  enabledCards: { ...prev.enabledCards, [cardId]: enabled },
-                }))
-              }
-              onChangeResetDay={(cardId, day) =>
-                updateState((prev) => ({
-                  ...prev,
-                  resetDays: { ...prev.resetDays, [cardId]: day },
-                }))
-              }
-              onChangeCapUsed={(capId, used) => {
-                const capDef = data.caps.find((c) => c.id === capId);
-                const resetDay = capDef ? state.resetDays[capDef.card] ?? 1 : 1;
-                const cycleKey = getCycleKey(new Date(), resetDay);
-                updateState((prev) => ({
-                  ...prev,
-                  capUsage: {
-                    ...prev.capUsage,
-                    [capId]: { used, cycleKey },
-                  },
-                }));
+              onOpenAddCard={() => openOverlay('add-card')}
+              onUpdateCard={handleUpdateCard}
+              onRestoreCard={handleRestoreCard}
+              onDeleteCardPermanent={handleDeleteCardPermanent}
+              onChangeCapUsed={handleChangeCapUsed}
+            />
+          )}
+
+          {route.view === 'insights' && (
+            <InsightsView
+              userCards={userCards}
+              transactions={transactions}
+              categories={data.categories}
+              privacyMode={Boolean(state.privacyMode)}
+              onOpenTransactions={() => pushRoute({ view: 'transactions', overlay: null })}
+              onOpenLogNew={() => {
+                setLogInitial(null);
+                openOverlay('log-tx');
+              }}
+              onOpenCard={(cardId) => openOverlay('card-detail', cardId)}
+            />
+          )}
+
+          {route.view === 'transactions' && (
+            <TransactionsView
+              userCards={userCards}
+              transactions={transactions}
+              categories={data.categories}
+              privacyMode={Boolean(state.privacyMode)}
+              onEditTransaction={(tx) => {
+                setLogInitial({ editingTx: tx });
+                openOverlay('log-tx');
+              }}
+              onDeleteTransaction={(tx) => {
+                setTransactions((prev) => prev.filter((t) => t.id !== tx.id));
+                deleteTransaction(tx.id);
+                setUndoToast({
+                  kind: 'delete-tx',
+                  tx,
+                  message: `Deleted ${tx.merchant} (${formatPaise(tx.amount)})`,
+                });
+                setTimeout(() => {
+                  setUndoToast((cur) =>
+                    cur?.kind === 'delete-tx' && cur.tx.id === tx.id ? null : cur
+                  );
+                }, 4500);
+              }}
+              onOpenLogNew={() => {
+                setLogInitial(null);
+                openOverlay('log-tx');
               }}
             />
           )}
@@ -1036,15 +1384,28 @@ export function App() {
               categories={data.categories}
               generalRules={data.general_rules}
               state={state}
+              userCards={userCards}
+              transactions={transactions}
+              capAdjustments={capAdjustments}
               canInstallPrompt={Boolean(installPrompt)}
               isStandalone={isStandalone}
               isIos={isIos}
+              storagePersistStatus={storagePersistStatus}
               rulesOpen={route.overlay === 'good-to-know'}
               onOpenRules={() => openOverlay('good-to-know')}
               onCloseRules={closeOverlayOrGoBack}
               onThemeChange={(theme: ThemeMode) =>
                 updateState((prev) => ({ ...prev, theme }))
               }
+              onTogglePrivacyMode={(enabled) =>
+                updateState((prev) => ({ ...prev, privacyMode: enabled }))
+              }
+              onUpdateAppLock={(appLock) =>
+                updateState((prev) => ({ ...prev, appLock }))
+              }
+              onLockNow={() => {
+                if (state.appLock?.enabled) setIsLocked(true);
+              }}
               onInstallClick={handleInstallClick}
               onDeleteAlias={(word) =>
                 updateState((prev) => {
@@ -1059,6 +1420,24 @@ export function App() {
                 saveState(merged);
                 setState(merged);
               }}
+              onImportFullBackup={(payload) => {
+                setUserCards(payload.cards);
+                setTransactions(payload.transactions);
+                setCapAdjustments(payload.capAdjustments ?? []);
+                replaceAllDbData({
+                  cards: payload.cards,
+                  transactions: payload.transactions,
+                  capAdjustments: payload.capAdjustments ?? [],
+                });
+                updateState((prev) => ({
+                  ...prev,
+                  ...(payload.settings ?? {}),
+                  onboardingDone: true,
+                }));
+              }}
+              onBackupCompleted={() =>
+                updateState((prev) => ({ ...prev, lastBackupAt: Date.now() }))
+              }
             />
           )}
         </main>
@@ -1088,6 +1467,110 @@ export function App() {
         }}
         onClose={closeOverlayOrGoBack}
       />
+
+      {selectedDetailCard && (
+        <CardDetailView
+          userCard={selectedDetailCard}
+          runtimeCard={selectedDetailRuntime}
+          allUserCards={userCards}
+          caps={data.caps}
+          categories={data.categories}
+          perks={data.perks}
+          transactions={transactions}
+          activeCapUsage={activeCapUsage}
+          privacyMode={Boolean(state.privacyMode)}
+          onClose={closeOverlayOrGoBack}
+          onUpdateCard={handleUpdateCard}
+          onArchiveCard={handleArchiveCard}
+          onRestoreCard={handleRestoreCard}
+          onDeleteCardPermanent={handleDeleteCardPermanent}
+          onChangeCapUsed={handleChangeCapUsed}
+          onLogForCard={(cardId) => {
+            setLogInitial({ cardId });
+            openOverlay('log-tx');
+          }}
+          onEditTransaction={(tx) => {
+            setLogInitial({ editingTx: tx });
+            openOverlay('log-tx');
+          }}
+        />
+      )}
+
+      {catalogData && (
+        <>
+          <AddCardSheet
+            open={route.overlay === 'add-card'}
+            catalogData={catalogData}
+            existingCards={userCards}
+            onClose={closeOverlayOrGoBack}
+            onAddCard={(newCard) => {
+              setUserCards((prev) => [...prev, newCard]);
+              putUserCard(newCard);
+              updateState((prev) => ({
+                ...prev,
+                enabledCards: { ...prev.enabledCards, [newCard.id]: newCard.active },
+                resetDays: newCard.billingDay
+                  ? { ...prev.resetDays, [newCard.id]: newCard.billingDay }
+                  : prev.resetDays,
+              }));
+              triggerHaptic(8);
+            }}
+          />
+
+          <LogTransactionSheet
+            open={route.overlay === 'log-tx'}
+            initial={logInitial}
+            runtimeData={data}
+            enabledCardIds={enabledCardIds ?? new Set()}
+            userCards={userCards}
+            transactions={transactions}
+            capAdjustments={capAdjustments}
+            onClose={closeOverlayOrGoBack}
+            onSave={(tx) => {
+              setTransactions((prev) => {
+                const idx = prev.findIndex((t) => t.id === tx.id);
+                if (idx >= 0) return prev.map((t) => (t.id === tx.id ? tx : t));
+                return [...prev, tx];
+              });
+              putTransaction(tx);
+            }}
+            onDelete={(tx) => {
+              setTransactions((prev) => prev.filter((t) => t.id !== tx.id));
+              deleteTransaction(tx.id);
+              setUndoToast({
+                kind: 'delete-tx',
+                tx,
+                message: `Deleted ${tx.merchant} (${formatPaise(tx.amount)})`,
+              });
+              setTimeout(() => {
+                setUndoToast((cur) =>
+                  cur?.kind === 'delete-tx' && cur.tx.id === tx.id ? null : cur
+                );
+              }, 4500);
+            }}
+          />
+
+          <OnboardingFlow
+            open={onboardingOpen}
+            catalogData={catalogData}
+            onOpenCustomBuilder={() => {
+              setOnboardingOpen(false);
+              updateState((prev) => ({ ...prev, onboardingDone: true }));
+              openOverlay('add-card');
+            }}
+            onComplete={(initialCards) => {
+              setUserCards(initialCards);
+              saveInitialMigration(initialCards, []);
+              setOnboardingOpen(false);
+              updateState((prev) => ({ ...prev, onboardingDone: true }));
+            }}
+            onSkip={() => {
+              setOnboardingOpen(false);
+              updateState((prev) => ({ ...prev, onboardingDone: true }));
+            }}
+          />
+        </>
+      )}
 
       {/* Solid single-row bottom dock */}
       <footer class="app-dock">

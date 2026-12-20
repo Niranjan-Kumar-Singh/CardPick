@@ -1,297 +1,368 @@
+import { useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
-import type { CardResetDays } from '../engine/caps';
-import { formatRupeeCopy, formatRupees } from '../engine/format';
+import { maskLast4, needsLimitOrBillingPrompt } from '../engine/cardsModel';
+import { formatPaise, formatRupees } from '../engine/format';
+import { computeLimitGroupUtilisation } from '../engine/ledger';
 import { getCardAccent, triggerHaptic } from '../engine/theme';
-import type { CapDef, CardDef } from '../engine/types';
-import { BottomSheet } from './BottomSheet';
+import type { CapDef, CardDef, Transaction, UserCard } from '../engine/types';
 import { CardArt } from './CardArt';
+import { PlusIcon } from './Icons';
 
 interface CardsViewProps {
-  cards: CardDef[];
+  userCards: UserCard[];
+  runtimeCards: CardDef[];
   caps: CapDef[];
-  enabledCards: Record<string, boolean>;
+  transactions: Transaction[];
   activeCapUsage: Record<string, number>;
-  resetDays: CardResetDays;
-  selectedCardId: string | null;
+  privacyMode?: boolean;
   onOpenCard: (cardId: string) => void;
-  onCloseCard: () => void;
-  onToggleCard: (cardId: string, enabled: boolean) => void;
-  onChangeResetDay: (cardId: string, day: number) => void;
+  onOpenAddCard: () => void;
+  onUpdateCard: (card: UserCard) => void;
+  onRestoreCard: (cardId: string) => void;
+  onDeleteCardPermanent: (cardId: string) => void;
   onChangeCapUsed: (capId: string, used: number) => void;
 }
 
 export function CardsView({
-  cards,
+  userCards,
+  runtimeCards,
   caps,
-  enabledCards,
+  transactions,
   activeCapUsage,
-  resetDays,
-  selectedCardId,
+  privacyMode = false,
   onOpenCard,
-  onCloseCard,
-  onToggleCard,
-  onChangeResetDay,
+  onOpenAddCard,
+  onUpdateCard,
+  onRestoreCard,
+  onDeleteCardPermanent,
   onChangeCapUsed,
 }: CardsViewProps) {
-  const selectedCard = cards.find((c) => c.id === selectedCardId) ?? null;
-  const selectedCaps = selectedCard ? caps.filter((c) => c.card === selectedCard.id) : [];
+  const activeWalletCards = userCards.filter((c) => !c.archivedAt);
+  const archivedCards = userCards.filter((c) => Boolean(c.archivedAt));
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [risingCardId, setRisingCardId] = useState<string | null>(null);
+
+  const txCountForCard = (cardId: string) =>
+    transactions.filter((t) => t.cardId === cardId).length;
+
+  const utilGroups = computeLimitGroupUtilisation(userCards, transactions);
 
   return (
     <div class="cards-view">
-      <div class="page-head">
+      <div class="page-head-row">
         <h1 class="page-title">{COPY.cards.title}</h1>
+        <button type="button" class="btn btn--primary btn--small" onClick={onOpenAddCard}>
+          <PlusIcon size={16} />
+          <span>{COPY.cards.addCard}</span>
+        </button>
       </div>
 
-      {/* Compact card tiles with "In my wallet" toggle on the right */}
-      <div class="cards-compact-list">
-        {cards.map((card) => {
-          const isOn = enabledCards[card.id] !== false;
-          const toggleId = `toggle-card-${card.id}`;
-          const accent = getCardAccent(card);
+      {activeWalletCards.length === 0 ? (
+        <div class="empty-state">
+          <svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect x="8" y="16" width="48" height="32" rx="7" stroke="currentColor" stroke-opacity="0.35" stroke-width="2.5" />
+            <path d="M8 26h48M18 36h14" stroke="currentColor" stroke-opacity="0.6" stroke-width="2.5" stroke-linecap="round" />
+            <circle cx="48" cy="44" r="10" fill="var(--surface)" stroke="var(--signal)" stroke-width="2.2" />
+            <path d="M48 40v8M44 44h8" stroke="var(--signal)" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+          <p class="empty-state__title">No active cards in your wallet</p>
+          <p class="empty-state__sub">Add a card from the catalog or enter your own rules.</p>
+          <button type="button" class="btn btn--primary" onClick={onOpenAddCard}>
+            {COPY.cards.addCard}
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Vertical Wallet Stack */}
+          <div class="wallet-stack" role="list" aria-label="Wallet stack">
+            {activeWalletCards.map((card, idx) => {
+              const rCard = runtimeCards.find((c) => c.id === card.id);
+              const showPrompt = needsLimitOrBillingPrompt(card);
+              const util = utilGroups.find((g) => g.cardIds.includes(card.id));
+              const isRising = risingCardId === card.id;
+              const fallbackCard: CardDef = rCard ?? {
+                id: card.id,
+                name: card.nickname,
+                short: card.short,
+                network: card.network,
+                form: card.form,
+                role: card.role ?? card.issuer,
+                theme: card.theme,
+                supports: card.supports,
+                limit_group: card.limitGroup ?? card.id,
+                reward_currency: card.rewardCurrency ?? '₹',
+                acceptance: card.acceptance ?? 'wide',
+                fees: { joining: 0, annual: card.annualFee, waiver: '', conf: 'unverified' },
+                notes: card.notes ?? [],
+              };
 
-          return (
-            <div key={card.id} class={`card-row ${isOn ? '' : 'card-row--off'}`}>
-              <button
-                type="button"
-                class="card-row__main"
-                onClick={() => onOpenCard(card.id)}
-              >
-                <span
-                  class="card-row__swatch"
-                  style={{
-                    background: `linear-gradient(135deg, ${card.theme.from}, ${card.theme.to})`,
-                    borderColor: accent,
-                  }}
-                  aria-hidden="true"
-                />
-                <span class="card-row__text">
-                  <span class="card-row__name">
-                    {card.name}
-                    {card.form === 'virtual' && <span class="card-row__tag">Virtual</span>}
-                  </span>
-                  <span class="card-row__sub">
-                    {card.network} · {card.role}
-                  </span>
-                </span>
-              </button>
+              return (
+                <div
+                  key={card.id}
+                  role="listitem"
+                  class={`wallet-stack__slot ${idx > 0 ? 'wallet-stack__slot--stacked' : ''} ${
+                    isRising ? 'is-rising' : ''
+                  } ${card.active ? '' : 'is-off'}`}
+                  style={{ zIndex: idx + 1 }}
+                >
+                  <button
+                    type="button"
+                    class="wallet-stack__card-btn"
+                    aria-label={`${card.nickname}${card.last4 ? ` ending ${card.last4}` : ''}${
+                      util && util.limitPaise > 0
+                        ? `, ${Math.round(util.utilisation * 100)} percent used`
+                        : ''
+                    }`}
+                    onPointerDown={() => setRisingCardId(card.id)}
+                    onPointerUp={() => setRisingCardId(null)}
+                    onPointerLeave={() => setRisingCardId(null)}
+                    onPointerCancel={() => setRisingCardId(null)}
+                    onClick={() => {
+                      triggerHaptic(6);
+                      setRisingCardId(null);
+                      onOpenCard(card.id);
+                    }}
+                  >
+                    <CardArt
+                      card={fallbackCard}
+                      size="sheet"
+                      last4={card.last4}
+                      privacyMode={privacyMode}
+                    />
+                    <span class="wallet-stack__top-meta">
+                      {card.last4 && (
+                        <span class={`wallet-stack__pill tabular ${privacyMode ? 'is-masked' : ''}`}>
+                          {maskLast4(card.last4)}
+                        </span>
+                      )}
+                      {util && util.limitPaise > 0 ? (
+                        <span class={`wallet-stack__pill tabular ${privacyMode ? 'is-masked' : ''}`}>
+                          {Math.round(util.utilisation * 100)}% used · {formatPaise(util.outstandingPaise)}
+                        </span>
+                      ) : showPrompt ? (
+                        <span class="wallet-stack__pill wallet-stack__pill--hint">
+                          {COPY.cards.addLimitPrompt}
+                        </span>
+                      ) : null}
+                      {!card.active && (
+                        <span class="wallet-stack__pill wallet-stack__pill--off">Paused</span>
+                      )}
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
 
-              <label class="toggle-switch" for={toggleId}>
-                <span class="sr-only">
-                  {COPY.cards.inWallet} — {card.name}
-                </span>
-                <input
-                  id={toggleId}
-                  name={toggleId}
-                  type="checkbox"
-                  class="toggle-switch__input"
-                  checked={isOn}
-                  onChange={(e) => {
-                    triggerHaptic(8);
-                    onToggleCard(card.id, e.currentTarget.checked);
-                  }}
-                />
-                <span class="toggle-switch__track" aria-hidden="true">
-                  <span class="toggle-switch__thumb" />
-                </span>
-              </label>
+            {/* "+" Add card tile */}
+            <button
+              type="button"
+              class="wallet-stack__add-tile"
+              style={{ zIndex: activeWalletCards.length + 2 }}
+              onClick={() => {
+                triggerHaptic(6);
+                onOpenAddCard();
+              }}
+            >
+              <span class="wallet-stack__add-plus" aria-hidden="true">
+                <PlusIcon size={20} />
+              </span>
+              <span class="wallet-stack__add-copy">
+                <strong>+ {COPY.cards.addCard}</strong>
+                <span>Pick from Indian catalog or build custom rules</span>
+              </span>
+            </button>
+          </div>
+
+          {/* Quick ranking toggles */}
+          <section class="limits-section" aria-label="Ranking switches">
+            <h2 class="section-heading">{COPY.cards.inWallet}</h2>
+            <div class="cards-quick-switches">
+              {activeWalletCards.map((card) => {
+                const toggleId = `toggle-card-${card.id}`;
+                return (
+                  <div key={card.id} class={`quick-switch-row ${card.active ? '' : 'card-row--off'}`}>
+                    <button
+                      type="button"
+                      class="quick-switch-row__label"
+                      onClick={() => onOpenCard(card.id)}
+                    >
+                      <span
+                        class="winner-dot"
+                        style={{ background: getCardAccent(card) }}
+                        aria-hidden="true"
+                      />
+                      <span>{card.nickname}</span>
+                      {card.last4 && (
+                        <span class={`card-row__last4 tabular ${privacyMode ? 'is-masked' : ''}`}>
+                          {maskLast4(card.last4)}
+                        </span>
+                      )}
+                    </button>
+                    <label class="toggle-switch" for={toggleId}>
+                      <span class="sr-only">
+                        {COPY.cards.inWallet} — {card.nickname}
+                      </span>
+                      <input
+                        id={toggleId}
+                        name={toggleId}
+                        type="checkbox"
+                        class="toggle-switch__input"
+                        checked={card.active}
+                        onChange={(e) => {
+                          triggerHaptic(8);
+                          onUpdateCard({
+                            ...card,
+                            active: e.currentTarget.checked,
+                            updatedAt: Date.now(),
+                          });
+                        }}
+                      />
+                      <span class="toggle-switch__track" aria-hidden="true">
+                        <span class="toggle-switch__thumb" />
+                      </span>
+                    </label>
+                  </div>
+                );
+              })}
             </div>
-          );
-        })}
-      </div>
+          </section>
+        </>
+      )}
 
       {/* Limits this cycle section */}
-      <section class="limits-section">
-        <h2 class="section-heading">{COPY.cards.limitsTitle}</h2>
-        <div class="limits-list">
-          {caps.map((cap) => {
-            const card = cards.find((c) => c.id === cap.card);
-            const used = activeCapUsage[cap.id] ?? 0;
-            const pct = Math.min(100, Math.round((used / cap.limit_spend) * 100));
-            const capInputId = `cap-used-${cap.id}`;
-            const accent = card ? getCardAccent(card) : '#3DF2A6';
+      {caps.length > 0 && (
+        <section class="limits-section">
+          <h2 class="section-heading">{COPY.cards.limitsTitle}</h2>
+          <div class="limits-list">
+            {caps.map((cap) => {
+              const card = activeWalletCards.find((c) => c.id === cap.card);
+              const used = activeCapUsage[cap.id] ?? 0;
+              const scale = Math.min(1, Math.max(0, used / Math.max(1, cap.limit_spend)));
+              const capInputId = `cap-used-${cap.id}`;
+              const accent = card ? getCardAccent(card) : '#3DF2A6';
 
-            return (
-              <div key={cap.id} class="cap-meter">
-                <div class="cap-meter__head">
-                  <span>
-                    {card?.short} · {cap.label}
-                  </span>
-                  <span class="tabular">
-                    {formatRupees(used)} {COPY.cards.ofLabel} {formatRupees(cap.limit_spend)}
-                  </span>
-                </div>
-                <div class="cap-meter__bar" aria-hidden="true">
-                  <div
-                    class="cap-meter__fill"
-                    style={{ width: `${pct}%`, background: accent }}
-                  />
-                </div>
-                <div class="cap-meter__actions">
-                  <label class="cap-meter__edit" for={capInputId}>
-                    <span>{COPY.cards.editCapLabel}</span>
-                    <input
-                      id={capInputId}
-                      name={capInputId}
-                      type="number"
-                      min={0}
-                      step={50}
-                      value={used}
-                      onChange={(e) => {
-                        const next = Math.max(0, Number(e.currentTarget.value) || 0);
-                        onChangeCapUsed(cap.id, next);
-                      }}
+              return (
+                <div key={cap.id} class="cap-meter">
+                  <div class="cap-meter__head">
+                    <span>
+                      {card?.short} · {cap.label}
+                    </span>
+                    <span class={`tabular ${privacyMode ? 'is-masked' : ''}`}>
+                      {formatRupees(used)} {COPY.cards.ofLabel} {formatRupees(cap.limit_spend)}
+                    </span>
+                  </div>
+                  <div class="cap-meter__bar" aria-hidden="true">
+                    <div
+                      class="cap-meter__fill"
+                      style={{ transform: `scaleX(${scale})`, background: accent }}
                     />
-                  </label>
-                  <div class="cap-meter__steppers">
-                    <button
-                      type="button"
-                      class="step-btn"
-                      onClick={() => onChangeCapUsed(cap.id, used + 500)}
-                    >
-                      +₹500
-                    </button>
-                    <button
-                      type="button"
-                      class="step-btn"
-                      onClick={() => onChangeCapUsed(cap.id, used + 1000)}
-                    >
-                      +₹1,000
-                    </button>
-                    {used > 0 && (
+                  </div>
+                  <div class="cap-meter__actions">
+                    <label class="cap-meter__edit" for={capInputId}>
+                      <span>{COPY.cards.editCapLabel}</span>
+                      <input
+                        id={capInputId}
+                        name={capInputId}
+                        type="number"
+                        min={0}
+                        step={50}
+                        value={used}
+                        onChange={(e) => {
+                          const next = Math.max(0, Number(e.currentTarget.value) || 0);
+                          onChangeCapUsed(cap.id, next);
+                        }}
+                      />
+                    </label>
+                    <div class="cap-meter__steppers">
                       <button
                         type="button"
                         class="step-btn"
-                        onClick={() => onChangeCapUsed(cap.id, 0)}
+                        onClick={() => onChangeCapUsed(cap.id, used + 500)}
                       >
-                        Reset
+                        +₹500
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        class="step-btn"
+                        onClick={() => onChangeCapUsed(cap.id, Math.max(0, used - 500))}
+                      >
+                        -₹500
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <h3 class="section-heading section-heading--sub">Cycle reset day</h3>
-        <div class="reset-grid">
-          {cards.map((card) => {
-            const resetDay = resetDays[card.id] ?? 1;
-            const resetId = `reset-day-${card.id}`;
-            return (
-              <label key={card.id} class="reset-chip-row" for={resetId}>
-                <span>{card.short}</span>
-                <input
-                  id={resetId}
-                  name={resetId}
-                  type="number"
-                  min={1}
-                  max={28}
-                  value={resetDay}
-                  onChange={(e) => {
-                    const v = Math.max(1, Math.min(28, Number(e.currentTarget.value) || 1));
-                    onChangeResetDay(card.id, v);
-                  }}
-                />
-              </label>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Card detail bottom sheet */}
-      <BottomSheet
-        open={Boolean(selectedCard)}
-        title={selectedCard?.name ?? ''}
-        onClose={onCloseCard}
-      >
-        {selectedCard && (
-          <div class="card-detail-sheet">
-            <CardArt card={selectedCard} size="sheet" />
-
-            <div class="card-detail-row">
-              <span>{COPY.cards.inWallet}</span>
-              <label class="toggle-switch" for={`sheet-toggle-${selectedCard.id}`}>
-                <input
-                  id={`sheet-toggle-${selectedCard.id}`}
-                  name={`sheet-toggle-${selectedCard.id}`}
-                  type="checkbox"
-                  class="toggle-switch__input"
-                  checked={enabledCards[selectedCard.id] !== false}
-                  onChange={(e) => {
-                    triggerHaptic(8);
-                    onToggleCard(selectedCard.id, e.currentTarget.checked);
-                  }}
-                />
-                <span class="toggle-switch__track" aria-hidden="true">
-                  <span class="toggle-switch__thumb" />
-                </span>
-              </label>
-            </div>
-
-            <div class="card-detail-row">
-              <label for={`sheet-reset-${selectedCard.id}`}>{COPY.cards.cycleResetLabel}</label>
-              <input
-                id={`sheet-reset-${selectedCard.id}`}
-                name={`sheet-reset-${selectedCard.id}`}
-                class="num-input"
-                type="number"
-                min={1}
-                max={28}
-                value={resetDays[selectedCard.id] ?? 1}
-                onChange={(e) => {
-                  const v = Math.max(1, Math.min(28, Number(e.currentTarget.value) || 1));
-                  onChangeResetDay(selectedCard.id, v);
-                }}
-              />
-            </div>
-
-            {selectedCaps.length > 0 && (
-              <div class="card-detail-caps">
-                {selectedCaps.map((cap) => {
-                  const used = activeCapUsage[cap.id] ?? 0;
-                  const pct = Math.min(100, Math.round((used / cap.limit_spend) * 100));
-                  return (
-                    <div key={cap.id} class="cap-meter">
-                      <div class="cap-meter__head">
-                        <span>{cap.label}</span>
-                        <span class="tabular">
-                          {formatRupees(used)} {COPY.cards.ofLabel} {formatRupees(cap.limit_spend)}
-                        </span>
-                      </div>
-                      <div class="cap-meter__bar" aria-hidden="true">
-                        <div
-                          class="cap-meter__fill"
-                          style={{ width: `${pct}%`, background: getCardAccent(selectedCard) }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            <div class="card-detail-meta">
-              <p class="card-detail-fees">
-                {COPY.cards.feesJoining}:{' '}
-                {selectedCard.fees.joining === 0
-                  ? COPY.cards.free
-                  : formatRupees(selectedCard.fees.joining)}{' '}
-                · {COPY.cards.feesAnnual}:{' '}
-                {selectedCard.fees.annual === 0
-                  ? COPY.cards.free
-                  : formatRupees(selectedCard.fees.annual)}{' '}
-                ({formatRupeeCopy(selectedCard.fees.waiver)})
-              </p>
-              <ul class="card-tile__notes">
-                {selectedCard.notes.map((note) => (
-                  <li key={note}>{formatRupeeCopy(note)}</li>
-                ))}
-              </ul>
-            </div>
+              );
+            })}
           </div>
-        )}
-      </BottomSheet>
+        </section>
+      )}
+
+      {/* Archived cards */}
+      {archivedCards.length > 0 && (
+        <section class="limits-section">
+          <h2 class="section-heading">{COPY.cards.archivedTitle}</h2>
+          <div class="limits-list">
+            {archivedCards.map((card) => (
+              <div key={card.id} class="archived-card-row">
+                <div class="archived-card-row__top">
+                  <div>
+                    <span class="card-row__name">
+                      {card.nickname}
+                      {card.last4 ? ` ${maskLast4(card.last4)}` : ''}
+                    </span>
+                    <span class="card-row__sub">
+                      {txCountForCard(card.id)} logged transactions preserved
+                    </span>
+                  </div>
+                  <div class="archived-actions">
+                    <button
+                      type="button"
+                      class="btn btn--surface btn--compact"
+                      onClick={() => {
+                        triggerHaptic(8);
+                        onRestoreCard(card.id);
+                      }}
+                    >
+                      {COPY.cards.restoreCard}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn--danger btn--compact"
+                      onClick={() => setConfirmDeleteId(card.id)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+                {confirmDeleteId === card.id && (
+                  <div class="callout callout--warn delete-confirm-box" role="alertdialog">
+                    <span>{COPY.cards.deleteConfirm(txCountForCard(card.id))}</span>
+                    <div class="archived-actions">
+                      <button
+                        type="button"
+                        class="btn btn--danger btn--compact"
+                        onClick={() => {
+                          onDeleteCardPermanent(card.id);
+                          setConfirmDeleteId(null);
+                        }}
+                      >
+                        Confirm delete
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn--surface btn--compact"
+                        onClick={() => setConfirmDeleteId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

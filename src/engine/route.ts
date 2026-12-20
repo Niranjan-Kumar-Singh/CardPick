@@ -2,8 +2,17 @@ import { getChannelsForMerchant, type MerchantChannelMap } from './channel';
 import { findDestinationByQuery, searchWithIndex, type SearchIndex } from './search';
 import type { CardsData, Channel } from './types';
 
-export type RouteView = 'home' | 'result' | 'browse' | 'cards' | 'settings';
-export type RouteOverlay = 'search' | 'why' | 'card-detail' | 'cheat-sheet' | 'good-to-know' | null;
+export type RouteView = 'home' | 'result' | 'browse' | 'cards' | 'insights' | 'transactions' | 'settings';
+export type RouteOverlay =
+  | 'search'
+  | 'why'
+  | 'card-detail'
+  | 'add-card'
+  | 'log-tx'
+  | 'onboarding'
+  | 'cheat-sheet'
+  | 'good-to-know'
+  | null;
 
 export interface AppRouteState {
   view: RouteView;
@@ -27,6 +36,8 @@ export function getRouteKey(route: AppRouteState): string {
 export function buildRouteUrl(route: AppRouteState): string {
   if (route.view === 'browse') return '/#browse';
   if (route.view === 'cards') return '/#cards';
+  if (route.view === 'insights') return '/#insights';
+  if (route.view === 'transactions') return '/#transactions';
   if (route.view === 'settings') return '/#settings';
 
   if (route.view === 'result' && (route.merchantName || route.categoryId || route.label)) {
@@ -68,6 +79,12 @@ export function parseInitialRoute(
 
   if (viewParam === 'cards' || cleanHash === 'cards') {
     return { view: 'cards', overlay: null };
+  }
+  if (viewParam === 'insights' || cleanHash === 'insights') {
+    return { view: 'insights', overlay: null };
+  }
+  if (viewParam === 'transactions' || cleanHash === 'transactions') {
+    return { view: 'transactions', overlay: null };
   }
   if (viewParam === 'browse' || cleanHash === 'browse') {
     return { view: 'browse', overlay: null };
