@@ -3,7 +3,7 @@ import { getChannelsForMerchant, type MerchantChannelMap } from '../engine/chann
 import { formatShortDate } from '../engine/cycles';
 import { formatPaise, formatRate } from '../engine/format';
 import type { InsightsSummary } from '../engine/ledger';
-import { computeHomePersonalization } from '../engine/personalize';
+import { computeHomePersonalization, getHomeSummaryState } from '../engine/personalize';
 import { rankCards } from '../engine/rank';
 import { getCardAccent } from '../engine/theme';
 import type { CardDef, CardsData, Channel, UserCard } from '../engine/types';
@@ -92,6 +92,7 @@ export function HomeView({
     ? userCards.filter((c) => !c.archivedAt).length
     : data.cards.length;
   const hasActiveCards = enabledSet.size > 0;
+  const summaryState = getHomeSummaryState(activeWalletCount, insightsSummary);
   const personalization = hasActiveCards
     ? computeHomePersonalization(data, userCards, enabledCards, activeCapUsage)
     : null;
@@ -162,7 +163,7 @@ export function HomeView({
         {COPY.home.headlineLine2}
       </h1>
 
-      {activeWalletCount === 0 ? (
+      {summaryState.mode === 'no-cards' ? (
         <button
           type="button"
           class="home-summary-strip"
@@ -170,7 +171,7 @@ export function HomeView({
         >
           <span class="home-summary-strip__left">
             <ChartIcon size={16} />
-            <span>Add a card to start tracking</span>
+            <span>{summaryState.text}</span>
           </span>
           <ChevronRightIcon size={16} />
         </button>
@@ -180,9 +181,9 @@ export function HomeView({
           <button type="button" class="home-summary-strip" onClick={onOpenInsights}>
             <span class="home-summary-strip__left">
               <ChartIcon size={16} />
-              {insightsSummary.totalCycleSpendPaise === 0 ? (
+              {summaryState.mode === 'no-spend' ? (
                 <span>
-                  No spend yet this cycle
+                  {summaryState.text}
                   {insightsSummary.nextOverallDue
                     ? ` · Due ${formatShortDate(insightsSummary.nextOverallDue.dueDate)}`
                     : ''}

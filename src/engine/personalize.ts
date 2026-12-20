@@ -1,7 +1,41 @@
 import { formatRate } from './format';
+import type { InsightsSummary } from './ledger';
 import { rankCards } from './rank';
 import { getCardAccent } from './theme';
 import type { Acceptance, CardDef, CardsData, UserCard } from './types';
+
+export type HomeSummaryMode = 'no-cards' | 'no-spend' | 'has-spend';
+
+export interface HomeSummaryState {
+  mode: HomeSummaryMode;
+  text: string;
+}
+
+export function getHomeSummaryState(
+  activeWalletCount: number,
+  insightsSummary?: InsightsSummary
+): HomeSummaryState {
+  if (activeWalletCount === 0) {
+    return { mode: 'no-cards', text: 'Add a card to start tracking' };
+  }
+  if (!insightsSummary || insightsSummary.totalCycleSpendPaise === 0) {
+    return { mode: 'no-spend', text: 'No spend yet this cycle' };
+  }
+  return { mode: 'has-spend', text: '' };
+}
+
+export function shouldShowBackupReminder(
+  transactionsCount: number,
+  activeUserCards: UserCard[],
+  lastBackupAt?: number,
+  nowMs: number = Date.now()
+): boolean {
+  const hasUserData =
+    transactionsCount > 0 || activeUserCards.some((c) => !c.archivedAt && c.limit > 0);
+  if (!hasUserData) return false;
+  if (!lastBackupAt) return true;
+  return nowMs - lastBackupAt > 30 * 86400 * 1000;
+}
 
 export interface HomeCardDot {
   cardId: string;

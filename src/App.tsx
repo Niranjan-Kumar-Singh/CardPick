@@ -33,7 +33,7 @@ import { shouldAutoLockOnResume, verifyPin } from './engine/crypto';
 import { getStatementCycleForDate, getTodayYmdIST } from './engine/cycles';
 import { formatPaise, rupeesToPaise } from './engine/format';
 import { computeInsightsSummary, deriveLedgerCapUsage } from './engine/ledger';
-import { computeHomePersonalization } from './engine/personalize';
+import { computeHomePersonalization, shouldShowBackupReminder } from './engine/personalize';
 import { rankCards } from './engine/rank';
 import {
   type AppRouteState,
@@ -1066,10 +1066,10 @@ export function App() {
               data={data}
               userCards={userCards}
               insightsSummary={insightsSummary}
-              showBackupReminder={Boolean(
-                (transactions.length > 0 ||
-                  userCards.some((c) => !c.archivedAt && c.limit > 0)) &&
-                  (!state.lastBackupAt || Date.now() - state.lastBackupAt > 30 * 86400 * 1000)
+              showBackupReminder={shouldShowBackupReminder(
+                transactions.length,
+                userCards,
+                state.lastBackupAt
               )}
               privacyMode={Boolean(state.privacyMode)}
               enabledCards={enabledCardsMap}
