@@ -423,7 +423,7 @@ function computeHitWinner(
   category: CategoryDef,
   merchant: MerchantDef | undefined,
   options: SearchOptions
-): SearchHitWinner {
+): SearchHitWinner | undefined {
   const channel: Channel = merchant
     ? getChannelsForMerchant(merchant, options.channelByMerchant).activeChannel
     : 'online';
@@ -436,6 +436,10 @@ function computeHitWinner(
     enabledCardIds: options.enabledCardIds,
     merchantName: merchant?.name,
   });
+
+  if (res.noActiveCards) {
+    return undefined;
+  }
 
   if (res.status === 'avoid') {
     return { short: 'Do not use', rate: 0, accent: '#F43F5E', avoid: true, none: false, channel };

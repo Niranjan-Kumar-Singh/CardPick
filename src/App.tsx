@@ -1263,6 +1263,7 @@ export function App() {
                 setLogInitial(initial);
                 openOverlay('log-tx');
               }}
+              onOpenAddCard={() => openOverlay('add-card')}
               onTogglePin={() => {
                 if (!route.categoryId) return;
                 updateState((prev) => {

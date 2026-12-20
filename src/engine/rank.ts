@@ -48,6 +48,7 @@ export interface RankInput {
 
 export interface RankResult {
   status: 'ok' | 'none' | 'avoid';
+  noActiveCards?: boolean;
   category: CategoryDef;
   channel: Channel;
   amount?: number;
@@ -111,6 +112,26 @@ export function rankCards(input: RankInput): RankResult {
 
   const isEnabled = (cardId: string) =>
     enabledCardIds ? enabledCardIds.has(cardId) : true;
+
+  const activeCards = data.cards.filter((c) => isEnabled(c.id));
+  if (activeCards.length === 0) {
+    return {
+      status: 'none',
+      noActiveCards: true,
+      category,
+      channel,
+      amount,
+      winner: null,
+      backups: [],
+      ranked: [],
+      zeroCards: [],
+      unknownCards: [],
+      allBelowMinTxn: false,
+      headline: 'Add a card to see which one to use',
+      subline: 'Add at least one card to see recommendations and rewards.',
+      perks: [],
+    };
+  }
 
   if (category.avoid) {
     return {

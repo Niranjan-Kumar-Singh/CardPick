@@ -87,6 +87,10 @@ export function HomeView({
   const enabledSet = new Set(
     data.cards.filter((c) => enabledCards[c.id] !== false).map((c) => c.id)
   );
+  const activeWalletCount = userCards
+    ? userCards.filter((c) => !c.archivedAt).length
+    : data.cards.length;
+  const hasActiveCards = enabledSet.size > 0;
 
   // Merge pins and recents into one unique pill row
   const savedPills: SavedDestination[] = [];
@@ -154,26 +158,50 @@ export function HomeView({
         {COPY.home.headlineLine2}
       </h1>
 
-      {insightsSummary && onOpenInsights && (
-        <button type="button" class="home-summary-strip" onClick={onOpenInsights}>
+      {activeWalletCount === 0 ? (
+        <button
+          type="button"
+          class="home-summary-strip"
+          onClick={onOpenAddCard}
+        >
           <span class="home-summary-strip__left">
             <ChartIcon size={16} />
-            <span>
-              This cycle{' '}
-              <AnimatedMoney
-                value={insightsSummary.totalCycleSpendPaise}
-                privacyMode={privacyMode}
-                class="home-summary-strip__amt"
-              />{' '}
-              across {insightsSummary.activeCardsWithSpend}{' '}
-              {insightsSummary.activeCardsWithSpend === 1 ? 'card' : 'cards'}
-              {insightsSummary.nextOverallDue
-                ? ` · Due ${formatShortDate(insightsSummary.nextOverallDue.dueDate)}`
-                : ''}
-            </span>
+            <span>Add a card to start tracking</span>
           </span>
           <ChevronRightIcon size={16} />
         </button>
+      ) : (
+        insightsSummary &&
+        onOpenInsights && (
+          <button type="button" class="home-summary-strip" onClick={onOpenInsights}>
+            <span class="home-summary-strip__left">
+              <ChartIcon size={16} />
+              {insightsSummary.totalCycleSpendPaise === 0 ? (
+                <span>
+                  No spend yet this cycle
+                  {insightsSummary.nextOverallDue
+                    ? ` · Due ${formatShortDate(insightsSummary.nextOverallDue.dueDate)}`
+                    : ''}
+                </span>
+              ) : (
+                <span>
+                  This cycle{' '}
+                  <AnimatedMoney
+                    value={insightsSummary.totalCycleSpendPaise}
+                    privacyMode={privacyMode}
+                    class="home-summary-strip__amt"
+                  />{' '}
+                  across {insightsSummary.activeCardsWithSpend}{' '}
+                  {insightsSummary.activeCardsWithSpend === 1 ? 'card' : 'cards'}
+                  {insightsSummary.nextOverallDue
+                    ? ` · Due ${formatShortDate(insightsSummary.nextOverallDue.dueDate)}`
+                    : ''}
+                </span>
+              )}
+            </span>
+            <ChevronRightIcon size={16} />
+          </button>
+        )
       )}
 
       {savedPills.length > 0 && (
@@ -185,16 +213,18 @@ export function HomeView({
             const ch = merchant
               ? getChannelsForMerchant(merchant, channelByMerchant).activeChannel
               : item.defaultChannel;
-            const res = rankCards({
-              data,
-              categoryId: item.categoryId,
-              channel: ch,
-              usedByCapGroup: activeCapUsage,
-              enabledCardIds: enabledSet,
-              merchantName: item.merchantName,
-            });
-            const win = res.winner;
-            const dotColor = win ? getCardAccent(win.card) : res.status === 'avoid' ? '#F43F5E' : '#6B7189';
+            const res = hasActiveCards
+              ? rankCards({
+                  data,
+                  categoryId: item.categoryId,
+                  channel: ch,
+                  usedByCapGroup: activeCapUsage,
+                  enabledCardIds: enabledSet,
+                  merchantName: item.merchantName,
+                })
+              : null;
+            const win = res?.winner ?? null;
+            const dotColor = win ? getCardAccent(win.card) : res?.status === 'avoid' ? '#F43F5E' : '#6B7189';
 
             return (
               <button
@@ -203,10 +233,12 @@ export function HomeView({
                 class="saved-pill"
                 onClick={() => onSelectSaved(item)}
               >
-                <i class="winner-dot" style={{ background: dotColor }} aria-hidden="true" />
+                {hasActiveCards && (
+                  <i class="winner-dot" style={{ background: dotColor }} aria-hidden="true" />
+                )}
                 <span>
                   {item.label}
-                  {win ? ` · ${formatRate(win.rate)}` : ''}
+                  {hasActiveCards && win ? ` · ${formatRate(win.rate)}` : ''}
                 </span>
               </button>
             );
@@ -224,17 +256,18 @@ export function HomeView({
             const ch =
               pick.channel ??
               (merchant ? getChannelsForMerchant(merchant, channelByMerchant).activeChannel : 'online');
-            const res = merchant
-              ? rankCards({
-                  data,
-                  categoryId: merchant.category,
-                  channel: ch,
-                  usedByCapGroup: activeCapUsage,
-                  enabledCardIds: enabledSet,
-                  merchantName: merchant.name,
-                })
-              : null;
-            const win = res?.winner;
+            const res =
+              hasActiveCards && merchant
+                ? rankCards({
+                    data,
+                    categoryId: merchant.category,
+                    channel: ch,
+                    usedByCapGroup: activeCapUsage,
+                    enabledCardIds: enabledSet,
+                    merchantName: merchant.name,
+                  })
+                : null;
+            const win = res?.winner ?? null;
             const winAccent = win ? getCardAccent(win.card) : undefined;
 
             return (
