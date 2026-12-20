@@ -1067,7 +1067,8 @@ export function App() {
               userCards={userCards}
               insightsSummary={insightsSummary}
               showBackupReminder={Boolean(
-                transactions.length > 0 &&
+                (transactions.length > 0 ||
+                  userCards.some((c) => !c.archivedAt && c.limit > 0)) &&
                   (!state.lastBackupAt || Date.now() - state.lastBackupAt > 30 * 86400 * 1000)
               )}
               privacyMode={Boolean(state.privacyMode)}

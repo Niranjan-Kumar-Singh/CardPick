@@ -325,19 +325,12 @@ export function HomeView({
           )}
         </div>
         {data.cards.length === 0 ? (
-          <div class="empty-state empty-state--compact">
-            <svg width="56" height="56" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-              <rect x="8" y="16" width="48" height="32" rx="7" stroke="currentColor" stroke-opacity="0.35" stroke-width="2.5" />
-              <path d="M8 26h48M18 36h14" stroke="currentColor" stroke-opacity="0.55" stroke-width="2.5" stroke-linecap="round" />
-            </svg>
-            <p class="empty-state__title">No cards added yet</p>
-            <p class="empty-state__sub">Add your cards to see exact recommendations.</p>
-            {onOpenAddCard && (
-              <button type="button" class="btn btn--primary btn--small" onClick={onOpenAddCard}>
-                {COPY.cards.addCard}
-              </button>
-            )}
-          </div>
+          <button type="button" class="home-first-card-tile" onClick={onOpenAddCard}>
+            <span class="home-first-card-tile__title">+ Add your first card</span>
+            <span class="home-first-card-tile__sub">
+              Pick from the catalog or enter your own rules
+            </span>
+          </button>
         ) : (
           <div class="wallet-carousel" role="region" aria-label={COPY.home.walletTitle}>
             {data.cards.map((card) => {

@@ -6,7 +6,7 @@ import { computeLimitGroupUtilisation } from '../engine/ledger';
 import { getCardAccent, triggerHaptic } from '../engine/theme';
 import type { CapDef, CardDef, Transaction, UserCard } from '../engine/types';
 import { CardArt } from './CardArt';
-import { PlusIcon } from './Icons';
+import { AlertIcon, PlusIcon } from './Icons';
 
 interface CardsViewProps {
   userCards: UserCard[];
@@ -46,6 +46,7 @@ export function CardsView({
     transactions.filter((t) => t.cardId === cardId).length;
 
   const utilGroups = computeLimitGroupUtilisation(userCards, transactions);
+  const missingMetaCards = activeWalletCards.filter(needsLimitOrBillingPrompt);
 
   return (
     <div class="cards-view">
@@ -73,6 +74,21 @@ export function CardsView({
         </div>
       ) : (
         <>
+          {missingMetaCards.length > 0 && (
+            <button
+              type="button"
+              class="callout callout--warn cards-missing-banner"
+              onClick={() => onOpenCard(missingMetaCards[0].id)}
+            >
+              <AlertIcon size={16} class="callout__icon" />
+              <span>
+                {missingMetaCards.length}{' '}
+                {missingMetaCards.length === 1 ? 'card needs' : 'cards need'} a limit and billing
+                date
+              </span>
+            </button>
+          )}
+
           {/* Vertical Wallet Stack */}
           <div class="wallet-stack" role="list" aria-label="Wallet stack">
             {activeWalletCards.map((card, idx) => {
@@ -135,15 +151,18 @@ export function CardsView({
                           {maskLast4(card.last4)}
                         </span>
                       )}
-                      {util && util.limitPaise > 0 ? (
+                      {util && util.limitPaise > 0 && (
                         <span class={`wallet-stack__pill tabular ${privacyMode ? 'is-masked' : ''}`}>
                           {Math.round(util.utilisation * 100)}% used · {formatPaise(util.outstandingPaise)}
                         </span>
-                      ) : showPrompt ? (
-                        <span class="wallet-stack__pill wallet-stack__pill--hint">
-                          {COPY.cards.addLimitPrompt}
-                        </span>
-                      ) : null}
+                      )}
+                      {showPrompt && (
+                        <span
+                          class="wallet-stack__needs-dot"
+                          title="Needs limit and billing date"
+                          aria-label="Needs limit and billing date"
+                        />
+                      )}
                       {!card.active && (
                         <span class="wallet-stack__pill wallet-stack__pill--off">Paused</span>
                       )}
