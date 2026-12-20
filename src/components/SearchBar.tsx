@@ -151,6 +151,13 @@ export function SearchSheet({
         ) : isUnmatched ? (
           <div class="search-fallback" role="region" aria-label="Fallback options">
             <div class="fallback-card">
+              <div class="fallback-card__illus" aria-hidden="true">
+                <svg width="48" height="48" viewBox="0 0 64 64" fill="none">
+                  <circle cx="29" cy="29" r="16" stroke="currentColor" stroke-opacity="0.4" stroke-width="2.5" />
+                  <path d="M41 41l12 12" stroke="var(--signal)" stroke-width="3" stroke-linecap="round" />
+                  <path d="M29 22v6M29 33h.01" stroke="currentColor" stroke-opacity="0.65" stroke-width="2.5" stroke-linecap="round" />
+                </svg>
+              </div>
               <p class="fallback-card__msg">{fallbackMessage}</p>
               <button
                 type="button"

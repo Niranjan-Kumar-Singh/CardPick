@@ -7,6 +7,7 @@ import { getUtilisationForCard } from '../engine/ledger';
 import { getNoEarnLabel, rankCards } from '../engine/rank';
 import { getCardAccent, triggerHaptic } from '../engine/theme';
 import type { CardsData, Channel, Transaction, UserCard } from '../engine/types';
+import { AnimatedMoney } from './AnimatedMoney';
 import { BottomSheet } from './BottomSheet';
 import { CardArt } from './CardArt';
 import {
@@ -245,7 +246,22 @@ export function ResultView({
             last4={userCards?.find((u) => u.id === winner.card.id)?.last4}
             privacyMode={privacyMode}
             rateBadge={formatRate(winner.rate)}
-            rewardText={rewardSummary}
+            rewardText={
+              amount ? (
+                <>
+                  {'≈ '}
+                  <AnimatedMoney
+                    value={winner.reward}
+                    unit="rupees"
+                    concise
+                    privacyMode={privacyMode}
+                  />
+                  {' back'}
+                </>
+              ) : (
+                rewardSummary
+              )
+            }
             reasonLine={formatRupeeCopy(winner.reasonLine)}
             capProgress={cap ? { used: cap.used, limit: cap.capSpend } : null}
           />

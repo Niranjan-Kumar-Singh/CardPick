@@ -7,6 +7,7 @@ import { rankCards } from '../engine/rank';
 import { getCardAccent } from '../engine/theme';
 import type { CardDef, CardsData, Channel, UserCard } from '../engine/types';
 import type { SavedDestination } from '../state/storage';
+import { AnimatedMoney } from './AnimatedMoney';
 import { CardArt } from './CardArt';
 import {
   AlertIcon,
@@ -157,9 +158,13 @@ export function HomeView({
         <button type="button" class="home-summary-strip" onClick={onOpenInsights}>
           <span class="home-summary-strip__left">
             <ChartIcon size={16} />
-            <span class={privacyMode ? 'is-masked' : ''}>
+            <span>
               This cycle{' '}
-              <strong class="tabular">{formatPaise(insightsSummary.totalCycleSpendPaise)}</strong>{' '}
+              <AnimatedMoney
+                value={insightsSummary.totalCycleSpendPaise}
+                privacyMode={privacyMode}
+                class="home-summary-strip__amt"
+              />{' '}
               across {insightsSummary.activeCardsWithSpend}{' '}
               {insightsSummary.activeCardsWithSpend === 1 ? 'card' : 'cards'}
               {insightsSummary.nextOverallDue
@@ -284,6 +289,10 @@ export function HomeView({
         </div>
         {data.cards.length === 0 ? (
           <div class="empty-state empty-state--compact">
+            <svg width="56" height="56" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <rect x="8" y="16" width="48" height="32" rx="7" stroke="currentColor" stroke-opacity="0.35" stroke-width="2.5" />
+              <path d="M8 26h48M18 36h14" stroke="currentColor" stroke-opacity="0.55" stroke-width="2.5" stroke-linecap="round" />
+            </svg>
             <p class="empty-state__title">No cards added yet</p>
             <p class="empty-state__sub">Add your cards to see exact recommendations.</p>
             {onOpenAddCard && (

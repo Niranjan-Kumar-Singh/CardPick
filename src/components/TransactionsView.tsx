@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { maskLast4 } from '../engine/cardsModel';
 import { getTodayYmdIST } from '../engine/cycles';
 import { formatPaise } from '../engine/format';
-import { getCardAccent } from '../engine/theme';
+import { getCardAccent, triggerHaptic } from '../engine/theme';
 import type { CategoryDef, Transaction, UserCard } from '../engine/types';
-import { CategoryIcon, PlusIcon, ReceiptIcon } from './Icons';
+import { CategoryIcon, PlusIcon } from './Icons';
 
 interface TransactionsViewProps {
   userCards: UserCard[];
@@ -16,7 +16,14 @@ interface TransactionsViewProps {
   onOpenLogNew: () => void;
 }
 
-const WINDOW_LIMIT = 200;
+const VIRTUAL_THRESHOLD = 200;
+const DAY_ROW_HEIGHT = 32;
+const TX_ROW_HEIGHT = 70;
+const TX_ROW_MISSED_HEIGHT = 86;
+
+type VirtualItem =
+  | { kind: 'day'; key: string; date: string; daySpendPaise: number; top: number; height: number }
+  | { kind: 'tx'; key: string; tx: Transaction; top: number; height: number };
 
 export function TransactionsView({
   userCards,
@@ -31,9 +38,10 @@ export function TransactionsView({
   const [cardFilter, setCardFilter] = useState('all');
   const [catFilter, setCatFilter] = useState('all');
   const [rangeFilter, setRangeFilter] = useState<'all' | '30d' | 'month'>('all');
-  const [visibleLimit, setVisibleLimit] = useState(WINDOW_LIMIT);
   const [swipedTxId, setSwipedTxId] = useState<string | null>(null);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const [scrollWindow, setScrollWindow] = useState({ offset: 0, viewport: 800 });
+  const listRef = useRef<HTMLDivElement>(null);
 
   const cardMap = useMemo(() => new Map(userCards.map((c) => [c.id, c])), [userCards]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
@@ -65,13 +73,14 @@ export function TransactionsView({
       });
   }, [transactions, search, cardFilter, catFilter, rangeFilter, todayYmd, cardMap, catMap]);
 
-  const windowed = filtered.slice(0, visibleLimit);
+  const useVirtual = filtered.length > VIRTUAL_THRESHOLD;
 
-  // Group by day YYYY-MM-DD cleanly
+  // Grouped days for <= 200 items (sticky day headers)
   const groupedDays = useMemo(() => {
+    if (useVirtual) return [];
     const groups: Array<{ date: string; items: Transaction[]; daySpendPaise: number }> = [];
     const byDate = new Map<string, { date: string; items: Transaction[]; daySpendPaise: number }>();
-    for (const tx of windowed) {
+    for (const tx of filtered) {
       let bucket = byDate.get(tx.date);
       if (!bucket) {
         bucket = { date: tx.date, items: [], daySpendPaise: 0 };
@@ -82,7 +91,169 @@ export function TransactionsView({
       if (tx.type === 'spend') bucket.daySpendPaise += tx.amount;
     }
     return groups;
-  }, [windowed]);
+  }, [filtered, useVirtual]);
+
+  // Flat virtual layout for > 200 (incl. 500+) items
+  const virtualLayout = useMemo(() => {
+    if (!useVirtual) return { items: [] as VirtualItem[], totalHeight: 0 };
+    const dayTotals = new Map<string, number>();
+    for (const tx of filtered) {
+      if (tx.type === 'spend') {
+        dayTotals.set(tx.date, (dayTotals.get(tx.date) ?? 0) + tx.amount);
+      }
+    }
+    const items: VirtualItem[] = [];
+    let top = 0;
+    let lastDate = '';
+    for (const tx of filtered) {
+      if (tx.date !== lastDate) {
+        lastDate = tx.date;
+        items.push({
+          kind: 'day',
+          key: `day-${tx.date}`,
+          date: tx.date,
+          daySpendPaise: dayTotals.get(tx.date) ?? 0,
+          top,
+          height: DAY_ROW_HEIGHT,
+        });
+        top += DAY_ROW_HEIGHT;
+      }
+      const missed = tx.type === 'spend' ? Math.max(0, tx.bestReward - tx.rewardEstimate) : 0;
+      const height = missed > 0 ? TX_ROW_MISSED_HEIGHT : TX_ROW_HEIGHT;
+      items.push({ kind: 'tx', key: tx.id, tx, top, height });
+      top += height;
+    }
+    return { items, totalHeight: top };
+  }, [filtered, useVirtual]);
+
+  useEffect(() => {
+    if (!useVirtual) return;
+    const measure = () => {
+      const el = listRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const offset = Math.max(0, -rect.top);
+      setScrollWindow({ offset, viewport: window.innerHeight || 800 });
+    };
+    measure();
+    window.addEventListener('scroll', measure, { passive: true });
+    window.addEventListener('resize', measure, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', measure);
+      window.removeEventListener('resize', measure);
+    };
+  }, [useVirtual, filtered.length]);
+
+  const virtualSlice = useMemo(() => {
+    if (!useVirtual || virtualLayout.items.length === 0) return null;
+    const minTop = Math.max(0, scrollWindow.offset - 360);
+    const maxBottom = scrollWindow.offset + scrollWindow.viewport + 480;
+    const items = virtualLayout.items;
+
+    let startIdx = 0;
+    let lo = 0;
+    let hi = items.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (items[mid].top + items[mid].height < minTop) {
+        lo = mid + 1;
+      } else {
+        startIdx = mid;
+        hi = mid - 1;
+      }
+    }
+
+    let endIdx = items.length;
+    for (let i = startIdx; i < items.length; i++) {
+      if (items[i].top > maxBottom) {
+        endIdx = i;
+        break;
+      }
+    }
+
+    const visible = items.slice(startIdx, endIdx);
+    const topPad = visible[0]?.top ?? 0;
+    const last = visible[visible.length - 1];
+    const bottomPad = last
+      ? Math.max(0, virtualLayout.totalHeight - (last.top + last.height))
+      : 0;
+    return { visible, topPad, bottomPad };
+  }, [useVirtual, virtualLayout, scrollWindow]);
+
+  const renderTxRow = (tx: Transaction) => {
+    const card = cardMap.get(tx.cardId);
+    const cat = catMap.get(tx.categoryId);
+    const accent = card ? getCardAccent(card) : '#3DF2A6';
+    const missed = tx.type === 'spend' ? Math.max(0, tx.bestReward - tx.rewardEstimate) : 0;
+    const isSwiped = swipedTxId === tx.id;
+
+    return (
+      <div
+        key={tx.id}
+        class={`tx-row-wrap ${isSwiped ? 'is-swiped' : ''}`}
+        onTouchStart={(e) => setTouchStartX(e.touches[0]?.clientX ?? null)}
+        onTouchEnd={(e) => {
+          if (touchStartX === null) return;
+          const endX = e.changedTouches[0]?.clientX ?? touchStartX;
+          if (touchStartX - endX > 48) setSwipedTxId(tx.id);
+          else if (endX - touchStartX > 36) setSwipedTxId(null);
+          setTouchStartX(null);
+        }}
+      >
+        <button
+          type="button"
+          class="tx-row"
+          onClick={() => onEditTransaction(tx)}
+        >
+          <span
+            class="quick-row__avatar"
+            style={{
+              background: `color-mix(in srgb, ${accent} 16%, var(--surface))`,
+              borderColor: `color-mix(in srgb, ${accent} 34%, var(--hairline))`,
+              color: `color-mix(in srgb, ${accent} 44%, var(--text))`,
+            }}
+          >
+            <CategoryIcon icon={cat?.icon ?? 'card'} size={18} />
+          </span>
+
+          <span class="tx-row__main">
+            <span class="tx-row__merchant">{tx.merchant}</span>
+            <span class="tx-row__meta">
+              {card?.short ?? tx.cardId}
+              {card?.last4 ? ` ${maskLast4(card.last4)}` : ''}
+              {tx.note ? ` · ${tx.note}` : ''}
+            </span>
+            {missed > 0 && (
+              <span class={`tx-row__missed ${privacyMode ? 'is-masked' : ''}`}>
+                Missed {formatPaise(missed, true)} rewards
+              </span>
+            )}
+          </span>
+
+          <span
+            class={`tx-row__amount tabular ${tx.type !== 'spend' ? 'tx-row__amount--credit' : ''} ${privacyMode ? 'is-masked' : ''}`}
+          >
+            {tx.type === 'spend' ? formatPaise(tx.amount) : `-${formatPaise(tx.amount)}`}
+          </span>
+        </button>
+
+        <div class="tx-row__swipe-actions">
+          <button
+            type="button"
+            class="btn btn--danger btn--compact"
+            aria-label={`Delete ${tx.merchant}`}
+            onClick={() => {
+              triggerHaptic(8);
+              onDeleteTransaction(tx);
+              setSwipedTxId(null);
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div class="transactions-view">
@@ -147,7 +318,10 @@ export function TransactionsView({
 
       {filtered.length === 0 ? (
         <div class="empty-state">
-          <ReceiptIcon size={40} />
+          <svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <path d="M16 12h32v40l-6-4-6 4-4-4-4 4-6-4-6 4V12z" stroke="currentColor" stroke-opacity="0.38" stroke-width="2.5" stroke-linejoin="round" />
+            <path d="M23 24h18M23 32h12" stroke="var(--signal)" stroke-width="2.5" stroke-linecap="round" />
+          </svg>
           <p class="empty-state__title">
             {transactions.length === 0 ? 'No transactions logged yet' : 'No matching entries'}
           </p>
@@ -162,6 +336,27 @@ export function TransactionsView({
             </button>
           )}
         </div>
+      ) : useVirtual && virtualSlice ? (
+        <div ref={listRef} class="tx-virtual-list" data-windowed="true">
+          <div style={{ paddingTop: `${virtualSlice.topPad}px`, paddingBottom: `${virtualSlice.bottomPad}px` }}>
+            {virtualSlice.visible.map((item) =>
+              item.kind === 'day' ? (
+                <div key={item.key} class="tx-day-header tx-day-header--virtual">
+                  <span class="tabular">{item.date}</span>
+                  {item.daySpendPaise > 0 && (
+                    <span class={`tabular ${privacyMode ? 'is-masked' : ''}`}>
+                      {formatPaise(item.daySpendPaise)}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div key={item.key} class="tx-virtual-row-slot">
+                  {renderTxRow(item.tx)}
+                </div>
+              )
+            )}
+          </div>
+        </div>
       ) : (
         <div class="tx-day-groups">
           {groupedDays.map((group) => (
@@ -175,93 +370,9 @@ export function TransactionsView({
                 )}
               </div>
 
-              <div class="tx-day-list">
-                {group.items.map((tx) => {
-                  const card = cardMap.get(tx.cardId);
-                  const cat = catMap.get(tx.categoryId);
-                  const accent = card ? getCardAccent(card) : '#3DF2A6';
-                  const missed = tx.type === 'spend' ? Math.max(0, tx.bestReward - tx.rewardEstimate) : 0;
-                  const isSwiped = swipedTxId === tx.id;
-
-                  return (
-                    <div
-                      key={tx.id}
-                      class={`tx-row-wrap ${isSwiped ? 'is-swiped' : ''}`}
-                      onTouchStart={(e) => setTouchStartX(e.touches[0]?.clientX ?? null)}
-                      onTouchEnd={(e) => {
-                        if (touchStartX === null) return;
-                        const endX = e.changedTouches[0]?.clientX ?? touchStartX;
-                        if (touchStartX - endX > 48) setSwipedTxId(tx.id);
-                        else if (endX - touchStartX > 36) setSwipedTxId(null);
-                        setTouchStartX(null);
-                      }}
-                    >
-                      <button
-                        type="button"
-                        class="tx-row"
-                        onClick={() => onEditTransaction(tx)}
-                      >
-                        <span
-                          class="quick-row__avatar"
-                          style={{
-                            background: `color-mix(in srgb, ${accent} 16%, var(--surface))`,
-                            borderColor: `color-mix(in srgb, ${accent} 34%, var(--hairline))`,
-                            color: `color-mix(in srgb, ${accent} 44%, var(--text))`,
-                          }}
-                        >
-                          <CategoryIcon icon={cat?.icon ?? 'card'} size={18} />
-                        </span>
-
-                        <span class="tx-row__main">
-                          <span class="tx-row__merchant">{tx.merchant}</span>
-                          <span class="tx-row__meta">
-                            {card?.short ?? tx.cardId}
-                            {card?.last4 ? ` ${maskLast4(card.last4)}` : ''}
-                            {tx.note ? ` · ${tx.note}` : ''}
-                          </span>
-                          {missed > 0 && (
-                            <span class={`tx-row__missed ${privacyMode ? 'is-masked' : ''}`}>
-                              Missed {formatPaise(missed, true)} rewards
-                            </span>
-                          )}
-                        </span>
-
-                        <span
-                          class={`tx-row__amount tabular ${tx.type !== 'spend' ? 'tx-row__amount--credit' : ''} ${privacyMode ? 'is-masked' : ''}`}
-                        >
-                          {tx.type === 'spend' ? formatPaise(tx.amount) : `-${formatPaise(tx.amount)}`}
-                        </span>
-                      </button>
-
-                      <div class="tx-row__swipe-actions">
-                        <button
-                          type="button"
-                          class="btn btn--danger btn--compact"
-                          aria-label={`Delete ${tx.merchant}`}
-                          onClick={() => {
-                            onDeleteTransaction(tx);
-                            setSwipedTxId(null);
-                          }}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <div class="tx-day-list">{group.items.map(renderTxRow)}</div>
             </section>
           ))}
-
-          {filtered.length > visibleLimit && (
-            <button
-              type="button"
-              class="btn btn--surface"
-              onClick={() => setVisibleLimit((v) => v + WINDOW_LIMIT)}
-            >
-              Show more ({filtered.length - visibleLimit} remaining)
-            </button>
-          )}
         </div>
       )}
     </div>

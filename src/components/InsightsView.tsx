@@ -4,6 +4,7 @@ import { formatPaise } from '../engine/format';
 import { computeInsightsSummary } from '../engine/ledger';
 import { getCardAccent } from '../engine/theme';
 import type { CategoryDef, Transaction, UserCard } from '../engine/types';
+import { AnimatedMoney } from './AnimatedMoney';
 import { PlusIcon, ReceiptIcon } from './Icons';
 
 interface InsightsViewProps {
@@ -58,23 +59,45 @@ export function InsightsView({
       >
         <div class="kpi-tile">
           <span class="kpi-tile__label">This cycle</span>
-          <span class={`kpi-tile__value tabular ${maskedClass}`}>
-            {formatPaise(insights.totalCycleSpendPaise)}
-          </span>
+          <AnimatedMoney
+            value={insights.totalCycleSpendPaise}
+            privacyMode={privacyMode}
+            class="kpi-tile__value"
+          />
         </div>
         <div class="kpi-tile">
           <span class="kpi-tile__label">Rewards earned</span>
-          <span class={`kpi-tile__value kpi-tile__value--ok tabular ${maskedClass}`}>
-            {formatPaise(insights.totalRewardEarnedPaise, true)}
-          </span>
+          <AnimatedMoney
+            value={insights.totalRewardEarnedPaise}
+            concise
+            privacyMode={privacyMode}
+            class="kpi-tile__value kpi-tile__value--ok"
+          />
         </div>
         <div class="kpi-tile">
           <span class="kpi-tile__label">Rewards missed</span>
-          <span class={`kpi-tile__value ${insights.totalRewardMissedPaise > 0 ? 'kpi-tile__value--warn' : ''} tabular ${maskedClass}`}>
-            {formatPaise(insights.totalRewardMissedPaise, true)}
-          </span>
+          <AnimatedMoney
+            value={insights.totalRewardMissedPaise}
+            concise
+            privacyMode={privacyMode}
+            class={`kpi-tile__value ${insights.totalRewardMissedPaise > 0 ? 'kpi-tile__value--warn' : ''}`}
+          />
         </div>
       </div>
+
+      {transactions.length === 0 && (
+        <div class="empty-state">
+          <svg width="56" height="56" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect x="10" y="12" width="44" height="40" rx="8" stroke="currentColor" stroke-opacity="0.32" stroke-width="2.5" />
+            <path d="M20 40v-8M32 40V26M44 40V20" stroke="var(--signal)" stroke-width="3" stroke-linecap="round" />
+          </svg>
+          <p class="empty-state__title">No spend logged this cycle</p>
+          <p class="empty-state__sub">Log spends to track utilisation, caps and missed rewards.</p>
+          <button type="button" class="btn btn--primary" onClick={onOpenLogNew}>
+            Log your first spend
+          </button>
+        </div>
+      )}
 
       {/* Credit limit utilisation */}
       {insights.utilisationGroups.some((g) => g.limitPaise > 0) && (
@@ -104,7 +127,10 @@ export function InsightsView({
                       role="img"
                       aria-label={`${g.label} utilisation ${pct} percent`}
                     >
-                      <div class="cap-meter__fill" style={{ width: `${pct}%`, background: barColor }} />
+                      <div
+                        class="cap-meter__fill"
+                        style={{ transform: `scaleX(${pct / 100})`, background: barColor }}
+                      />
                     </div>
                     {g.warningMessage && (
                       <p class={`util-warning util-warning--${g.warningLevel}`}>{g.warningMessage}</p>
@@ -146,7 +172,7 @@ export function InsightsView({
                   >
                     <div
                       class="cap-meter__fill"
-                      style={{ width: `${pct}%`, background: getCardAccent(row.card) }}
+                      style={{ transform: `scaleX(${pct / 100})`, background: getCardAccent(row.card) }}
                     />
                   </div>
                   {row.feeWaiverText && <span class="fee-waiver-line">{row.feeWaiverText}</span>}
@@ -175,7 +201,10 @@ export function InsightsView({
                     role="img"
                     aria-label={`${item.category.label} spend ${formatPaise(item.spendPaise)}`}
                   >
-                    <div class="cap-meter__fill" style={{ width: `${pct}%`, background: 'var(--signal)' }} />
+                    <div
+                      class="cap-meter__fill"
+                      style={{ transform: `scaleX(${pct / 100})`, background: 'var(--signal)' }}
+                    />
                   </div>
                 </div>
               );
@@ -198,11 +227,15 @@ export function InsightsView({
               <div class="cycle-bucket-row__bars">
                 <div
                   class="cycle-bar cycle-bar--earned"
-                  style={{ width: `${Math.round((bucket.rewardEarnedPaise / maxCycleBar) * 100)}%` }}
+                  style={{
+                    transform: `scaleX(${Math.max(0.02, bucket.rewardEarnedPaise / maxCycleBar)})`,
+                  }}
                 />
                 <div
                   class="cycle-bar cycle-bar--missed"
-                  style={{ width: `${Math.round((bucket.rewardMissedPaise / maxCycleBar) * 100)}%` }}
+                  style={{
+                    transform: `scaleX(${Math.max(0.02, bucket.rewardMissedPaise / maxCycleBar)})`,
+                  }}
                 />
               </div>
               <span class={`cycle-bucket-row__nums tabular ${maskedClass}`}>

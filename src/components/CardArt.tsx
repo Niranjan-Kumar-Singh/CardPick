@@ -1,3 +1,4 @@
+import { type ComponentChildren } from 'preact';
 import { useRef } from 'preact/hooks';
 import { maskLast4 } from '../engine/cardsModel';
 import { getCardAccent } from '../engine/theme';
@@ -10,7 +11,7 @@ interface CardArtProps {
   last4?: string;
   privacyMode?: boolean;
   rateBadge?: string;
-  rewardText?: string;
+  rewardText?: ComponentChildren;
   reasonLine?: string;
   capProgress?: { used: number; limit: number } | null;
 }
@@ -181,7 +182,10 @@ export function CardArt({
 
       {capProgress && (
         <div class="card-art__cap-track" aria-hidden="true">
-          <div class="card-art__cap-fill" style={{ width: `${capPct}%` }} />
+          <div
+            class="card-art__cap-fill"
+            style={{ transform: `scaleX(${capPct / 100})` }}
+          />
         </div>
       )}
     </div>
