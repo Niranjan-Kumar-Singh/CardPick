@@ -3,6 +3,7 @@ import { getChannelsForMerchant, type MerchantChannelMap } from '../engine/chann
 import { formatShortDate } from '../engine/cycles';
 import { formatPaise, formatRate } from '../engine/format';
 import type { InsightsSummary } from '../engine/ledger';
+import { computeHomePersonalization } from '../engine/personalize';
 import { rankCards } from '../engine/rank';
 import { getCardAccent } from '../engine/theme';
 import type { CardDef, CardsData, Channel, UserCard } from '../engine/types';
@@ -91,6 +92,9 @@ export function HomeView({
     ? userCards.filter((c) => !c.archivedAt).length
     : data.cards.length;
   const hasActiveCards = enabledSet.size > 0;
+  const personalization = hasActiveCards
+    ? computeHomePersonalization(data, userCards, enabledCards, activeCapUsage)
+    : null;
 
   // Merge pins and recents into one unique pill row
   const savedPills: SavedDestination[] = [];
@@ -360,15 +364,23 @@ export function HomeView({
         )}
       </section>
 
-      <p class="home-memory-line">
-        <span class="memory-dots" aria-hidden="true">
-          <i style={{ background: '#C6F432' }} title="GoldX" />
-          <i style={{ background: '#3DF2A6' }} title="Power+" />
-          <i style={{ background: '#FF7A45' }} title="Millennia" />
-          <i style={{ background: '#FF5FA2' }} title="Axis" />
-        </span>
-        <span>{COPY.home.memoryLine}</span>
-      </p>
+      {personalization && (
+        <div class="home-memory-block">
+          <p class="home-memory-text">{personalization.memoryLine}</p>
+          {personalization.dots.length > 1 && (
+            <div class="memory-dots-labeled" aria-label="Active cards best categories">
+              {personalization.dots.map((dot) => (
+                <span key={dot.cardId} class="memory-dot-chip">
+                  <i style={{ background: dot.accent }} aria-hidden="true" />
+                  <span>
+                    {dot.short}: {dot.bestCategory}
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {showInstallHint && (
         <div class="install-banner" role="region" aria-label={COPY.settings.installTitle}>

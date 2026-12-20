@@ -414,7 +414,8 @@ export function buildSearchIndex(data: CardsData, searchData?: SearchData): Sear
       'That is a payment app, not a shop. Tell me what you are paying for, for example groceries, a bill or a friend.',
     fallbackMessage:
       searchData?.fallback?.message ?? "I don't know this one yet. Pick what it is and I will remember it.",
-    defaultCardHint: searchData?.fallback?.default_card_hint ?? 'When unsure, GoldX.',
+    defaultCardHint:
+      searchData?.fallback?.default_card_hint ?? 'When unsure, check your everyday card.',
   };
 }
 

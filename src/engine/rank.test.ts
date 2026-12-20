@@ -523,7 +523,7 @@ describe('Round 3 search accuracy fixes', () => {
 
   it('7. zero-earning results never use "Bank" as the card name and Abroad shows forex advice', () => {
     expect(getNoEarnLabel('fuel_other')).toBe('No card earns here. Pay by bank UPI.');
-    expect(getNoEarnLabel('international')).toBe('No card earns. Use Millennia or GoldX to avoid forex fees.');
+    expect(getNoEarnLabel('international')).toBe('No card earns here. Check forex fees before paying.');
 
     const petrolHit = searchWithIndex(searchIndex, 'petrol').hits[0];
     expect(petrolHit?.winner?.none).toBe(true);
@@ -531,7 +531,7 @@ describe('Round 3 search accuracy fixes', () => {
 
     const dubaiHit = searchWithIndex(searchIndex, 'dubai').hits[0];
     expect(dubaiHit?.winner?.none).toBe(true);
-    expect(dubaiHit?.winner?.short).toBe('No card earns. Use Millennia or GoldX to avoid forex fees.');
+    expect(dubaiHit?.winner?.short).toBe('No card earns here. Check forex fees before paying.');
   });
 
   it('covered Round 3 previously-unmatched words resolve cleanly', () => {

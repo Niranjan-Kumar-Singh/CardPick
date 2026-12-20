@@ -33,6 +33,7 @@ import { shouldAutoLockOnResume, verifyPin } from './engine/crypto';
 import { getStatementCycleForDate, getTodayYmdIST } from './engine/cycles';
 import { formatPaise, rupeesToPaise } from './engine/format';
 import { computeInsightsSummary, deriveLedgerCapUsage } from './engine/ledger';
+import { computeHomePersonalization } from './engine/personalize';
 import { rankCards } from './engine/rank';
 import {
   type AppRouteState,
@@ -557,6 +558,12 @@ export function App() {
     if (!data) return undefined;
     return computeInsightsSummary(userCards, transactions, data.categories);
   }, [data, userCards, transactions]);
+
+  const homePersonalization = useMemo(
+    () =>
+      data ? computeHomePersonalization(data, userCards, enabledCardsMap, activeCapUsage) : null,
+    [data, userCards, enabledCardsMap, activeCapUsage]
+  );
 
   const searchIndex = useMemo(
     () => (data ? buildSearchIndex(data, searchData) : null),
@@ -1189,20 +1196,26 @@ export function App() {
                   </svg>
                 </div>
                 <p class="fallback-card__msg">{searchIndex?.fallbackMessage}</p>
-                <button
-                  type="button"
-                  class="fallback-guess-btn"
-                  onClick={() => handlePickBestGuess(route.label!, route.channel ?? 'online')}
-                >
-                  <span class="fallback-guess-btn__top">
-                    <span class="fallback-guess-btn__badge">{COPY.search.bestGuessLabel}</span>
-                    <span class="fallback-guess-btn__rate tabular">
-                      <i class="winner-dot" style={{ background: '#c6f432' }} aria-hidden="true" />
-                      {COPY.search.bestGuessValue}
+                {homePersonalization && (
+                  <button
+                    type="button"
+                    class="fallback-guess-btn"
+                    onClick={() => handlePickBestGuess(route.label!, route.channel ?? 'online')}
+                  >
+                    <span class="fallback-guess-btn__top">
+                      <span class="fallback-guess-btn__badge">{COPY.search.bestGuessLabel}</span>
+                      <span class="fallback-guess-btn__rate tabular">
+                        <i
+                          class="winner-dot"
+                          style={{ background: homePersonalization.bestGuess.accent }}
+                          aria-hidden="true"
+                        />
+                        {homePersonalization.bestGuess.title}
+                      </span>
                     </span>
-                  </span>
-                  <span class="fallback-guess-btn__sub">{COPY.search.bestGuessSub}</span>
-                </button>
+                    <span class="fallback-guess-btn__sub">{homePersonalization.bestGuess.subtitle}</span>
+                  </button>
+                )}
                 <p class="fallback-card__hint">{COPY.search.pickCategoryHint}</p>
                 <div class="fallback-chips">
                   {fallbackCategories.map((cat) => (
@@ -1458,6 +1471,7 @@ export function App() {
           searchIndex?.fallbackMessage ??
           "I don't know this one yet. Pick what it is and I will remember it."
         }
+        bestGuess={homePersonalization?.bestGuess ?? null}
         onSelectHit={handleSelectHit}
         onPickFallbackCategory={handlePickFallbackCategory}
         onPickPaymentAppCategory={(cat) => handleSelectCategory(cat)}

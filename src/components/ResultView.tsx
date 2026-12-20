@@ -150,10 +150,10 @@ export function ResultView({
     if (winner.card.acceptance === 'limited') {
       warnings.push(COPY.result.warnings.amex);
     }
-    if (winner.card.id === 'millennia' || winner.card.id === 'power') {
+    if (winner.card.notes.some((n) => n.toLowerCase().includes('minimum due'))) {
       warnings.push(COPY.result.warnings.idfcMinDue);
     }
-    if (isUpi || winner.card.id === 'goldx_upi') {
+    if (isUpi || winner.card.acceptance === 'upi_only') {
       warnings.push(COPY.result.warnings.upiMerchantOnly);
     }
     const minReq = winner.rule.min_txn ?? winner.card.min_txn;
