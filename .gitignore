@@ -4,3 +4,6 @@ dist/
 .DS_Store
 *_PROMPT.md
 docs/screenshots/
+client_secret*.json
+.env.local
+.env.*.local

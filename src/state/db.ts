@@ -1,4 +1,9 @@
 import type { CapAdjustmentEntry, Transaction, UserCard } from '../engine/types';
+import {
+  sanitizeCapAdjustment,
+  sanitizeTransaction,
+  sanitizeUserCard,
+} from '../engine/validate';
 
 export const DB_NAME = 'cardpick-db';
 export const DB_SCHEMA_VERSION = 2;
@@ -94,38 +99,55 @@ export async function isDbInitialized(): Promise<boolean> {
   }
 }
 
+function sanitizeDbSnapshot(raw: {
+  cards?: unknown[];
+  transactions?: unknown[];
+  capAdjustments?: unknown[];
+}): DbSnapshot {
+  const cleanCards: UserCard[] = [];
+  for (const c of raw.cards ?? []) {
+    const valid = sanitizeUserCard(c);
+    if (valid) cleanCards.push(valid);
+  }
+  const cleanTx: Transaction[] = [];
+  for (const t of raw.transactions ?? []) {
+    const valid = sanitizeTransaction(t);
+    if (valid) cleanTx.push(valid);
+  }
+  const cleanAdj: CapAdjustmentEntry[] = [];
+  for (const a of raw.capAdjustments ?? []) {
+    const valid = sanitizeCapAdjustment(a);
+    if (valid) cleanAdj.push(valid);
+  }
+  return {
+    schema_version: DB_SCHEMA_VERSION,
+    cards: cleanCards,
+    transactions: cleanTx,
+    capAdjustments: cleanAdj,
+  };
+}
+
 export async function loadDbSnapshot(): Promise<DbSnapshot> {
   if (!hasIndexedDb()) {
-    return {
-      schema_version: DB_SCHEMA_VERSION,
-      cards: [...memoryDb.cards],
-      transactions: [...memoryDb.transactions],
-      capAdjustments: [...memoryDb.capAdjustments],
-    };
+    return sanitizeDbSnapshot(memoryDb);
   }
 
   try {
     const db = await openDb();
     const tx = db.transaction(['cards', 'transactions', 'capAdjustments'], 'readonly');
     const [cards, transactions, capAdjustments] = await Promise.all([
-      reqToPromise<UserCard[]>(tx.objectStore('cards').getAll()),
-      reqToPromise<Transaction[]>(tx.objectStore('transactions').getAll()),
-      reqToPromise<CapAdjustmentEntry[]>(tx.objectStore('capAdjustments').getAll()),
+      reqToPromise<unknown[]>(tx.objectStore('cards').getAll()),
+      reqToPromise<unknown[]>(tx.objectStore('transactions').getAll()),
+      reqToPromise<unknown[]>(tx.objectStore('capAdjustments').getAll()),
     ]);
     db.close();
-    return {
-      schema_version: DB_SCHEMA_VERSION,
+    return sanitizeDbSnapshot({
       cards: cards ?? [],
       transactions: transactions ?? [],
       capAdjustments: capAdjustments ?? [],
-    };
+    });
   } catch {
-    return {
-      schema_version: DB_SCHEMA_VERSION,
-      cards: [...memoryDb.cards],
-      transactions: [...memoryDb.transactions],
-      capAdjustments: [...memoryDb.capAdjustments],
-    };
+    return sanitizeDbSnapshot(memoryDb);
   }
 }
 

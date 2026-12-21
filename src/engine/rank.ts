@@ -47,7 +47,7 @@ export interface RankInput {
 }
 
 export interface RankResult {
-  status: 'ok' | 'none' | 'avoid';
+  status: 'ok' | 'none' | 'avoid' | 'not_found';
   category: CategoryDef;
   channel: Channel;
   amount?: number;
@@ -106,7 +106,27 @@ export function rankCards(input: RankInput): RankResult {
 
   const category = data.categories.find((c) => c.id === categoryId);
   if (!category) {
-    throw new Error(`Unknown category: ${categoryId}`);
+    return {
+      status: 'not_found',
+      category: {
+        id: categoryId || 'unknown',
+        label: 'Not found',
+        group: 'Unknown',
+        icon: 'card',
+        rates: {},
+      },
+      channel,
+      amount,
+      winner: null,
+      backups: [],
+      ranked: [],
+      zeroCards: [],
+      unknownCards: [],
+      allBelowMinTxn: false,
+      headline: 'Not found',
+      subline: 'This category is unavailable. Try another search or pick from Browse.',
+      perks: [],
+    };
   }
 
   const isEnabled = (cardId: string) =>

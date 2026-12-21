@@ -1,5 +1,15 @@
 import type { CapUsageMap, CardResetDays } from '../engine/caps';
 import type { Channel } from '../engine/types';
+import {
+  sanitizeAppLock,
+  sanitizeCapUsageMap,
+  sanitizeChannelMap,
+  sanitizeCustomAliases,
+  sanitizeEnabledCards,
+  sanitizeResetDays,
+  sanitizeSavedDestinationList,
+  sanitizeStringArray,
+} from '../engine/validate';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -76,26 +86,18 @@ export function loadState(cardIds: string[]): PersistedState {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
-    if (parsed.version !== 1) return fallback;
+    if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) return fallback;
 
     return {
       version: 1,
-      enabledCards: { ...fallback.enabledCards, ...(parsed.enabledCards ?? {}) },
-      capUsage: parsed.capUsage ?? {},
-      resetDays: { ...fallback.resetDays, ...(parsed.resetDays ?? {}) },
-      channelByMerchant:
-        parsed.channelByMerchant && typeof parsed.channelByMerchant === 'object'
-          ? parsed.channelByMerchant
-          : {},
-      recents: Array.isArray(parsed.recents) ? parsed.recents.slice(0, 8) : [],
-      pins: Array.isArray(parsed.pins) ? parsed.pins : [],
-      customAliases:
-        parsed.customAliases && typeof parsed.customAliases === 'object'
-          ? (parsed.customAliases as Record<string, string>)
-          : {},
-      unmatchedSearches: Array.isArray(parsed.unmatchedSearches)
-        ? parsed.unmatchedSearches.filter((s): s is string => typeof s === 'string').slice(0, 50)
-        : [],
+      enabledCards: sanitizeEnabledCards(parsed.enabledCards, fallback.enabledCards),
+      capUsage: sanitizeCapUsageMap(parsed.capUsage),
+      resetDays: sanitizeResetDays(parsed.resetDays, fallback.resetDays),
+      channelByMerchant: sanitizeChannelMap(parsed.channelByMerchant),
+      recents: sanitizeSavedDestinationList(parsed.recents, 8),
+      pins: sanitizeSavedDestinationList(parsed.pins),
+      customAliases: sanitizeCustomAliases(parsed.customAliases),
+      unmatchedSearches: sanitizeStringArray(parsed.unmatchedSearches, 50),
       theme:
         parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
           ? parsed.theme
@@ -103,19 +105,33 @@ export function loadState(cardIds: string[]): PersistedState {
       installHintDismissed: Boolean(parsed.installHintDismissed),
       onboardingDone: Boolean(parsed.onboardingDone),
       privacyMode: Boolean(parsed.privacyMode),
-      lastBackupAt: typeof parsed.lastBackupAt === 'number' ? parsed.lastBackupAt : undefined,
-      lastOpenedAt: typeof parsed.lastOpenedAt === 'number' ? parsed.lastOpenedAt : undefined,
-      appLock:
-        parsed.appLock &&
-        typeof parsed.appLock === 'object' &&
-        typeof parsed.appLock.hashHex === 'string' &&
-        typeof parsed.appLock.saltHex === 'string'
-          ? parsed.appLock
+      lastBackupAt:
+        typeof parsed.lastBackupAt === 'number' && Number.isFinite(parsed.lastBackupAt)
+          ? parsed.lastBackupAt
           : undefined,
+      lastOpenedAt:
+        typeof parsed.lastOpenedAt === 'number' && Number.isFinite(parsed.lastOpenedAt)
+          ? parsed.lastOpenedAt
+          : undefined,
+      appLock: sanitizeAppLock(parsed.appLock),
     };
   } catch {
     return fallback;
   }
+}
+
+export function resetViewStateOnly(): PersistedState {
+  const cur = loadState([]);
+  const cleared: PersistedState = {
+    ...cur,
+    pins: [],
+    recents: [],
+    customAliases: {},
+    unmatchedSearches: [],
+    channelByMerchant: {},
+  };
+  saveState(cleared);
+  return cleared;
 }
 
 export function saveState(state: PersistedState): void {

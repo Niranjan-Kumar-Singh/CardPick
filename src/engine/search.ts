@@ -437,6 +437,9 @@ function computeHitWinner(
     merchantName: merchant?.name,
   });
 
+  if (res.status === 'not_found') {
+    return { short: 'Not found', rate: 0, accent: '#6B7189', avoid: false, none: true, channel };
+  }
   if (res.status === 'avoid') {
     return { short: 'Do not use', rate: 0, accent: '#F43F5E', avoid: true, none: false, channel };
   }

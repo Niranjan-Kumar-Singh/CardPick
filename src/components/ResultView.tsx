@@ -224,6 +224,18 @@ export function ResultView({
       </div>
 
       {/* 2. Hero card art with attached thin cap meter bar */}
+      {result.status === 'not_found' && (
+        <div class="state-card state-card--none" role="status">
+          <h2 class="state-card__title">{result.headline}</h2>
+          <p class="state-card__body">{result.subline}</p>
+          <div class="result-actions" style={{ marginTop: '12px' }}>
+            <button type="button" class="btn btn--primary" onClick={onBackHome}>
+              Back home
+            </button>
+          </div>
+        </div>
+      )}
+
       {result.status === 'avoid' && (
         <div class="state-card state-card--avoid" role="status">
           <h2 class="state-card__title">{result.headline}</h2>
@@ -282,6 +294,7 @@ export function ResultView({
       )}
 
       {/* 3. Card or UPI segmented pill + amount field on one row + scrolling chips */}
+      {result.status !== 'not_found' && (
       <div class="result-controls" aria-label="Payment method and amount">
         <div class="controls-row">
           <div class="segmented" role="group" aria-label="Payment channel">
@@ -344,6 +357,7 @@ export function ResultView({
           ))}
         </div>
       </div>
+      )}
 
       {/* 4. "Also works" swipeable row of backup mini-cards */}
       {result.backups.length > 0 && (
@@ -412,6 +426,7 @@ export function ResultView({
       )}
 
       {/* 6. "Why this card?" + "Log this spend" */}
+      {result.status !== 'not_found' && (
       <div class="result-actions">
         <button type="button" class="btn btn--surface" onClick={onOpenWhy}>
           {COPY.result.whyButton}
@@ -436,6 +451,7 @@ export function ResultView({
           </button>
         )}
       </div>
+      )}
 
       <BottomSheet
         open={whyOpen}
