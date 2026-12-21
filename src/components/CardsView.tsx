@@ -7,6 +7,8 @@ import { getCardAccent, triggerHaptic } from '../engine/theme';
 import type { CapDef, CardDef, Transaction, UserCard } from '../engine/types';
 import { CardArt } from './CardArt';
 import { PlusIcon } from './Icons';
+import { SyncStatusChip } from './SyncComponents';
+import type { SyncStatus } from '../engine/types';
 
 interface CardsViewProps {
   userCards: UserCard[];
@@ -15,6 +17,11 @@ interface CardsViewProps {
   transactions: Transaction[];
   activeCapUsage: Record<string, number>;
   privacyMode?: boolean;
+  syncEnabled?: boolean;
+  syncStatus?: SyncStatus;
+  lastSyncedAt?: number;
+  onSyncRetry?: () => void;
+  onSyncReconnect?: () => void;
   onOpenCard: (cardId: string) => void;
   onOpenAddCard: () => void;
   onUpdateCard: (card: UserCard) => void;
@@ -30,6 +37,11 @@ export function CardsView({
   transactions,
   activeCapUsage,
   privacyMode = false,
+  syncEnabled = false,
+  syncStatus = 'idle',
+  lastSyncedAt,
+  onSyncRetry,
+  onSyncReconnect,
   onOpenCard,
   onOpenAddCard,
   onUpdateCard,
@@ -56,6 +68,18 @@ export function CardsView({
           <span>{COPY.cards.addCard}</span>
         </button>
       </div>
+
+      {syncEnabled && (
+        <div class="cards-sync-bar">
+          <SyncStatusChip
+            status={syncStatus}
+            lastSyncedAt={lastSyncedAt}
+            compact
+            onRetry={onSyncRetry}
+            onReconnect={onSyncReconnect}
+          />
+        </div>
+      )}
 
       {activeWalletCards.length === 0 ? (
         <div class="empty-state">

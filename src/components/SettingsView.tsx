@@ -20,24 +20,35 @@ import type {
   CapAdjustmentEntry,
   CategoryDef,
   MetaDef,
+  SyncStatus,
   Transaction,
   UserCard,
 } from '../engine/types';
+import { isRegisteredGoogleOrigin } from '../engine/googleAuth';
 import type { AppLockConfig, PersistedState, ThemeMode } from '../state/storage';
 import { BottomSheet } from './BottomSheet';
 import {
   AlertIcon,
   ChevronRightIcon,
   ClearIcon,
+  CloudIcon,
   CopyIcon,
   DownloadIcon,
   EyeOffIcon,
   InfoIcon,
   LockIcon,
   MoonIcon,
+  RefreshIcon,
   SunIcon,
+  TrashIcon,
+  UndoIcon,
   UploadIcon,
 } from './Icons';
+import {
+  GoogleSignInButton,
+  SyncStatusChip,
+  formatSyncTimestamp,
+} from './SyncComponents';
 
 export type StoragePersistStatus = 'unknown' | 'granted' | 'denied';
 
@@ -65,6 +76,19 @@ interface SettingsViewProps {
   onImportFullBackup: (payload: CardPickBackupPayload) => void;
   onBackupCompleted: () => void;
   onDeleteAlias: (word: string) => void;
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  syncNotice: string | null;
+  syncBusy: boolean;
+  hasPreSyncUndo: boolean;
+  preSyncCreatedAt?: number;
+  onStartGoogleSignIn: () => void;
+  onReconnectGoogle: () => void;
+  onSyncNow: () => void;
+  onToggleDriveEncryption: () => void;
+  onRequestSignOut: () => void;
+  onRequestDeleteDriveBackup: () => void;
+  onUndoLastSync: () => void;
 }
 
 export function SettingsView({
@@ -91,7 +115,22 @@ export function SettingsView({
   onImportFullBackup,
   onBackupCompleted,
   onDeleteAlias,
+  syncStatus,
+  syncError,
+  syncNotice,
+  syncBusy,
+  hasPreSyncUndo,
+  preSyncCreatedAt,
+  onStartGoogleSignIn,
+  onReconnectGoogle,
+  onSyncNow,
+  onToggleDriveEncryption,
+  onRequestSignOut,
+  onRequestDeleteDriveBackup,
+  onUndoLastSync,
 }: SettingsViewProps) {
+  const originSupported = isRegisteredGoogleOrigin();
+  const syncMeta = state.sync;
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<BackupPreview | null>(null);
   const [unmatchedStatus, setUnmatchedStatus] = useState<string | null>(null);
@@ -410,8 +449,162 @@ export function SettingsView({
 
         <p class="privacy-statement">
           Your data stays on this phone unless you turn on Google sync. Then it is saved only to
-          your own Google Drive, never to our servers.
+          your own Google Drive, never to our servers.{' '}
+          <a href="/privacy.html" target="_blank" rel="noopener noreferrer">
+            Privacy policy
+          </a>
         </p>
+      </section>
+
+      {/* Back up and sync with Google */}
+      <section class="settings-group" aria-labelledby="google-sync-heading">
+        <h2 id="google-sync-heading" class="section-heading">
+          Back up and sync with Google
+        </h2>
+
+        <div class="security-card sync-card">
+          {!originSupported ? (
+            <>
+              <div class="callout callout--warn" role="status">
+                <AlertIcon size={16} class="callout__icon" />
+                <span>Sign-in is not available on this address</span>
+              </div>
+              <p class="settings-note" style={{ margin: 0 }}>
+                Open CardPick on the main app address to connect Google Drive backup and sync. Your
+                local cards and offline features continue to work normally here.
+              </p>
+            </>
+          ) : !syncMeta?.enabled ? (
+            <>
+              <div class="security-card__head">
+                <span class="list-row__left">
+                  <CloudIcon size={17} />
+                  <strong>Sync between devices (optional)</strong>
+                </span>
+              </div>
+              <p class="settings-note" style={{ margin: 0 }}>
+                Saves <code>cardpick-backup.json</code> inside a hidden app folder in your own
+                Google Drive. CardPick runs no servers and never sees your data.
+              </p>
+              <GoogleSignInButton
+                onClick={onStartGoogleSignIn}
+                busy={syncBusy}
+              />
+              {syncError && (
+                <p class="util-warning util-warning--strong" role="alert">
+                  {syncError}
+                </p>
+              )}
+              {syncNotice && (
+                <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+                  {syncNotice}
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <div class="sync-account-row">
+                <div class="sync-account-row__info">
+                  <span class="sync-account-row__email">
+                    {syncMeta.email ?? 'Signed in with Google'}
+                  </span>
+                  <span class="sync-account-row__time tabular">
+                    Last synced: {formatSyncTimestamp(syncMeta.lastSyncedAt)}
+                  </span>
+                </div>
+                <SyncStatusChip
+                  status={syncStatus}
+                  lastSyncedAt={syncMeta.lastSyncedAt}
+                  onRetry={onSyncNow}
+                  onReconnect={onReconnectGoogle}
+                />
+              </div>
+
+              <div class="sync-setting-row">
+                <span class="list-row__left">
+                  <LockIcon size={16} />
+                  <span>
+                    Encryption: <strong>{syncMeta.encrypted ? 'On (AES-GCM)' : 'Off'}</strong>
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  class="btn btn--surface btn--compact"
+                  disabled={syncBusy}
+                  onClick={onToggleDriveEncryption}
+                >
+                  {syncMeta.encrypted ? 'Turn off' : 'Turn on'}
+                </button>
+              </div>
+
+              {syncError && (
+                <div class="callout callout--warn" role="alert">
+                  <AlertIcon size={16} class="callout__icon" />
+                  <span>{syncError}</span>
+                </div>
+              )}
+
+              {syncNotice && (
+                <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+                  {syncNotice}
+                </p>
+              )}
+
+              <div class="sync-actions-grid">
+                <button
+                  type="button"
+                  class="btn btn--primary btn--compact"
+                  disabled={syncBusy || syncStatus === 'syncing'}
+                  onClick={onSyncNow}
+                >
+                  <RefreshIcon size={15} class={syncStatus === 'syncing' ? 'sync-spin' : undefined} />
+                  <span>{syncStatus === 'syncing' ? 'Syncing...' : 'Sync now'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="btn btn--surface btn--compact"
+                  disabled={syncBusy}
+                  onClick={onRequestSignOut}
+                >
+                  <span>Sign out</span>
+                </button>
+              </div>
+
+              {hasPreSyncUndo && (
+                <button
+                  type="button"
+                  class="btn btn--surface btn--compact sync-full-btn"
+                  disabled={syncBusy}
+                  onClick={onUndoLastSync}
+                >
+                  <UndoIcon size={15} />
+                  <span>
+                    Undo last sync
+                    {preSyncCreatedAt ? ` (before ${formatSyncTimestamp(preSyncCreatedAt)})` : ''}
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                class="sync-danger-link"
+                disabled={syncBusy}
+                onClick={onRequestDeleteDriveBackup}
+              >
+                <TrashIcon size={14} />
+                <span>Delete my Drive backup</span>
+              </button>
+            </>
+          )}
+
+          <p class="sync-privacy-footer">
+            No analytics or tracking.{' '}
+            <a href="/privacy.html" target="_blank" rel="noopener noreferrer">
+              Read Privacy Policy
+            </a>
+          </p>
+        </div>
       </section>
 
       {/* Theme */}

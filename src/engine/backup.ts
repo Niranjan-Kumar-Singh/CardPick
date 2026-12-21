@@ -1,13 +1,16 @@
 import { paiseToRupees } from './format';
-import type { CapAdjustmentEntry, CategoryDef, Transaction, UserCard } from './types';
+import type { CapAdjustmentEntry, CategoryDef, SyncTombstone, Transaction, UserCard } from './types';
 import type { PersistedState } from '../state/storage';
 
 export interface CardPickBackupPayload {
   schema_version: 2;
   exportedAt: number;
+  updatedAt?: number;
+  deviceId?: string;
   cards: UserCard[];
   transactions: Transaction[];
   capAdjustments: CapAdjustmentEntry[];
+  tombstones?: SyncTombstone[];
   settings: Partial<PersistedState>;
 }
 
@@ -24,14 +27,26 @@ export function buildBackupPayload(input: {
   cards: UserCard[];
   transactions: Transaction[];
   capAdjustments: CapAdjustmentEntry[];
+  tombstones?: SyncTombstone[];
+  deviceId?: string;
   settings: PersistedState;
 }): CardPickBackupPayload {
+  const now = Date.now();
   return {
     schema_version: 2,
-    exportedAt: Date.now(),
-    cards: input.cards,
-    transactions: input.transactions,
-    capAdjustments: input.capAdjustments,
+    exportedAt: now,
+    updatedAt: now,
+    deviceId: input.deviceId ?? input.settings.sync?.deviceId,
+    cards: input.cards.map((c) => ({ ...c, updatedAt: c.updatedAt || c.createdAt || now })),
+    transactions: input.transactions.map((t) => ({
+      ...t,
+      updatedAt: t.updatedAt || t.createdAt || now,
+    })),
+    capAdjustments: input.capAdjustments.map((a) => ({
+      ...a,
+      updatedAt: a.updatedAt || now,
+    })),
+    tombstones: input.tombstones ?? [],
     settings: {
       theme: input.settings.theme,
       pins: input.settings.pins,

@@ -1,5 +1,5 @@
 import type { CapUsageMap, CardResetDays } from '../engine/caps';
-import type { Channel } from '../engine/types';
+import type { Channel, SyncSettingsMeta } from '../engine/types';
 import {
   sanitizeAppLock,
   sanitizeCapUsageMap,
@@ -44,6 +44,45 @@ export interface PersistedState {
   lastBackupAt?: number;
   lastOpenedAt?: number;
   appLock?: AppLockConfig;
+  sync?: SyncSettingsMeta;
+}
+
+export function defaultDeviceId(): string {
+  try {
+    if (typeof globalThis.crypto?.randomUUID === 'function') {
+      return `dev_${globalThis.crypto.randomUUID().slice(0, 12)}`;
+    }
+  } catch {
+    // Ignore
+  }
+  return `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function sanitizeSyncMeta(raw: unknown): SyncSettingsMeta | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const deviceId =
+    typeof r.deviceId === 'string' && r.deviceId.trim().length > 0
+      ? r.deviceId.trim()
+      : defaultDeviceId();
+  return {
+    enabled: Boolean(r.enabled),
+    email: typeof r.email === 'string' && r.email.trim().length > 0 ? r.email.trim() : undefined,
+    lastSyncedAt:
+      typeof r.lastSyncedAt === 'number' && Number.isFinite(r.lastSyncedAt)
+        ? r.lastSyncedAt
+        : undefined,
+    encrypted: Boolean(r.encrypted),
+    remoteFileId:
+      typeof r.remoteFileId === 'string' && r.remoteFileId.trim().length > 0
+        ? r.remoteFileId.trim()
+        : undefined,
+    remoteModifiedTime:
+      typeof r.remoteModifiedTime === 'string' && r.remoteModifiedTime.trim().length > 0
+        ? r.remoteModifiedTime.trim()
+        : undefined,
+    deviceId,
+  };
 }
 
 export const STORAGE_KEY = 'cardpick.state.v1';
@@ -114,6 +153,7 @@ export function loadState(cardIds: string[]): PersistedState {
           ? parsed.lastOpenedAt
           : undefined,
       appLock: sanitizeAppLock(parsed.appLock),
+      sync: sanitizeSyncMeta(parsed.sync),
     };
   } catch {
     return fallback;

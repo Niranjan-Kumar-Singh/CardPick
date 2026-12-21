@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy Policy — CardPick</title>
+    <meta name="theme-color" content="#0A0B10" />
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: #0a0b10;
+        color: #f4f5f8;
+        line-height: 1.6;
+        padding: 32px 20px 64px;
+      }
+      @media (prefers-color-scheme: light) {
+        body {
+          background: #f4f6fb;
+          color: #0b0c14;
+        }
+      }
+      main {
+        max-width: 640px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 1.75rem;
+        margin: 0 0 8px;
+      }
+      h2 {
+        font-size: 1.125rem;
+        margin: 28px 0 8px;
+      }
+      p,
+      li {
+        opacity: 0.9;
+      }
+      a {
+        color: #059669;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.9em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>CardPick Privacy Policy</h1>
+      <p><strong>Effective date:</strong> December 2026</p>
+      <p>
+        Canonical URL:
+        <a href="https://personalcardpick.vercel.app/privacy.html">
+          https://personalcardpick.vercel.app/privacy.html
+        </a>
+      </p>
+
+      <h2>1. What data CardPick stores</h2>
+      <ul>
+        <li>Cards you choose or create (nickname, bank/issuer, network, optional last 4 digits only, credit limit, statement day, due day, fees, custom reward rules). CardPick never asks for or stores full 16-digit card numbers, expiry dates, or CVVs.</li>
+        <li>Transactions and monthly cap adjustments you log locally.</li>
+        <li>App preferences (pinned shops, recent searches, custom word mappings, theme, optional PBKDF2 PIN hash).</li>
+      </ul>
+
+      <h2>2. Where your data lives</h2>
+      <p>
+        By default, your data stays strictly on your own phone in browser <code>localStorage</code>
+        and <code>IndexedDB</code>. CardPick operates no backend server or database.
+      </p>
+      <p>
+        If you choose to turn on <strong>Back up and sync with Google</strong>, CardPick creates one
+        file named <code>cardpick-backup.json</code> inside your own Google Drive hidden
+        <code>appDataFolder</code>. Only the signed-in user's Google account can access this folder.
+        CardPick requests only the <code>openid</code>, <code>email</code>, and
+        <code>https://www.googleapis.com/auth/drive.appdata</code> scopes.
+      </p>
+
+      <h2>3. The developer cannot see your data</h2>
+      <p>
+        We run zero databases, zero crash telemetry, zero ad trackers, and zero analytics. Your data
+        never passes through developer servers. If you turn on backup encryption in Settings, your
+        payload is encrypted on your phone using AES-GCM (PBKDF2 SHA-256) before leaving the device;
+        your passphrase is never stored or transmitted anywhere.
+      </p>
+
+      <h2>4. How to delete your data</h2>
+      <ul>
+        <li>
+          <strong>Delete Drive backup:</strong> Open CardPick &rarr; <strong>Settings</strong> &rarr;
+          <strong>Back up and sync with Google</strong> &rarr; <strong>Delete my Drive backup</strong>
+          to remove <code>cardpick-backup.json</code> from your Google Drive.
+        </li>
+        <li>
+          <strong>Revoke Google access:</strong> Visit your Google Account permissions page and remove
+          CardPick.
+        </li>
+        <li>
+          <strong>Delete local phone data:</strong> Clear site data in your browser or uninstall the
+          app.
+        </li>
+      </ul>
+
+      <p><a href="/">Back to CardPick</a></p>
+    </main>
+  </body>
+</html>
