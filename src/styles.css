@@ -529,6 +529,45 @@ input {
   filter: grayscale(0.75);
 }
 
+.home-memory-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-memory-text {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.memory-dots-labeled {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.memory-dot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.memory-dot-chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
 .home-memory-line {
   display: flex;
   align-items: center;
@@ -1092,6 +1131,14 @@ input {
 .state-card--avoid {
   background: var(--danger-bg);
   color: var(--danger-text);
+}
+
+.state-card--no-cards {
+  border: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
 }
 
 .state-card__title {
@@ -3807,4 +3854,56 @@ input {
   .sync-spin {
     animation: none;
   }
+}
+
+/* Phase Round 5: Compact missing-meta banner + small indicator dot + quiet first-card tile */
+.cards-missing-banner {
+  width: 100%;
+  border: 1px solid color-mix(in srgb, #f59e0b 36%, transparent);
+  text-align: left;
+  cursor: pointer;
+}
+
+.wallet-stack__needs-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(10, 12, 20, 0.72);
+  align-self: center;
+  flex: none;
+}
+
+.home-first-card-tile {
+  width: 100%;
+  min-height: 68px;
+  padding: 14px 16px;
+  border-radius: var(--r-card);
+  border: 1.5px dashed var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 180ms var(--ease-out), transform 180ms var(--ease-out);
+}
+
+.home-first-card-tile:hover,
+.home-first-card-tile:focus-visible {
+  border-color: var(--signal);
+  transform: translateY(-1px);
+}
+
+.home-first-card-tile__title {
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
+
+.home-first-card-tile__sub {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
 }

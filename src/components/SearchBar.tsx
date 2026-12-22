@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
 import { formatRate } from '../engine/format';
+import type { HomeBestGuess } from '../engine/personalize';
 import type { SearchHit } from '../engine/search';
 import type { CategoryDef, Channel } from '../engine/types';
 import { CategoryIcon, ClearIcon, MicIcon, SearchIcon } from './Icons';
@@ -34,6 +35,7 @@ interface SearchSheetProps {
   paymentAppMessage?: string;
   fallbackCategories: CategoryDef[];
   fallbackMessage: string;
+  bestGuess?: HomeBestGuess | null;
   onSelectHit: (hit: SearchHit) => void;
   onPickFallbackCategory: (rawQuery: string, category: CategoryDef) => void;
   onPickPaymentAppCategory: (category: CategoryDef) => void;
@@ -52,6 +54,7 @@ export function SearchSheet({
   paymentAppMessage,
   fallbackCategories,
   fallbackMessage,
+  bestGuess = null,
   onSelectHit,
   onPickFallbackCategory,
   onPickPaymentAppCategory,
@@ -159,21 +162,23 @@ export function SearchSheet({
                 </svg>
               </div>
               <p class="fallback-card__msg">{fallbackMessage}</p>
-              <button
-                type="button"
-                class="fallback-guess-btn"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onPickBestGuess(trimmed, 'online')}
-              >
-                <span class="fallback-guess-btn__top">
-                  <span class="fallback-guess-btn__badge">{COPY.search.bestGuessLabel}</span>
-                  <span class="fallback-guess-btn__rate tabular">
-                    <i class="winner-dot" style={{ background: '#c6f432' }} aria-hidden="true" />
-                    {COPY.search.bestGuessValue}
+              {bestGuess && (
+                <button
+                  type="button"
+                  class="fallback-guess-btn"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onPickBestGuess(trimmed, 'online')}
+                >
+                  <span class="fallback-guess-btn__top">
+                    <span class="fallback-guess-btn__badge">{COPY.search.bestGuessLabel}</span>
+                    <span class="fallback-guess-btn__rate tabular">
+                      <i class="winner-dot" style={{ background: bestGuess.accent }} aria-hidden="true" />
+                      {bestGuess.title}
+                    </span>
                   </span>
-                </span>
-                <span class="fallback-guess-btn__sub">{COPY.search.bestGuessSub}</span>
-              </button>
+                  <span class="fallback-guess-btn__sub">{bestGuess.subtitle}</span>
+                </button>
+              )}
 
               <p class="fallback-card__hint">{COPY.search.pickCategoryHint}</p>
               <div class="fallback-chips">

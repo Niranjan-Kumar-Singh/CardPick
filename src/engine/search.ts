@@ -414,7 +414,8 @@ export function buildSearchIndex(data: CardsData, searchData?: SearchData): Sear
       'That is a payment app, not a shop. Tell me what you are paying for, for example groceries, a bill or a friend.',
     fallbackMessage:
       searchData?.fallback?.message ?? "I don't know this one yet. Pick what it is and I will remember it.",
-    defaultCardHint: searchData?.fallback?.default_card_hint ?? 'When unsure, GoldX.',
+    defaultCardHint:
+      searchData?.fallback?.default_card_hint ?? 'When unsure, check your everyday card.',
   };
 }
 
@@ -423,7 +424,7 @@ function computeHitWinner(
   category: CategoryDef,
   merchant: MerchantDef | undefined,
   options: SearchOptions
-): SearchHitWinner {
+): SearchHitWinner | undefined {
   const channel: Channel = merchant
     ? getChannelsForMerchant(merchant, options.channelByMerchant).activeChannel
     : 'online';
@@ -439,6 +440,10 @@ function computeHitWinner(
 
   if (res.status === 'not_found') {
     return { short: 'Not found', rate: 0, accent: '#6B7189', avoid: false, none: true, channel };
+  }
+
+  if (res.noActiveCards) {
+    return undefined;
   }
   if (res.status === 'avoid') {
     return { short: 'Do not use', rate: 0, accent: '#F43F5E', avoid: true, none: false, channel };

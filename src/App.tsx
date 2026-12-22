@@ -53,6 +53,7 @@ import {
   revokeGoogleToken,
 } from './engine/googleAuth';
 import { computeInsightsSummary, deriveLedgerCapUsage } from './engine/ledger';
+import { computeHomePersonalization, shouldShowBackupReminder } from './engine/personalize';
 import { rankCards } from './engine/rank';
 import {
   type AppRouteState,
@@ -836,6 +837,12 @@ export function App() {
     if (!data) return undefined;
     return computeInsightsSummary(userCards, transactions, data.categories);
   }, [data, userCards, transactions]);
+
+  const homePersonalization = useMemo(
+    () =>
+      data ? computeHomePersonalization(data, userCards, enabledCardsMap, activeCapUsage) : null,
+    [data, userCards, enabledCardsMap, activeCapUsage]
+  );
 
   const searchIndex = useMemo(
     () => (data ? buildSearchIndex(data, searchData) : null),
@@ -1855,9 +1862,10 @@ export function App() {
               data={data}
               userCards={userCards}
               insightsSummary={insightsSummary}
-              showBackupReminder={Boolean(
-                transactions.length > 0 &&
-                  (!state.lastBackupAt || Date.now() - state.lastBackupAt > 30 * 86400 * 1000)
+              showBackupReminder={shouldShowBackupReminder(
+                transactions.length,
+                userCards,
+                state.lastBackupAt
               )}
               privacyMode={Boolean(state.privacyMode)}
               enabledCards={enabledCardsMap}
@@ -1985,20 +1993,26 @@ export function App() {
                   </svg>
                 </div>
                 <p class="fallback-card__msg">{searchIndex?.fallbackMessage}</p>
-                <button
-                  type="button"
-                  class="fallback-guess-btn"
-                  onClick={() => handlePickBestGuess(route.label!, route.channel ?? 'online')}
-                >
-                  <span class="fallback-guess-btn__top">
-                    <span class="fallback-guess-btn__badge">{COPY.search.bestGuessLabel}</span>
-                    <span class="fallback-guess-btn__rate tabular">
-                      <i class="winner-dot" style={{ background: '#c6f432' }} aria-hidden="true" />
-                      {COPY.search.bestGuessValue}
+                {homePersonalization && (
+                  <button
+                    type="button"
+                    class="fallback-guess-btn"
+                    onClick={() => handlePickBestGuess(route.label!, route.channel ?? 'online')}
+                  >
+                    <span class="fallback-guess-btn__top">
+                      <span class="fallback-guess-btn__badge">{COPY.search.bestGuessLabel}</span>
+                      <span class="fallback-guess-btn__rate tabular">
+                        <i
+                          class="winner-dot"
+                          style={{ background: homePersonalization.bestGuess.accent }}
+                          aria-hidden="true"
+                        />
+                        {homePersonalization.bestGuess.title}
+                      </span>
                     </span>
-                  </span>
-                  <span class="fallback-guess-btn__sub">{COPY.search.bestGuessSub}</span>
-                </button>
+                    <span class="fallback-guess-btn__sub">{homePersonalization.bestGuess.subtitle}</span>
+                  </button>
+                )}
                 <p class="fallback-card__hint">{COPY.search.pickCategoryHint}</p>
                 <div class="fallback-chips">
                   {fallbackCategories.map((cat) => (
@@ -2059,6 +2073,7 @@ export function App() {
                 setLogInitial(initial);
                 openOverlay('log-tx');
               }}
+              onOpenAddCard={() => openOverlay('add-card')}
               onTogglePin={() => {
                 if (!route.categoryId) return;
                 updateState((prev) => {
@@ -2295,6 +2310,7 @@ export function App() {
           searchIndex?.fallbackMessage ??
           "I don't know this one yet. Pick what it is and I will remember it."
         }
+        bestGuess={homePersonalization?.bestGuess ?? null}
         onSelectHit={handleSelectHit}
         onPickFallbackCategory={handlePickFallbackCategory}
         onPickPaymentAppCategory={(cat) => handleSelectCategory(cat)}
