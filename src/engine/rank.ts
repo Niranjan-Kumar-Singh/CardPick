@@ -47,7 +47,8 @@ export interface RankInput {
 }
 
 export interface RankResult {
-  status: 'ok' | 'none' | 'avoid';
+  status: 'ok' | 'none' | 'avoid' | 'not_found';
+  noActiveCards?: boolean;
   category: CategoryDef;
   channel: Channel;
   amount?: number;
@@ -64,7 +65,7 @@ export interface RankResult {
 
 export function getNoEarnLabel(categoryId: string): string {
   if (categoryId === 'international') {
-    return 'No card earns. Use Millennia or GoldX to avoid forex fees.';
+    return 'No card earns here. Check forex fees before paying.';
   }
   return 'No card earns here. Pay by bank UPI.';
 }
@@ -106,11 +107,51 @@ export function rankCards(input: RankInput): RankResult {
 
   const category = data.categories.find((c) => c.id === categoryId);
   if (!category) {
-    throw new Error(`Unknown category: ${categoryId}`);
+    return {
+      status: 'not_found',
+      category: {
+        id: categoryId || 'unknown',
+        label: 'Not found',
+        group: 'Unknown',
+        icon: 'card',
+        rates: {},
+      },
+      channel,
+      amount,
+      winner: null,
+      backups: [],
+      ranked: [],
+      zeroCards: [],
+      unknownCards: [],
+      allBelowMinTxn: false,
+      headline: 'Not found',
+      subline: 'This category is unavailable. Try another search or pick from Browse.',
+      perks: [],
+    };
   }
 
   const isEnabled = (cardId: string) =>
     enabledCardIds ? enabledCardIds.has(cardId) : true;
+
+  const activeCards = data.cards.filter((c) => isEnabled(c.id));
+  if (activeCards.length === 0) {
+    return {
+      status: 'none',
+      noActiveCards: true,
+      category,
+      channel,
+      amount,
+      winner: null,
+      backups: [],
+      ranked: [],
+      zeroCards: [],
+      unknownCards: [],
+      allBelowMinTxn: false,
+      headline: 'Add a card to see which one to use',
+      subline: 'Add at least one card to see recommendations and rewards.',
+      perks: [],
+    };
+  }
 
   if (category.avoid) {
     return {

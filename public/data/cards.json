@@ -36,12 +36,11 @@
    "acceptance_note": "Amex is accepted at far fewer shops than Visa or RuPay. Ask before swiping.",
    "fees": {
     "joining": 1000,
-    "annual": 0,
+    "annual": 1000,
     "waiver": "Rs2 lakh spend in a card year",
     "conf": "unverified"
    },
    "notes": [
-    "Currently waived. Check at your card anniversary.",
     "Base earn is low (about 0.32%). Use this card only for its special categories.",
     "Terms may differ for your exact variant; check the Axis app."
    ]

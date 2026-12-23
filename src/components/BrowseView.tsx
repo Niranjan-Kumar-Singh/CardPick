@@ -66,6 +66,7 @@ export function BrowseView({
   const enabledSet = new Set(
     data.cards.filter((c) => enabledCards[c.id] !== false).map((c) => c.id)
   );
+  const hasActiveCards = enabledSet.size > 0;
 
   const groups: Array<{ name: string; avoid: boolean; items: CategoryDef[] }> = [];
   const groupMap = new Map<string, { name: string; avoid: boolean; items: CategoryDef[] }>();
@@ -138,7 +139,7 @@ export function BrowseView({
                       <span class="browse-tile__icon">
                         <CategoryIcon icon={cat.icon} size={17} />
                       </span>
-                      {cat.avoid ? (
+                      {!hasActiveCards ? null : cat.avoid ? (
                         <span class="browse-tile__rate browse-tile__rate--avoid">Avoid</span>
                       ) : best ? (
                         <span class="browse-tile__winner">
@@ -156,7 +157,7 @@ export function BrowseView({
                       )}
                     </div>
                     <span class="browse-tile__label">{cat.label}</span>
-                    {!cat.avoid && !best && (
+                    {hasActiveCards && !cat.avoid && !best && (
                       <span class="browse-tile__note">{getNoEarnLabel(cat.id)}</span>
                     )}
                   </button>
@@ -201,16 +202,18 @@ export function BrowseView({
                   <span class="cheat-row__channel">
                     {ch === 'upi' ? 'UPI' : ch === 'swipe' ? 'Swipe' : 'Online'}
                   </span>
-                  <span class="cheat-row__winner">
-                    <i class="winner-dot" style={{ background: accent }} aria-hidden="true" />
-                    <span class="tabular">
-                      {res.status === 'avoid'
-                        ? 'Do not use'
-                        : win
-                          ? `${win.card.short} ${formatRate(win.rate)}`
-                          : getNoEarnLabel(m.category)}
+                  {hasActiveCards && (
+                    <span class="cheat-row__winner">
+                      <i class="winner-dot" style={{ background: accent }} aria-hidden="true" />
+                      <span class="tabular">
+                        {res.status === 'avoid'
+                          ? 'Do not use'
+                          : win
+                            ? `${win.card.short} ${formatRate(win.rate)}`
+                            : getNoEarnLabel(m.category)}
+                      </span>
                     </span>
-                  </span>
+                  )}
                 </button>
               </li>
             );

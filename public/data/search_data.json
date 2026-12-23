@@ -3,7 +3,7 @@
  "fallback": {
   "category": null,
   "message": "I don't know this one yet. Pick what it is and I will remember it.",
-  "default_card_hint": "When unsure, GoldX."
+  "default_card_hint": "When unsure, check your everyday card."
  },
  "move": {
   "Nykaa": "shopping"
@@ -3516,8 +3516,8 @@
   }
  ],
  "notes": {
-  "Shoe store": "Footwear stores may not count as apparel for the Axis 3.3% rate; check your first statement.",
-  "Bata": "Footwear stores may not count as apparel for the Axis 3.2% rate; check your first statement."
+  "Shoe store": "Footwear stores may not count as apparel for special apparel rates; check your first statement.",
+  "Bata": "Footwear stores may not count as apparel for special apparel rates; check your first statement."
  },
  "payment_apps": {
   "names": [

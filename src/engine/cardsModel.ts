@@ -70,7 +70,7 @@ export function needsLimitOrBillingPrompt(card: UserCard): boolean {
 }
 
 /** Parse annual waiver rupees out of catalog waiver text when converting to initial UserCard metadata. */
-function parseWaiverSpendPaise(waiverText?: string): number | undefined {
+export function parseWaiverSpendPaise(waiverText?: string): number | undefined {
   if (!waiverText) return undefined;
   const lakhMatch = waiverText.match(/([\d.]+)\s*lakh/i);
   if (lakhMatch) {
@@ -102,6 +102,7 @@ export function createUserCardFromCatalog(
     active?: boolean;
     verifiedDate?: string;
     issuer?: string;
+    notes?: string[];
   } = {},
   nowMs: number = Date.now()
 ): UserCard {
@@ -137,7 +138,7 @@ export function createUserCardFromCatalog(
     acceptance: catalogCard.acceptance,
     rewardCurrency: catalogCard.reward_currency,
     verifiedDate: options.verifiedDate,
-    notes: [...catalogCard.notes],
+    notes: options.notes ? [...options.notes] : [...catalogCard.notes],
     active: options.active ?? true,
     createdAt: nowMs,
     updatedAt: nowMs,
@@ -522,6 +523,12 @@ export function migrateLegacyStateToUserCards(
         id: catCard.id,
         nickname: catCard.name,
         limitPaise: 0,
+        ...(catCard.id === 'axis'
+          ? {
+              annualFeePaise: 0,
+              notes: ['Waived. Check at your card anniversary.', ...catCard.notes],
+            }
+          : {}),
         active: legacy.enabledCards[catCard.id] !== false,
         verifiedDate: catalogData.meta.last_verified,
       },

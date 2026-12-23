@@ -139,6 +139,37 @@ CardPick is intentionally **100% AI-API-free** by design:
 
 ---
 
+## Optional Google Drive Backup & Sync
+
+CardPick works **100% offline with zero sign-in**. If you want cross-device sync (or recovery after clearing browser data), you can optionally connect your own Google account in **Settings &rarr; Back up and sync with Google**.
+
+### How Sync Works
+
+1. **Your Google Drive, your data:** CardPick creates a single file named `cardpick-backup.json` inside your Google Drive hidden `appDataFolder`, using only these minimal scopes:
+   - `openid`
+   - `email`
+   - `https://www.googleapis.com/auth/drive.appdata`
+2. **No backend database:** OAuth access tokens stay strictly in JavaScript memory (never written to `localStorage` or `IndexedDB`). The Service Worker never caches or touches Google endpoints.
+3. **Deterministic CRDT merge:** Every card, transaction, and cap adjustment carries `updatedAt`, and deletes record `{ id, type, deletedAt }` tombstones. Concurrent edits on multiple phones merge by newest `updatedAt` (tombstones beat older edits). Before overwriting remote state, CardPick re-checks remote `modifiedTime` and retries up to 3 merges on conflict.
+4. **Optional end-to-end encryption:** Offered during first sync (and toggleable in Settings). Your payload is encrypted on-device with AES-GCM + PBKDF2 SHA-256 before upload. Your passphrase is never stored or sent.
+5. **24-hour undo snapshot:** Before merging incoming remote changes, CardPick saves a local snapshot kept for 24 hours with **Undo last sync**.
+
+See the live privacy policy at [`/privacy.html`](public/privacy.html).
+
+### Configuring `VITE_GOOGLE_CLIENT_ID`
+
+The client-side PWA uses Google Identity Services (`https://accounts.google.com/gsi/client`, loaded lazily only when you enable sync). It needs **only** the public OAuth Client ID and **never** uses a Google OAuth client secret:
+
+1. Create a local git-ignored `.env.local` in the project root:
+   ```bash
+   VITE_GOOGLE_CLIENT_ID=your-oauth-client-id.apps.googleusercontent.com
+   ```
+2. In **Vercel &rarr; Project Settings &rarr; Environment Variables**, set `VITE_GOOGLE_CLIENT_ID` for both **Production** and **Preview**.
+3. **No client secret:** Do not put any `client_secret` in `.env`, Vercel, or code. Keep downloaded `client_secret_*.json` files outside commits (`.gitignore` excludes `client_secret*.json`).
+4. **Registered origins:** Sign-in is enabled on `https://personalcardpick.vercel.app`, `http://localhost`, and `http://localhost:5173`. Any unregistered origin (such as Vercel preview URLs) cleanly displays *"Sign-in is not available on this address"*.
+
+---
+
 ## Local Development
 
 ```bash

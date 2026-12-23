@@ -8,6 +8,7 @@ import {
   extractLast4,
   formatNetworkDisplay,
   normalizeNetwork,
+  parseWaiverSpendPaise,
 } from '../engine/cardsModel';
 import { formatRupees, rupeesToPaise } from '../engine/format';
 import type {
@@ -103,7 +104,8 @@ export function AddCardSheet({
     setSelectedCatalog(card);
     setNickname(card.name);
     setAnnualFeeRupees(card.fees.annual > 0 ? String(card.fees.annual) : '0');
-    setFeeWaiverRupees('');
+    const waiverPaise = parseWaiverSpendPaise(card.fees.waiver);
+    setFeeWaiverRupees(waiverPaise ? String(Math.round(waiverPaise / 100)) : '');
     setLimitGroup(card.limit_group);
     setErrorMsg(null);
   };
@@ -429,7 +431,9 @@ export function AddCardSheet({
                   <span class="catalog-pick-row__sub">{card.role}</span>
                   <span class="catalog-pick-row__meta">
                     {COPY.cards.rulesVerifiedOn(catalogData.meta.last_verified)} ·{' '}
-                    {card.fees.annual === 0 ? COPY.cards.free : `${formatRupees(card.fees.annual)}/yr`}
+                    {card.fees.annual === 0
+                      ? COPY.cards.free
+                      : `${formatRupees(card.fees.annual)}/yr${card.fees.conf === 'unverified' ? ' (unverified)' : ''}`}
                   </span>
                 </span>
               </button>

@@ -24,15 +24,36 @@ import { OnboardingFlow } from './components/OnboardingFlow';
 import { ResultView } from './components/ResultView';
 import { SearchInput, SearchSheet } from './components/SearchBar';
 import { SettingsView, type StoragePersistStatus } from './components/SettingsView';
+import {
+  DeleteDriveConfirmSheet,
+  FirstSyncSheet,
+  SignOutConfirmSheet,
+  SyncPassphraseSheet,
+  type FirstSyncState,
+  type FirstSyncStrategy,
+  type PassphrasePromptState,
+} from './components/SyncComponents';
 import { TransactionsView } from './components/TransactionsView';
 import { COPY } from './copy/en';
+import { buildBackupPayload, parseBackupText, type CardPickBackupPayload } from './engine/backup';
 import { rolloverCaps } from './engine/caps';
 import { buildRuntimeCardsData, migrateLegacyStateToUserCards } from './engine/cardsModel';
 import { getChannelsForMerchant } from './engine/channel';
-import { shouldAutoLockOnResume, verifyPin } from './engine/crypto';
+import { decryptBackupJson, shouldAutoLockOnResume, verifyPin } from './engine/crypto';
 import { getStatementCycleForDate, getTodayYmdIST } from './engine/cycles';
+import { DriveAuthError, DriveNetworkError, GoogleDriveClient } from './engine/driveClient';
 import { formatPaise, rupeesToPaise } from './engine/format';
+import {
+  clearInMemoryAuthSession,
+  fetchGoogleUserEmail,
+  getGoogleClientId,
+  getInMemoryAuthSession,
+  isRegisteredGoogleOrigin,
+  requestGoogleAccessToken,
+  revokeGoogleToken,
+} from './engine/googleAuth';
 import { computeInsightsSummary, deriveLedgerCapUsage } from './engine/ledger';
+import { computeHomePersonalization, shouldShowBackupReminder } from './engine/personalize';
 import { rankCards } from './engine/rank';
 import {
   type AppRouteState,
@@ -54,6 +75,13 @@ import {
   toTitleLabel,
   type SearchHit,
 } from './engine/search';
+import { makePreSyncSnapshot, mergeSyncPayloads } from './engine/sync';
+import {
+  SyncPassphraseError,
+  pullAndMergeBackup,
+  pushBackupWithRetry,
+  serializePayloadForDrive,
+} from './engine/syncOrchestrator';
 import { mixHex, triggerHaptic } from './engine/theme';
 import type {
   CapAdjustmentEntry,
@@ -63,21 +91,27 @@ import type {
   Channel,
   MerchantDef,
   SearchData,
+  SyncStatus,
+  SyncTombstone,
   Transaction,
   UserCard,
 } from './engine/types';
 import {
+  clearPreSyncSnapshot,
   deleteTransaction,
   deleteUserCardPermanent,
   isDbInitialized,
   loadDbSnapshot,
+  loadPreSyncSnapshot,
   putCapAdjustment,
   putTransaction,
   putUserCard,
   replaceAllDbData,
   saveInitialMigration,
+  savePreSyncSnapshot,
 } from './state/db';
 import {
+  defaultDeviceId,
   hasLegacyOrExistingLocalState,
   loadState,
   saveState,
@@ -133,7 +167,19 @@ export function App() {
   const [userCards, setUserCards] = useState<UserCard[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [capAdjustments, setCapAdjustments] = useState<CapAdjustmentEntry[]>([]);
+  const [tombstones, setTombstones] = useState<SyncTombstone[]>([]);
   const [logInitial, setLogInitial] = useState<LogTransactionInitial | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle'
+  );
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [firstSyncState, setFirstSyncState] = useState<FirstSyncState | null>(null);
+  const [passphrasePrompt, setPassphrasePrompt] = useState<PassphrasePromptState | null>(null);
+  const [signOutSheetOpen, setSignOutSheetOpen] = useState(false);
+  const [deleteDriveSheetOpen, setDeleteDriveSheetOpen] = useState(false);
+  const [preSyncCreatedAt, setPreSyncCreatedAt] = useState<number | undefined>(undefined);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [searchData, setSearchData] = useState<SearchData | undefined>(undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -164,6 +210,23 @@ export function App() {
   const hiddenAtRef = useRef<number | null>(null);
   const stateRef = useRef<PersistedState | null>(null);
   stateRef.current = state;
+  const userCardsRef = useRef<UserCard[]>(userCards);
+  userCardsRef.current = userCards;
+  const transactionsRef = useRef<Transaction[]>(transactions);
+  transactionsRef.current = transactions;
+  const capAdjustmentsRef = useRef<CapAdjustmentEntry[]>(capAdjustments);
+  capAdjustmentsRef.current = capAdjustments;
+  const tombstonesRef = useRef<SyncTombstone[]>(tombstones);
+  tombstonesRef.current = tombstones;
+  const syncPassphraseRef = useRef<string | undefined>(undefined);
+  const pushTimerRef = useRef<number | null>(null);
+  const lastPullAttemptRef = useRef(0);
+  const syncInFlightRef = useRef(false);
+  const pendingFirstEncryptRef = useRef<{
+    meta: { id: string; modifiedTime: string };
+    rawObject: Record<string, unknown>;
+    email?: string;
+  } | null>(null);
 
   const isStandalone = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -268,6 +331,7 @@ export function App() {
         let resolvedCards: UserCard[] = [];
         let resolvedTx: Transaction[] = [];
         let resolvedAdj: CapAdjustmentEntry[] = [];
+        let resolvedTombs: SyncTombstone[] = [];
         let showOnboarding = false;
 
         if (dbInitialized) {
@@ -275,6 +339,7 @@ export function App() {
           resolvedCards = snap.cards;
           resolvedTx = snap.transactions;
           resolvedAdj = snap.capAdjustments;
+          resolvedTombs = snap.tombstones;
           showOnboarding = !initial.onboardingDone && snap.cards.length === 0 && !legacyExists;
         } else if (legacyExists) {
           const migrated = migrateLegacyStateToUserCards(nextState, loaded);
@@ -286,17 +351,37 @@ export function App() {
           showOnboarding = !initial.onboardingDone;
         }
 
+        const existingPreSync = await loadPreSyncSnapshot();
         if (cancelled) return;
         saveState(nextState);
         setCatalogData(loaded);
+        userCardsRef.current = resolvedCards;
+        transactionsRef.current = resolvedTx;
+        capAdjustmentsRef.current = resolvedAdj;
+        tombstonesRef.current = resolvedTombs;
         setUserCards(resolvedCards);
         setTransactions(resolvedTx);
         setCapAdjustments(resolvedAdj);
+        setTombstones(resolvedTombs);
+        if (existingPreSync) {
+          setPreSyncCreatedAt(existingPreSync.createdAt);
+        }
         setSearchData(loadedSearchData);
         if (nextState.appLock?.enabled) {
           setIsLocked(true);
         }
+        stateRef.current = nextState;
         setState(nextState);
+
+        if (nextState.sync?.enabled) {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            setSyncStatus('offline');
+          } else if (isRegisteredGoogleOrigin() && getGoogleClientId()) {
+            void performSync({ interactive: false });
+          } else if (nextState.sync.lastSyncedAt) {
+            setSyncStatus('synced');
+          }
+        }
 
         if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
           navigator.storage
@@ -421,6 +506,16 @@ export function App() {
           setIsLocked(true);
         }
         hiddenAtRef.current = null;
+        if (
+          stateRef.current?.sync?.enabled &&
+          typeof navigator !== 'undefined' &&
+          navigator.onLine !== false &&
+          isRegisteredGoogleOrigin() &&
+          getGoogleClientId() &&
+          Date.now() - lastPullAttemptRef.current > 15_000
+        ) {
+          void performSync({ interactive: false });
+        }
       }
     };
 
@@ -483,8 +578,18 @@ export function App() {
 
   // Online/Offline, Install prompt, and SW update listeners
   useEffect(() => {
-    const onOnline = () => setIsOffline(false);
-    const onOffline = () => setIsOffline(true);
+    const onOnline = () => {
+      setIsOffline(false);
+      if (stateRef.current?.sync?.enabled && isRegisteredGoogleOrigin() && getGoogleClientId()) {
+        void performSync({ interactive: false });
+      }
+    };
+    const onOffline = () => {
+      setIsOffline(true);
+      if (stateRef.current?.sync?.enabled) {
+        setSyncStatus('offline');
+      }
+    };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
 
@@ -506,17 +611,192 @@ export function App() {
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       navigator.serviceWorker?.removeEventListener('message', onSwMessage);
+      if (pushTimerRef.current !== null) {
+        window.clearTimeout(pushTimerRef.current);
+      }
     };
   }, []);
 
-  const updateState = (updater: (prev: PersistedState) => PersistedState) => {
+  const updateStateRaw = (updater: (prev: PersistedState) => PersistedState) => {
     setState((prev) => {
       if (!prev) return prev;
       const next = updater(prev);
+      stateRef.current = next;
       saveState(next);
       return next;
     });
   };
+
+  const applyLocalPayloadToUi = async (payload: CardPickBackupPayload, extraSync?: Partial<NonNullable<PersistedState['sync']>>) => {
+    const nextTombs = payload.tombstones ?? [];
+    userCardsRef.current = payload.cards;
+    transactionsRef.current = payload.transactions;
+    capAdjustmentsRef.current = payload.capAdjustments ?? [];
+    tombstonesRef.current = nextTombs;
+    setUserCards(payload.cards);
+    setTransactions(payload.transactions);
+    setCapAdjustments(payload.capAdjustments ?? []);
+    setTombstones(nextTombs);
+    await replaceAllDbData({
+      cards: payload.cards,
+      transactions: payload.transactions,
+      capAdjustments: payload.capAdjustments ?? [],
+      tombstones: nextTombs,
+    });
+    updateStateRaw((prev) => ({
+      ...prev,
+      ...(payload.settings ?? {}),
+      onboardingDone: true,
+      sync: prev.sync
+        ? { ...prev.sync, ...extraSync }
+        : extraSync
+          ? { enabled: true, deviceId: defaultDeviceId(), ...extraSync }
+          : undefined,
+    }));
+  };
+
+  const scheduleDebouncedSyncPush = () => {
+    if (!stateRef.current?.sync?.enabled) return;
+    if (pushTimerRef.current !== null) {
+      window.clearTimeout(pushTimerRef.current);
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setSyncStatus('offline');
+      return;
+    }
+    pushTimerRef.current = window.setTimeout(() => {
+      pushTimerRef.current = null;
+      void performSync({ interactive: false });
+    }, 5000);
+  };
+
+  const updateState = (updater: (prev: PersistedState) => PersistedState) => {
+    updateStateRaw(updater);
+    scheduleDebouncedSyncPush();
+  };
+
+  async function performSync(options: { interactive: boolean; overridePassphrase?: string }) {
+    if (syncInFlightRef.current) return;
+    const curState = stateRef.current;
+    if (!curState?.sync?.enabled) return;
+    if (!isRegisteredGoogleOrigin() || !getGoogleClientId()) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setSyncStatus('offline');
+      return;
+    }
+
+    lastPullAttemptRef.current = Date.now();
+    syncInFlightRef.current = true;
+    setSyncBusy(true);
+    setSyncStatus('syncing');
+    setSyncError(null);
+    setSyncNotice(null);
+
+    try {
+      let session = getInMemoryAuthSession();
+      if (!session) {
+        try {
+          session = await requestGoogleAccessToken({ silent: !options.interactive });
+        } catch {
+          setSyncStatus('needs_signin');
+          setSyncError(
+            options.interactive ? 'Google sign-in did not complete. Tap to reconnect.' : null
+          );
+          return;
+        }
+      }
+
+      const email = curState.sync.email ?? (await fetchGoogleUserEmail(session.accessToken));
+      const drive = new GoogleDriveClient(
+        () => Promise.resolve(getInMemoryAuthSession()?.accessToken ?? session!.accessToken)
+      );
+
+      const localPayload = buildBackupPayload({
+        cards: userCardsRef.current,
+        transactions: transactionsRef.current,
+        capAdjustments: capAdjustmentsRef.current,
+        tombstones: tombstonesRef.current,
+        deviceId: curState.sync.deviceId,
+        settings: curState,
+      });
+
+      const effectivePass =
+        options.overridePassphrase !== undefined
+          ? options.overridePassphrase
+          : syncPassphraseRef.current;
+
+      const res = await pullAndMergeBackup(drive, localPayload, {
+        passphrase: effectivePass || undefined,
+        knownModifiedTime: curState.sync.remoteModifiedTime,
+        onBeforeMutateLocal: async () => {
+          const snap = makePreSyncSnapshot(
+            userCardsRef.current,
+            transactionsRef.current,
+            capAdjustmentsRef.current,
+            tombstonesRef.current
+          );
+          await savePreSyncSnapshot(snap);
+          setPreSyncCreatedAt(snap.createdAt);
+        },
+      });
+
+      if (options.overridePassphrase !== undefined) {
+        syncPassphraseRef.current = options.overridePassphrase || undefined;
+      }
+
+      if (res.localChanged) {
+        await applyLocalPayloadToUi(res.finalPayload, {
+          enabled: true,
+          email,
+          lastSyncedAt: Date.now(),
+          encrypted: res.remoteWasEncrypted,
+          remoteFileId: res.meta.id,
+          remoteModifiedTime: res.meta.modifiedTime,
+        });
+      } else {
+        updateStateRaw((prev) => ({
+          ...prev,
+          sync: {
+            enabled: true,
+            deviceId: prev.sync?.deviceId ?? defaultDeviceId(),
+            email: email ?? prev.sync?.email,
+            lastSyncedAt: Date.now(),
+            encrypted: res.remoteWasEncrypted,
+            remoteFileId: res.meta.id,
+            remoteModifiedTime: res.meta.modifiedTime,
+          },
+        }));
+      }
+
+      setSyncStatus('synced');
+      setSyncError(null);
+      setPassphrasePrompt(null);
+    } catch (err) {
+      if (err instanceof SyncPassphraseError) {
+        setSyncStatus('error');
+        setSyncError(err.message);
+        if (options.interactive || err.code === 'WRONG_PASSPHRASE') {
+          setPassphrasePrompt({
+            mode: 'unlock',
+            error: err.code === 'WRONG_PASSPHRASE' ? err.message : undefined,
+          });
+        }
+      } else if (err instanceof DriveAuthError) {
+        clearInMemoryAuthSession();
+        setSyncStatus('needs_signin');
+        setSyncError(options.interactive ? 'Session expired. Tap to reconnect.' : null);
+      } else if (err instanceof DriveNetworkError) {
+        setSyncStatus('offline');
+        setSyncError(null);
+      } else {
+        setSyncStatus('error');
+        setSyncError(err instanceof Error ? err.message : 'Sync failed.');
+      }
+    } finally {
+      syncInFlightRef.current = false;
+      setSyncBusy(false);
+    }
+  }
 
   const runtimeBundle = useMemo(() => {
     if (!catalogData) return null;
@@ -557,6 +837,12 @@ export function App() {
     if (!data) return undefined;
     return computeInsightsSummary(userCards, transactions, data.categories);
   }, [data, userCards, transactions]);
+
+  const homePersonalization = useMemo(
+    () =>
+      data ? computeHomePersonalization(data, userCards, enabledCardsMap, activeCapUsage) : null,
+    [data, userCards, enabledCardsMap, activeCapUsage]
+  );
 
   const searchIndex = useMemo(
     () => (data ? buildSearchIndex(data, searchData) : null),
@@ -839,23 +1125,34 @@ export function App() {
       : 'online';
 
   const handleUpdateCard = (updated: UserCard) => {
-    setUserCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-    putUserCard(updated);
+    const stamped = { ...updated, updatedAt: Date.now() };
+    const nextCards = userCardsRef.current.map((c) => (c.id === stamped.id ? stamped : c));
+    const nextTombs = tombstonesRef.current.filter(
+      (tb) => !(tb.type === 'card' && tb.id === stamped.id)
+    );
+    userCardsRef.current = nextCards;
+    tombstonesRef.current = nextTombs;
+    setUserCards(nextCards);
+    setTombstones(nextTombs);
+    void putUserCard(stamped);
     updateState((prev) => ({
       ...prev,
-      enabledCards: { ...prev.enabledCards, [updated.id]: updated.active },
-      resetDays: updated.billingDay
-        ? { ...prev.resetDays, [updated.id]: updated.billingDay }
+      enabledCards: { ...prev.enabledCards, [stamped.id]: stamped.active },
+      resetDays: stamped.billingDay
+        ? { ...prev.resetDays, [stamped.id]: stamped.billingDay }
         : prev.resetDays,
     }));
   };
 
   const handleArchiveCard = (cardId: string) => {
-    const target = userCards.find((c) => c.id === cardId);
+    const target = userCardsRef.current.find((c) => c.id === cardId);
     if (!target) return;
     const archived: UserCard = { ...target, archivedAt: Date.now(), updatedAt: Date.now() };
-    setUserCards((prev) => prev.map((c) => (c.id === cardId ? archived : c)));
-    putUserCard(archived);
+    const nextCards = userCardsRef.current.map((c) => (c.id === cardId ? archived : c));
+    userCardsRef.current = nextCards;
+    setUserCards(nextCards);
+    void putUserCard(archived);
+    scheduleDebouncedSyncPush();
     setUndoToast({
       kind: 'archive',
       cardId,
@@ -867,17 +1164,45 @@ export function App() {
   };
 
   const handleRestoreCard = (cardId: string) => {
-    const target = userCards.find((c) => c.id === cardId);
+    const target = userCardsRef.current.find((c) => c.id === cardId);
     if (!target) return;
     const restored: UserCard = { ...target, archivedAt: undefined, updatedAt: Date.now() };
-    setUserCards((prev) => prev.map((c) => (c.id === cardId ? restored : c)));
-    putUserCard(restored);
+    const nextCards = userCardsRef.current.map((c) => (c.id === cardId ? restored : c));
+    userCardsRef.current = nextCards;
+    setUserCards(nextCards);
+    void putUserCard(restored);
+    scheduleDebouncedSyncPush();
   };
 
   const handleDeleteCardPermanent = (cardId: string) => {
-    setUserCards((prev) => prev.filter((c) => c.id !== cardId));
-    setTransactions((prev) => prev.filter((t) => t.cardId !== cardId));
-    deleteUserCardPermanent(cardId);
+    const now = Date.now();
+    const deletedTxIds = transactionsRef.current
+      .filter((t) => t.cardId === cardId)
+      .map((t) => t.id);
+    const addedTombs: SyncTombstone[] = [
+      { id: cardId, type: 'card', deletedAt: now },
+      ...deletedTxIds.map((id): SyncTombstone => ({ id, type: 'transaction', deletedAt: now })),
+    ];
+    const nextCards = userCardsRef.current.filter((c) => c.id !== cardId);
+    const nextTx = transactionsRef.current.filter((t) => t.cardId !== cardId);
+    const nextTombs = [
+      ...tombstonesRef.current.filter(
+        (tb) =>
+          !(
+            (tb.type === 'card' && tb.id === cardId) ||
+            (tb.type === 'transaction' && deletedTxIds.includes(tb.id))
+          )
+      ),
+      ...addedTombs,
+    ];
+    userCardsRef.current = nextCards;
+    transactionsRef.current = nextTx;
+    tombstonesRef.current = nextTombs;
+    setUserCards(nextCards);
+    setTransactions(nextTx);
+    setTombstones(nextTombs);
+    void deleteUserCardPermanent(cardId, now);
+    scheduleDebouncedSyncPush();
   };
 
   const handleChangeCapUsed = (capId: string, desiredRupees: number) => {
@@ -901,8 +1226,472 @@ export function App() {
       usedPaise: offsetPaise,
       updatedAt: Date.now(),
     };
-    setCapAdjustments((prev) => [...prev.filter((a) => a.capId !== capId), nextEntry]);
-    putCapAdjustment(nextEntry);
+    const nextAdj = [...capAdjustmentsRef.current.filter((a) => a.capId !== capId), nextEntry];
+    const nextTombs = tombstonesRef.current.filter(
+      (tb) => !(tb.type === 'capAdjustment' && tb.id === capId)
+    );
+    capAdjustmentsRef.current = nextAdj;
+    tombstonesRef.current = nextTombs;
+    setCapAdjustments(nextAdj);
+    setTombstones(nextTombs);
+    void putCapAdjustment(nextEntry);
+    scheduleDebouncedSyncPush();
+  };
+
+  const openFirstSyncDecisionSheet = (
+    remotePayload: CardPickBackupPayload,
+    wasEncrypted: boolean,
+    meta: { id: string; modifiedTime: string },
+    email?: string
+  ) => {
+    const localCardsCount = userCardsRef.current.length;
+    const localTxCount = transactionsRef.current.length;
+    if (localCardsCount > 0 || localTxCount > 0) {
+      setFirstSyncState({
+        step: 'choose_both',
+        email,
+        localCardsCount,
+        localTxCount,
+        remoteCardsCount: remotePayload.cards.length,
+        remoteTxCount: remotePayload.transactions.length,
+        remoteWasEncrypted: wasEncrypted,
+        remoteFileId: meta.id,
+        remoteModifiedTime: meta.modifiedTime,
+        remotePayload,
+      });
+    } else {
+      setFirstSyncState({
+        step: 'confirm_restore_empty',
+        email,
+        remoteCardsCount: remotePayload.cards.length,
+        remoteTxCount: remotePayload.transactions.length,
+        remoteWasEncrypted: wasEncrypted,
+        remoteFileId: meta.id,
+        remoteModifiedTime: meta.modifiedTime,
+        remotePayload,
+      });
+    }
+  };
+
+  const handleStartGoogleSignIn = async () => {
+    if (!isRegisteredGoogleOrigin()) {
+      setSyncError('Sign-in is not available on this address');
+      return;
+    }
+    setSyncBusy(true);
+    setSyncError(null);
+    setSyncNotice(null);
+    try {
+      const session = await requestGoogleAccessToken({ silent: false });
+      const email = await fetchGoogleUserEmail(session.accessToken);
+      const drive = new GoogleDriveClient(
+        () => Promise.resolve(getInMemoryAuthSession()?.accessToken ?? session.accessToken)
+      );
+      const fileMeta = await drive.findBackupFile();
+      if (!fileMeta) {
+        pendingFirstEncryptRef.current = null;
+        setFirstSyncState({
+          step: 'setup_new',
+          email,
+          localCardsCount: userCardsRef.current.length,
+          localTxCount: transactionsRef.current.length,
+        });
+      } else {
+        const { meta, content } = await drive.readFile(fileMeta.id);
+        const preview = parseBackupText(content);
+        if (!preview.valid) {
+          setSyncError('Drive backup file is damaged or invalid.');
+          return;
+        }
+        if (preview.isEncrypted && preview.rawObject) {
+          pendingFirstEncryptRef.current = {
+            meta,
+            rawObject: preview.rawObject,
+            email,
+          };
+          setFirstSyncState({ step: 'need_unlock', email });
+        } else if (preview.payload) {
+          openFirstSyncDecisionSheet(preview.payload, false, meta, email);
+        }
+      }
+    } catch (err) {
+      setSyncError(
+        err instanceof Error ? err.message : 'Google sign-in could not complete.'
+      );
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleUnlockFirstSync = async (passphrase: string) => {
+    const pending = pendingFirstEncryptRef.current;
+    if (!pending) return;
+    setSyncBusy(true);
+    try {
+      const payload = await decryptBackupJson(pending.rawObject, passphrase);
+      syncPassphraseRef.current = passphrase;
+      pendingFirstEncryptRef.current = null;
+      openFirstSyncDecisionSheet(payload, true, pending.meta, pending.email);
+    } catch {
+      setFirstSyncState((cur) =>
+        cur?.step === 'need_unlock'
+          ? {
+              ...cur,
+              error: 'Wrong passphrase or damaged backup file. Local data was not changed.',
+            }
+          : cur
+      );
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleConfirmSetupNew = async (passphrase?: string) => {
+    if (firstSyncState?.step !== 'setup_new') return;
+    setSyncBusy(true);
+    setSyncError(null);
+    try {
+      let session = getInMemoryAuthSession();
+      if (!session) {
+        session = await requestGoogleAccessToken({ silent: false });
+      }
+      const drive = new GoogleDriveClient(() => Promise.resolve(session!.accessToken));
+      syncPassphraseRef.current = passphrase;
+      const curState = stateRef.current!;
+      const devId = curState.sync?.deviceId ?? defaultDeviceId();
+      const localPayload = buildBackupPayload({
+        cards: userCardsRef.current,
+        transactions: transactionsRef.current,
+        capAdjustments: capAdjustmentsRef.current,
+        tombstones: tombstonesRef.current,
+        deviceId: devId,
+        settings: curState,
+      });
+      const text = await serializePayloadForDrive(localPayload, passphrase);
+      const meta = await drive.createFile('cardpick-backup.json', text);
+      updateStateRaw((prev) => ({
+        ...prev,
+        sync: {
+          enabled: true,
+          deviceId: devId,
+          email: firstSyncState.email ?? prev.sync?.email,
+          lastSyncedAt: Date.now(),
+          encrypted: Boolean(passphrase),
+          remoteFileId: meta.id,
+          remoteModifiedTime: meta.modifiedTime,
+        },
+      }));
+      setSyncStatus('synced');
+      setFirstSyncState(null);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Could not create Drive backup.');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleConfirmRestoreEmpty = async () => {
+    if (firstSyncState?.step !== 'confirm_restore_empty') return;
+    setSyncBusy(true);
+    try {
+      const snap = makePreSyncSnapshot(
+        userCardsRef.current,
+        transactionsRef.current,
+        capAdjustmentsRef.current,
+        tombstonesRef.current
+      );
+      await savePreSyncSnapshot(snap);
+      setPreSyncCreatedAt(snap.createdAt);
+
+      const devId = stateRef.current?.sync?.deviceId ?? defaultDeviceId();
+      await applyLocalPayloadToUi(firstSyncState.remotePayload, {
+        enabled: true,
+        deviceId: devId,
+        email: firstSyncState.email,
+        lastSyncedAt: Date.now(),
+        encrypted: firstSyncState.remoteWasEncrypted,
+        remoteFileId: firstSyncState.remoteFileId,
+        remoteModifiedTime: firstSyncState.remoteModifiedTime,
+      });
+      setSyncStatus('synced');
+      setFirstSyncState(null);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Could not restore Drive backup.');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleConfirmFirstSyncStrategy = async (
+    strategy: FirstSyncStrategy,
+    newPassphrase?: string
+  ) => {
+    if (firstSyncState?.step !== 'choose_both') return;
+    setSyncBusy(true);
+    setSyncError(null);
+    try {
+      let session = getInMemoryAuthSession();
+      if (!session) {
+        session = await requestGoogleAccessToken({ silent: false });
+      }
+      const drive = new GoogleDriveClient(() => Promise.resolve(session!.accessToken));
+      const curState = stateRef.current!;
+      const devId = curState.sync?.deviceId ?? defaultDeviceId();
+      const effectivePass = newPassphrase ?? syncPassphraseRef.current;
+      if (newPassphrase) syncPassphraseRef.current = newPassphrase;
+
+      if (strategy === 'use_drive' || strategy === 'merge') {
+        const snap = makePreSyncSnapshot(
+          userCardsRef.current,
+          transactionsRef.current,
+          capAdjustmentsRef.current,
+          tombstonesRef.current
+        );
+        await savePreSyncSnapshot(snap);
+        setPreSyncCreatedAt(snap.createdAt);
+      }
+
+      const localPayload = buildBackupPayload({
+        cards: userCardsRef.current,
+        transactions: transactionsRef.current,
+        capAdjustments: capAdjustmentsRef.current,
+        tombstones: tombstonesRef.current,
+        deviceId: devId,
+        settings: curState,
+      });
+
+      if (strategy === 'use_drive') {
+        await applyLocalPayloadToUi(firstSyncState.remotePayload, {
+          enabled: true,
+          deviceId: devId,
+          email: firstSyncState.email,
+          lastSyncedAt: Date.now(),
+          encrypted: firstSyncState.remoteWasEncrypted,
+          remoteFileId: firstSyncState.remoteFileId,
+          remoteModifiedTime: firstSyncState.remoteModifiedTime,
+        });
+      } else if (strategy === 'keep_phone') {
+        const pushed = await drive.updateFile(
+          firstSyncState.remoteFileId,
+          await serializePayloadForDrive(localPayload, effectivePass)
+        );
+        updateStateRaw((prev) => ({
+          ...prev,
+          sync: {
+            enabled: true,
+            deviceId: devId,
+            email: firstSyncState.email,
+            lastSyncedAt: Date.now(),
+            encrypted: Boolean(effectivePass),
+            remoteFileId: pushed.id,
+            remoteModifiedTime: pushed.modifiedTime,
+          },
+        }));
+      } else {
+        const mergedRes = mergeSyncPayloads(localPayload, firstSyncState.remotePayload);
+        const pushed = await pushBackupWithRetry(drive, mergedRes.merged, {
+          knownFileId: firstSyncState.remoteFileId,
+          knownModifiedTime: firstSyncState.remoteModifiedTime,
+          passphrase: effectivePass,
+        });
+        await applyLocalPayloadToUi(pushed.mergedPayload, {
+          enabled: true,
+          deviceId: devId,
+          email: firstSyncState.email,
+          lastSyncedAt: Date.now(),
+          encrypted: Boolean(effectivePass) || firstSyncState.remoteWasEncrypted,
+          remoteFileId: pushed.meta.id,
+          remoteModifiedTime: pushed.meta.modifiedTime,
+        });
+      }
+
+      setSyncStatus('synced');
+      setFirstSyncState(null);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Sync setup failed.');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handlePassphraseSubmit = async (pass: string) => {
+    if (!passphrasePrompt) return;
+    if (passphrasePrompt.mode === 'unlock') {
+      await performSync({ interactive: true, overridePassphrase: pass });
+      return;
+    }
+
+    setSyncBusy(true);
+    setSyncError(null);
+    try {
+      let session = getInMemoryAuthSession();
+      if (!session) {
+        session = await requestGoogleAccessToken({ silent: false });
+      }
+      const drive = new GoogleDriveClient(() => Promise.resolve(session!.accessToken));
+      const curState = stateRef.current!;
+      const localPayload = buildBackupPayload({
+        cards: userCardsRef.current,
+        transactions: transactionsRef.current,
+        capAdjustments: capAdjustmentsRef.current,
+        tombstones: tombstonesRef.current,
+        deviceId: curState.sync?.deviceId ?? defaultDeviceId(),
+        settings: curState,
+      });
+      const previousPass = syncPassphraseRef.current;
+      const nextPass = passphrasePrompt.mode === 'enable_encryption' ? pass : undefined;
+      syncPassphraseRef.current = nextPass;
+      const pushed = await pushBackupWithRetry(drive, localPayload, {
+        knownFileId: curState.sync?.remoteFileId,
+        knownModifiedTime: curState.sync?.remoteModifiedTime,
+        passphrase: nextPass,
+        readPassphrase: previousPass,
+      });
+      updateStateRaw((prev) => ({
+        ...prev,
+        sync: {
+          enabled: true,
+          deviceId: prev.sync?.deviceId ?? defaultDeviceId(),
+          email: prev.sync?.email,
+          lastSyncedAt: Date.now(),
+          encrypted: Boolean(nextPass),
+          remoteFileId: pushed.meta.id,
+          remoteModifiedTime: pushed.meta.modifiedTime,
+        },
+      }));
+      setSyncStatus('synced');
+      setPassphrasePrompt(null);
+      setSyncNotice(
+        nextPass ? 'Drive backup is now encrypted.' : 'Drive backup encryption turned off.'
+      );
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Could not update encryption.');
+      setPassphrasePrompt(null);
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleUndoLastSync = async () => {
+    const snap = await loadPreSyncSnapshot();
+    if (!snap) {
+      setPreSyncCreatedAt(undefined);
+      setSyncNotice('No recent pre-sync snapshot available.');
+      return;
+    }
+    if (pushTimerRef.current !== null) {
+      window.clearTimeout(pushTimerRef.current);
+      pushTimerRef.current = null;
+    }
+    userCardsRef.current = snap.cards;
+    transactionsRef.current = snap.transactions;
+    capAdjustmentsRef.current = snap.capAdjustments;
+    tombstonesRef.current = snap.tombstones;
+    setUserCards(snap.cards);
+    setTransactions(snap.transactions);
+    setCapAdjustments(snap.capAdjustments);
+    setTombstones(snap.tombstones);
+    await replaceAllDbData({
+      cards: snap.cards,
+      transactions: snap.transactions,
+      capAdjustments: snap.capAdjustments,
+      tombstones: snap.tombstones,
+    });
+    await clearPreSyncSnapshot();
+    setPreSyncCreatedAt(undefined);
+    setSyncNotice('Restored phone data from before last sync.');
+  };
+
+  const handleConfirmSignOut = async (keepLocalData: boolean) => {
+    if (pushTimerRef.current !== null) {
+      window.clearTimeout(pushTimerRef.current);
+      pushTimerRef.current = null;
+    }
+    setSyncBusy(true);
+    try {
+      await revokeGoogleToken();
+      syncPassphraseRef.current = undefined;
+      if (!keepLocalData) {
+        userCardsRef.current = [];
+        transactionsRef.current = [];
+        capAdjustmentsRef.current = [];
+        tombstonesRef.current = [];
+        setUserCards([]);
+        setTransactions([]);
+        setCapAdjustments([]);
+        setTombstones([]);
+        await replaceAllDbData({
+          cards: [],
+          transactions: [],
+          capAdjustments: [],
+          tombstones: [],
+        });
+        await clearPreSyncSnapshot();
+        setPreSyncCreatedAt(undefined);
+        updateStateRaw((prev) => ({
+          ...prev,
+          pins: [],
+          recents: [],
+          customAliases: {},
+          unmatchedSearches: [],
+          channelByMerchant: {},
+          sync: {
+            enabled: false,
+            deviceId: prev.sync?.deviceId ?? defaultDeviceId(),
+          },
+        }));
+      } else {
+        updateStateRaw((prev) => ({
+          ...prev,
+          sync: {
+            enabled: false,
+            deviceId: prev.sync?.deviceId ?? defaultDeviceId(),
+          },
+        }));
+      }
+      setSyncStatus('idle');
+      setSyncError(null);
+      setSyncNotice('Signed out of Google sync.');
+      setSignOutSheetOpen(false);
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteDriveBackup = async () => {
+    if (pushTimerRef.current !== null) {
+      window.clearTimeout(pushTimerRef.current);
+      pushTimerRef.current = null;
+    }
+    setSyncBusy(true);
+    setSyncError(null);
+    try {
+      let session = getInMemoryAuthSession();
+      if (!session) {
+        session = await requestGoogleAccessToken({ silent: false });
+      }
+      const drive = new GoogleDriveClient(() => Promise.resolve(session!.accessToken));
+      const meta = await drive.findBackupFile();
+      if (meta) {
+        await drive.deleteFile(meta.id);
+      }
+      syncPassphraseRef.current = undefined;
+      updateStateRaw((prev) => ({
+        ...prev,
+        sync: {
+          enabled: false,
+          deviceId: prev.sync?.deviceId ?? defaultDeviceId(),
+        },
+      }));
+      setSyncStatus('idle');
+      setDeleteDriveSheetOpen(false);
+      setSyncNotice('Deleted your Drive backup file.');
+    } catch (err) {
+      setDeleteDriveSheetOpen(false);
+      setSyncError(err instanceof Error ? err.message : 'Could not delete Drive backup.');
+    } finally {
+      setSyncBusy(false);
+    }
   };
 
   const selectedDetailCard =
@@ -957,15 +1746,29 @@ export function App() {
                   },
                 }));
               } else if (undoToast.kind === 'archive') {
-                const archived = userCards.find((u) => u.id === undoToast.cardId);
+                const archived = userCardsRef.current.find((u) => u.id === undoToast.cardId);
                 if (archived) {
                   const restored: UserCard = { ...archived, archivedAt: undefined, updatedAt: Date.now() };
-                  setUserCards((prev) => prev.map((c) => (c.id === restored.id ? restored : c)));
-                  putUserCard(restored);
+                  const nextCards = userCardsRef.current.map((c) =>
+                    c.id === restored.id ? restored : c
+                  );
+                  userCardsRef.current = nextCards;
+                  setUserCards(nextCards);
+                  void putUserCard(restored);
+                  scheduleDebouncedSyncPush();
                 }
               } else if (undoToast.kind === 'delete-tx') {
-                setTransactions((prev) => [...prev, undoToast.tx]);
-                putTransaction(undoToast.tx);
+                const restoredTx = { ...undoToast.tx, updatedAt: Date.now() };
+                const nextTx = [...transactionsRef.current, restoredTx];
+                const nextTombs = tombstonesRef.current.filter(
+                  (tb) => !(tb.type === 'transaction' && tb.id === restoredTx.id)
+                );
+                transactionsRef.current = nextTx;
+                tombstonesRef.current = nextTombs;
+                setTransactions(nextTx);
+                setTombstones(nextTombs);
+                void putTransaction(restoredTx);
+                scheduleDebouncedSyncPush();
               }
               setUndoToast(null);
             }}
@@ -1059,9 +1862,10 @@ export function App() {
               data={data}
               userCards={userCards}
               insightsSummary={insightsSummary}
-              showBackupReminder={Boolean(
-                transactions.length > 0 &&
-                  (!state.lastBackupAt || Date.now() - state.lastBackupAt > 30 * 86400 * 1000)
+              showBackupReminder={shouldShowBackupReminder(
+                transactions.length,
+                userCards,
+                state.lastBackupAt
               )}
               privacyMode={Boolean(state.privacyMode)}
               enabledCards={enabledCardsMap}
@@ -1189,20 +1993,26 @@ export function App() {
                   </svg>
                 </div>
                 <p class="fallback-card__msg">{searchIndex?.fallbackMessage}</p>
-                <button
-                  type="button"
-                  class="fallback-guess-btn"
-                  onClick={() => handlePickBestGuess(route.label!, route.channel ?? 'online')}
-                >
-                  <span class="fallback-guess-btn__top">
-                    <span class="fallback-guess-btn__badge">{COPY.search.bestGuessLabel}</span>
-                    <span class="fallback-guess-btn__rate tabular">
-                      <i class="winner-dot" style={{ background: '#c6f432' }} aria-hidden="true" />
-                      {COPY.search.bestGuessValue}
+                {homePersonalization && (
+                  <button
+                    type="button"
+                    class="fallback-guess-btn"
+                    onClick={() => handlePickBestGuess(route.label!, route.channel ?? 'online')}
+                  >
+                    <span class="fallback-guess-btn__top">
+                      <span class="fallback-guess-btn__badge">{COPY.search.bestGuessLabel}</span>
+                      <span class="fallback-guess-btn__rate tabular">
+                        <i
+                          class="winner-dot"
+                          style={{ background: homePersonalization.bestGuess.accent }}
+                          aria-hidden="true"
+                        />
+                        {homePersonalization.bestGuess.title}
+                      </span>
                     </span>
-                  </span>
-                  <span class="fallback-guess-btn__sub">{COPY.search.bestGuessSub}</span>
-                </button>
+                    <span class="fallback-guess-btn__sub">{homePersonalization.bestGuess.subtitle}</span>
+                  </button>
+                )}
                 <p class="fallback-card__hint">{COPY.search.pickCategoryHint}</p>
                 <div class="fallback-chips">
                   {fallbackCategories.map((cat) => (
@@ -1263,6 +2073,7 @@ export function App() {
                 setLogInitial(initial);
                 openOverlay('log-tx');
               }}
+              onOpenAddCard={() => openOverlay('add-card')}
               onTogglePin={() => {
                 if (!route.categoryId) return;
                 updateState((prev) => {
@@ -1323,6 +2134,11 @@ export function App() {
               transactions={transactions}
               activeCapUsage={activeCapUsage}
               privacyMode={Boolean(state.privacyMode)}
+              syncEnabled={Boolean(state.sync?.enabled)}
+              syncStatus={syncStatus}
+              lastSyncedAt={state.sync?.lastSyncedAt}
+              onSyncRetry={() => void performSync({ interactive: true })}
+              onSyncReconnect={() => void performSync({ interactive: true })}
               onOpenCard={(cardId) => openOverlay('card-detail', cardId)}
               onOpenAddCard={() => openOverlay('add-card')}
               onUpdateCard={handleUpdateCard}
@@ -1358,8 +2174,20 @@ export function App() {
                 openOverlay('log-tx');
               }}
               onDeleteTransaction={(tx) => {
-                setTransactions((prev) => prev.filter((t) => t.id !== tx.id));
-                deleteTransaction(tx.id);
+                const now = Date.now();
+                const nextTx = transactionsRef.current.filter((t) => t.id !== tx.id);
+                const nextTombs = [
+                  ...tombstonesRef.current.filter(
+                    (tb) => !(tb.type === 'transaction' && tb.id === tx.id)
+                  ),
+                  { id: tx.id, type: 'transaction' as const, deletedAt: now },
+                ];
+                transactionsRef.current = nextTx;
+                tombstonesRef.current = nextTombs;
+                setTransactions(nextTx);
+                setTombstones(nextTombs);
+                void deleteTransaction(tx.id, now);
+                scheduleDebouncedSyncPush();
                 setUndoToast({
                   kind: 'delete-tx',
                   tx,
@@ -1392,6 +2220,23 @@ export function App() {
               isIos={isIos}
               storagePersistStatus={storagePersistStatus}
               rulesOpen={route.overlay === 'good-to-know'}
+              syncStatus={syncStatus}
+              syncError={syncError}
+              syncNotice={syncNotice}
+              syncBusy={syncBusy}
+              hasPreSyncUndo={Boolean(preSyncCreatedAt)}
+              preSyncCreatedAt={preSyncCreatedAt}
+              onStartGoogleSignIn={() => void handleStartGoogleSignIn()}
+              onReconnectGoogle={() => void performSync({ interactive: true })}
+              onSyncNow={() => void performSync({ interactive: true })}
+              onToggleDriveEncryption={() => {
+                setPassphrasePrompt({
+                  mode: state.sync?.encrypted ? 'disable_encryption' : 'enable_encryption',
+                });
+              }}
+              onRequestSignOut={() => setSignOutSheetOpen(true)}
+              onRequestDeleteDriveBackup={() => setDeleteDriveSheetOpen(true)}
+              onUndoLastSync={() => void handleUndoLastSync()}
               onOpenRules={() => openOverlay('good-to-know')}
               onCloseRules={closeOverlayOrGoBack}
               onThemeChange={(theme: ThemeMode) =>
@@ -1419,15 +2264,23 @@ export function App() {
                 const merged: PersistedState = { ...next, capUsage: rolled };
                 saveState(merged);
                 setState(merged);
+                scheduleDebouncedSyncPush();
               }}
               onImportFullBackup={(payload) => {
+                const nextTombs = payload.tombstones ?? [];
+                userCardsRef.current = payload.cards;
+                transactionsRef.current = payload.transactions;
+                capAdjustmentsRef.current = payload.capAdjustments ?? [];
+                tombstonesRef.current = nextTombs;
                 setUserCards(payload.cards);
                 setTransactions(payload.transactions);
                 setCapAdjustments(payload.capAdjustments ?? []);
-                replaceAllDbData({
+                setTombstones(nextTombs);
+                void replaceAllDbData({
                   cards: payload.cards,
                   transactions: payload.transactions,
                   capAdjustments: payload.capAdjustments ?? [],
+                  tombstones: nextTombs,
                 });
                 updateState((prev) => ({
                   ...prev,
@@ -1436,7 +2289,7 @@ export function App() {
                 }));
               }}
               onBackupCompleted={() =>
-                updateState((prev) => ({ ...prev, lastBackupAt: Date.now() }))
+                updateStateRaw((prev) => ({ ...prev, lastBackupAt: Date.now() }))
               }
             />
           )}
@@ -1457,6 +2310,7 @@ export function App() {
           searchIndex?.fallbackMessage ??
           "I don't know this one yet. Pick what it is and I will remember it."
         }
+        bestGuess={homePersonalization?.bestGuess ?? null}
         onSelectHit={handleSelectHit}
         onPickFallbackCategory={handlePickFallbackCategory}
         onPickPaymentAppCategory={(cat) => handleSelectCategory(cat)}
@@ -1504,13 +2358,21 @@ export function App() {
             existingCards={userCards}
             onClose={closeOverlayOrGoBack}
             onAddCard={(newCard) => {
-              setUserCards((prev) => [...prev, newCard]);
-              putUserCard(newCard);
+              const stamped = { ...newCard, updatedAt: Date.now() };
+              const nextCards = [...userCardsRef.current, stamped];
+              const nextTombs = tombstonesRef.current.filter(
+                (tb) => !(tb.type === 'card' && tb.id === stamped.id)
+              );
+              userCardsRef.current = nextCards;
+              tombstonesRef.current = nextTombs;
+              setUserCards(nextCards);
+              setTombstones(nextTombs);
+              void putUserCard(stamped);
               updateState((prev) => ({
                 ...prev,
-                enabledCards: { ...prev.enabledCards, [newCard.id]: newCard.active },
-                resetDays: newCard.billingDay
-                  ? { ...prev.resetDays, [newCard.id]: newCard.billingDay }
+                enabledCards: { ...prev.enabledCards, [stamped.id]: stamped.active },
+                resetDays: stamped.billingDay
+                  ? { ...prev.resetDays, [stamped.id]: stamped.billingDay }
                   : prev.resetDays,
               }));
               triggerHaptic(8);
@@ -1527,16 +2389,36 @@ export function App() {
             capAdjustments={capAdjustments}
             onClose={closeOverlayOrGoBack}
             onSave={(tx) => {
-              setTransactions((prev) => {
-                const idx = prev.findIndex((t) => t.id === tx.id);
-                if (idx >= 0) return prev.map((t) => (t.id === tx.id ? tx : t));
-                return [...prev, tx];
-              });
-              putTransaction(tx);
+              const stamped = { ...tx, updatedAt: Date.now() };
+              const cur = transactionsRef.current;
+              const idx = cur.findIndex((t) => t.id === stamped.id);
+              const nextTx =
+                idx >= 0 ? cur.map((t) => (t.id === stamped.id ? stamped : t)) : [...cur, stamped];
+              const nextTombs = tombstonesRef.current.filter(
+                (tb) => !(tb.type === 'transaction' && tb.id === stamped.id)
+              );
+              transactionsRef.current = nextTx;
+              tombstonesRef.current = nextTombs;
+              setTransactions(nextTx);
+              setTombstones(nextTombs);
+              void putTransaction(stamped);
+              scheduleDebouncedSyncPush();
             }}
             onDelete={(tx) => {
-              setTransactions((prev) => prev.filter((t) => t.id !== tx.id));
-              deleteTransaction(tx.id);
+              const now = Date.now();
+              const nextTx = transactionsRef.current.filter((t) => t.id !== tx.id);
+              const nextTombs = [
+                ...tombstonesRef.current.filter(
+                  (tb) => !(tb.type === 'transaction' && tb.id === tx.id)
+                ),
+                { id: tx.id, type: 'transaction' as const, deletedAt: now },
+              ];
+              transactionsRef.current = nextTx;
+              tombstonesRef.current = nextTombs;
+              setTransactions(nextTx);
+              setTombstones(nextTombs);
+              void deleteTransaction(tx.id, now);
+              scheduleDebouncedSyncPush();
               setUndoToast({
                 kind: 'delete-tx',
                 tx,
@@ -1559,8 +2441,9 @@ export function App() {
               openOverlay('add-card');
             }}
             onComplete={(initialCards) => {
+              userCardsRef.current = initialCards;
               setUserCards(initialCards);
-              saveInitialMigration(initialCards, []);
+              void saveInitialMigration(initialCards, []);
               setOnboardingOpen(false);
               updateState((prev) => ({ ...prev, onboardingDone: true }));
             }}
@@ -1571,6 +2454,40 @@ export function App() {
           />
         </>
       )}
+
+      <FirstSyncSheet
+        state={firstSyncState}
+        busy={syncBusy}
+        onUnlock={(pass) => void handleUnlockFirstSync(pass)}
+        onConfirmStrategy={(strategy, pass) => void handleConfirmFirstSyncStrategy(strategy, pass)}
+        onConfirmRestoreEmpty={() => void handleConfirmRestoreEmpty()}
+        onConfirmSetupNew={(pass) => void handleConfirmSetupNew(pass)}
+        onCancel={() => {
+          pendingFirstEncryptRef.current = null;
+          setFirstSyncState(null);
+        }}
+      />
+
+      <SyncPassphraseSheet
+        state={passphrasePrompt}
+        busy={syncBusy}
+        onSubmit={(pass) => void handlePassphraseSubmit(pass)}
+        onCancel={() => setPassphrasePrompt(null)}
+      />
+
+      <SignOutConfirmSheet
+        open={signOutSheetOpen}
+        busy={syncBusy}
+        onConfirm={(keepLocal) => void handleConfirmSignOut(keepLocal)}
+        onCancel={() => setSignOutSheetOpen(false)}
+      />
+
+      <DeleteDriveConfirmSheet
+        open={deleteDriveSheetOpen}
+        busy={syncBusy}
+        onConfirm={() => void handleConfirmDeleteDriveBackup()}
+        onCancel={() => setDeleteDriveSheetOpen(false)}
+      />
 
       {/* Solid single-row bottom dock */}
       <footer class="app-dock">

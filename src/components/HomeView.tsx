@@ -3,6 +3,7 @@ import { getChannelsForMerchant, type MerchantChannelMap } from '../engine/chann
 import { formatShortDate } from '../engine/cycles';
 import { formatPaise, formatRate } from '../engine/format';
 import type { InsightsSummary } from '../engine/ledger';
+import { computeHomePersonalization, getHomeSummaryState } from '../engine/personalize';
 import { rankCards } from '../engine/rank';
 import { getCardAccent } from '../engine/theme';
 import type { CardDef, CardsData, Channel, UserCard } from '../engine/types';
@@ -87,6 +88,14 @@ export function HomeView({
   const enabledSet = new Set(
     data.cards.filter((c) => enabledCards[c.id] !== false).map((c) => c.id)
   );
+  const activeWalletCount = userCards
+    ? userCards.filter((c) => !c.archivedAt).length
+    : data.cards.length;
+  const hasActiveCards = enabledSet.size > 0;
+  const summaryState = getHomeSummaryState(activeWalletCount, insightsSummary);
+  const personalization = hasActiveCards
+    ? computeHomePersonalization(data, userCards, enabledCards, activeCapUsage)
+    : null;
 
   // Merge pins and recents into one unique pill row
   const savedPills: SavedDestination[] = [];
@@ -154,26 +163,50 @@ export function HomeView({
         {COPY.home.headlineLine2}
       </h1>
 
-      {insightsSummary && onOpenInsights && (
-        <button type="button" class="home-summary-strip" onClick={onOpenInsights}>
+      {summaryState.mode === 'no-cards' ? (
+        <button
+          type="button"
+          class="home-summary-strip"
+          onClick={onOpenAddCard}
+        >
           <span class="home-summary-strip__left">
             <ChartIcon size={16} />
-            <span>
-              This cycle{' '}
-              <AnimatedMoney
-                value={insightsSummary.totalCycleSpendPaise}
-                privacyMode={privacyMode}
-                class="home-summary-strip__amt"
-              />{' '}
-              across {insightsSummary.activeCardsWithSpend}{' '}
-              {insightsSummary.activeCardsWithSpend === 1 ? 'card' : 'cards'}
-              {insightsSummary.nextOverallDue
-                ? ` · Due ${formatShortDate(insightsSummary.nextOverallDue.dueDate)}`
-                : ''}
-            </span>
+            <span>{summaryState.text}</span>
           </span>
           <ChevronRightIcon size={16} />
         </button>
+      ) : (
+        insightsSummary &&
+        onOpenInsights && (
+          <button type="button" class="home-summary-strip" onClick={onOpenInsights}>
+            <span class="home-summary-strip__left">
+              <ChartIcon size={16} />
+              {summaryState.mode === 'no-spend' ? (
+                <span>
+                  {summaryState.text}
+                  {insightsSummary.nextOverallDue
+                    ? ` · Due ${formatShortDate(insightsSummary.nextOverallDue.dueDate)}`
+                    : ''}
+                </span>
+              ) : (
+                <span>
+                  This cycle{' '}
+                  <AnimatedMoney
+                    value={insightsSummary.totalCycleSpendPaise}
+                    privacyMode={privacyMode}
+                    class="home-summary-strip__amt"
+                  />{' '}
+                  across {insightsSummary.activeCardsWithSpend}{' '}
+                  {insightsSummary.activeCardsWithSpend === 1 ? 'card' : 'cards'}
+                  {insightsSummary.nextOverallDue
+                    ? ` · Due ${formatShortDate(insightsSummary.nextOverallDue.dueDate)}`
+                    : ''}
+                </span>
+              )}
+            </span>
+            <ChevronRightIcon size={16} />
+          </button>
+        )
       )}
 
       {savedPills.length > 0 && (
@@ -185,16 +218,18 @@ export function HomeView({
             const ch = merchant
               ? getChannelsForMerchant(merchant, channelByMerchant).activeChannel
               : item.defaultChannel;
-            const res = rankCards({
-              data,
-              categoryId: item.categoryId,
-              channel: ch,
-              usedByCapGroup: activeCapUsage,
-              enabledCardIds: enabledSet,
-              merchantName: item.merchantName,
-            });
-            const win = res.winner;
-            const dotColor = win ? getCardAccent(win.card) : res.status === 'avoid' ? '#F43F5E' : '#6B7189';
+            const res = hasActiveCards
+              ? rankCards({
+                  data,
+                  categoryId: item.categoryId,
+                  channel: ch,
+                  usedByCapGroup: activeCapUsage,
+                  enabledCardIds: enabledSet,
+                  merchantName: item.merchantName,
+                })
+              : null;
+            const win = res?.winner ?? null;
+            const dotColor = win ? getCardAccent(win.card) : res?.status === 'avoid' ? '#F43F5E' : '#6B7189';
 
             return (
               <button
@@ -203,10 +238,12 @@ export function HomeView({
                 class="saved-pill"
                 onClick={() => onSelectSaved(item)}
               >
-                <i class="winner-dot" style={{ background: dotColor }} aria-hidden="true" />
+                {hasActiveCards && (
+                  <i class="winner-dot" style={{ background: dotColor }} aria-hidden="true" />
+                )}
                 <span>
                   {item.label}
-                  {win ? ` · ${formatRate(win.rate)}` : ''}
+                  {hasActiveCards && win ? ` · ${formatRate(win.rate)}` : ''}
                 </span>
               </button>
             );
@@ -224,17 +261,18 @@ export function HomeView({
             const ch =
               pick.channel ??
               (merchant ? getChannelsForMerchant(merchant, channelByMerchant).activeChannel : 'online');
-            const res = merchant
-              ? rankCards({
-                  data,
-                  categoryId: merchant.category,
-                  channel: ch,
-                  usedByCapGroup: activeCapUsage,
-                  enabledCardIds: enabledSet,
-                  merchantName: merchant.name,
-                })
-              : null;
-            const win = res?.winner;
+            const res =
+              hasActiveCards && merchant
+                ? rankCards({
+                    data,
+                    categoryId: merchant.category,
+                    channel: ch,
+                    usedByCapGroup: activeCapUsage,
+                    enabledCardIds: enabledSet,
+                    merchantName: merchant.name,
+                  })
+                : null;
+            const win = res?.winner ?? null;
             const winAccent = win ? getCardAccent(win.card) : undefined;
 
             return (
@@ -288,19 +326,12 @@ export function HomeView({
           )}
         </div>
         {data.cards.length === 0 ? (
-          <div class="empty-state empty-state--compact">
-            <svg width="56" height="56" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-              <rect x="8" y="16" width="48" height="32" rx="7" stroke="currentColor" stroke-opacity="0.35" stroke-width="2.5" />
-              <path d="M8 26h48M18 36h14" stroke="currentColor" stroke-opacity="0.55" stroke-width="2.5" stroke-linecap="round" />
-            </svg>
-            <p class="empty-state__title">No cards added yet</p>
-            <p class="empty-state__sub">Add your cards to see exact recommendations.</p>
-            {onOpenAddCard && (
-              <button type="button" class="btn btn--primary btn--small" onClick={onOpenAddCard}>
-                {COPY.cards.addCard}
-              </button>
-            )}
-          </div>
+          <button type="button" class="home-first-card-tile" onClick={onOpenAddCard}>
+            <span class="home-first-card-tile__title">+ Add your first card</span>
+            <span class="home-first-card-tile__sub">
+              Pick from the catalog or enter your own rules
+            </span>
+          </button>
         ) : (
           <div class="wallet-carousel" role="region" aria-label={COPY.home.walletTitle}>
             {data.cards.map((card) => {
@@ -327,15 +358,23 @@ export function HomeView({
         )}
       </section>
 
-      <p class="home-memory-line">
-        <span class="memory-dots" aria-hidden="true">
-          <i style={{ background: '#C6F432' }} title="GoldX" />
-          <i style={{ background: '#3DF2A6' }} title="Power+" />
-          <i style={{ background: '#FF7A45' }} title="Millennia" />
-          <i style={{ background: '#FF5FA2' }} title="Axis" />
-        </span>
-        <span>{COPY.home.memoryLine}</span>
-      </p>
+      {personalization && (
+        <div class="home-memory-block">
+          <p class="home-memory-text">{personalization.memoryLine}</p>
+          {personalization.dots.length > 1 && (
+            <div class="memory-dots-labeled" aria-label="Active cards best categories">
+              {personalization.dots.map((dot) => (
+                <span key={dot.cardId} class="memory-dot-chip">
+                  <i style={{ background: dot.accent }} aria-hidden="true" />
+                  <span>
+                    {dot.short}: {dot.bestCategory}
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {showInstallHint && (
         <div class="install-banner" role="region" aria-label={COPY.settings.installTitle}>

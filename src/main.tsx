@@ -6,6 +6,7 @@ import '@fontsource/figtree/latin-600.css';
 import '@fontsource/figtree/latin-700.css';
 import { render } from 'preact';
 import { App } from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import './styles.css';
 
 if ('serviceWorker' in navigator) {
@@ -16,4 +17,9 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-render(<App />, document.getElementById('app')!);
+render(
+  <ErrorBoundary>
+    <App />
+  </ErrorBoundary>,
+  document.getElementById('app')!
+);

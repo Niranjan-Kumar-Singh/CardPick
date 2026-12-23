@@ -16,6 +16,8 @@ function swPrecachePlugin(): Plugin {
       const requiredUrls = [
         '/',
         '/index.html',
+        '/privacy.html',
+        '/preload.js',
         '/manifest.webmanifest',
         '/data/cards.json',
         '/data/search_data.json',

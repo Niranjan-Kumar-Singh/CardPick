@@ -46,6 +46,7 @@ interface ResultViewProps {
   onChannelChange: (channel: Channel) => void;
   onAmountChange: (value: string) => void;
   onOpenLogSpend: (initial: LogTransactionInitial) => void;
+  onOpenAddCard?: () => void;
   onTogglePin: () => void;
   onBackHome: () => void;
 }
@@ -71,6 +72,7 @@ export function ResultView({
   onChannelChange,
   onAmountChange,
   onOpenLogSpend,
+  onOpenAddCard,
   onTogglePin,
   onBackHome,
 }: ResultViewProps) {
@@ -118,9 +120,11 @@ export function ResultView({
     ? amount
       ? `${title}: use ${winner.card.name} for ${formatRate(winner.rate)}, about ${formatRupees(winner.reward)} back`
       : `${title}: use ${winner.card.name} for ${formatRate(winner.rate)}`
-    : result.status === 'none'
-      ? `${title}: ${noEarnMessage}`
-      : `${title}: ${result.headline}`;
+    : result.noActiveCards
+      ? `${title}: Add a card to see which one to use`
+      : result.status === 'none'
+        ? `${title}: ${noEarnMessage}`
+        : `${title}: ${result.headline}`;
 
   const handleCopy = async () => {
     if (!winner) return;
@@ -146,10 +150,10 @@ export function ResultView({
     if (winner.card.acceptance === 'limited') {
       warnings.push(COPY.result.warnings.amex);
     }
-    if (winner.card.id === 'millennia' || winner.card.id === 'power') {
+    if (winner.card.notes.some((n) => n.toLowerCase().includes('minimum due'))) {
       warnings.push(COPY.result.warnings.idfcMinDue);
     }
-    if (isUpi || winner.card.id === 'goldx_upi') {
+    if (isUpi || winner.card.acceptance === 'upi_only') {
       warnings.push(COPY.result.warnings.upiMerchantOnly);
     }
     const minReq = winner.rule.min_txn ?? winner.card.min_txn;
@@ -224,18 +228,44 @@ export function ResultView({
       </div>
 
       {/* 2. Hero card art with attached thin cap meter bar */}
-      {result.status === 'avoid' && (
-        <div class="state-card state-card--avoid" role="status">
-          <h2 class="state-card__title">{result.headline}</h2>
-          <p class="state-card__body">{formatRupeeCopy(result.subline)}</p>
-        </div>
-      )}
-
-      {result.status === 'none' && (
+      {result.status === 'not_found' ? (
         <div class="state-card state-card--none" role="status">
-          <h2 class="state-card__title">{noEarnMessage}</h2>
-          <p class="state-card__body">{formatRupeeCopy(result.subline)}</p>
+          <h2 class="state-card__title">{result.headline}</h2>
+          <p class="state-card__body">{result.subline}</p>
+          <div class="result-actions" style={{ marginTop: '12px' }}>
+            <button type="button" class="btn btn--primary" onClick={onBackHome}>
+              Back home
+            </button>
+          </div>
         </div>
+      ) : result.noActiveCards ? (
+        <div class="state-card state-card--no-cards" role="status">
+          <h2 class="state-card__title">Add a card to see which one to use</h2>
+          <p class="state-card__body">
+            Add at least one card to compare reward rates for {title}.
+          </p>
+          {onOpenAddCard && (
+            <button type="button" class="btn btn--primary" onClick={onOpenAddCard}>
+              Add card
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          {result.status === 'avoid' && (
+            <div class="state-card state-card--avoid" role="status">
+              <h2 class="state-card__title">{result.headline}</h2>
+              <p class="state-card__body">{formatRupeeCopy(result.subline)}</p>
+            </div>
+          )}
+
+          {result.status === 'none' && (
+            <div class="state-card state-card--none" role="status">
+              <h2 class="state-card__title">{noEarnMessage}</h2>
+              <p class="state-card__body">{formatRupeeCopy(result.subline)}</p>
+            </div>
+          )}
+        </>
       )}
 
       {result.status === 'ok' && winner && (
@@ -282,7 +312,8 @@ export function ResultView({
       )}
 
       {/* 3. Card or UPI segmented pill + amount field on one row + scrolling chips */}
-      <div class="result-controls" aria-label="Payment method and amount">
+      {result.status !== 'not_found' && !result.noActiveCards && (
+        <div class="result-controls" aria-label="Payment method and amount">
         <div class="controls-row">
           <div class="segmented" role="group" aria-label="Payment channel">
             <button
@@ -344,6 +375,7 @@ export function ResultView({
           ))}
         </div>
       </div>
+      )}
 
       {/* 4. "Also works" swipeable row of backup mini-cards */}
       {result.backups.length > 0 && (
@@ -412,30 +444,32 @@ export function ResultView({
       )}
 
       {/* 6. "Why this card?" + "Log this spend" */}
-      <div class="result-actions">
-        <button type="button" class="btn btn--surface" onClick={onOpenWhy}>
-          {COPY.result.whyButton}
-        </button>
-
-        {canLogSpend && winner && (
-          <button
-            type="button"
-            class="btn btn--primary"
-            onClick={() => {
-              triggerHaptic(8);
-              onOpenLogSpend({
-                cardId: winner.card.id,
-                amountRupees: amount ? String(amount) : '',
-                merchant: title,
-                categoryId: result.category.id,
-                channel: activeChannel,
-              });
-            }}
-          >
-            {COPY.result.logSpend}
+      {result.status !== 'not_found' && !result.noActiveCards && (
+        <div class="result-actions">
+          <button type="button" class="btn btn--surface" onClick={onOpenWhy}>
+            {COPY.result.whyButton}
           </button>
-        )}
-      </div>
+
+          {canLogSpend && winner && (
+            <button
+              type="button"
+              class="btn btn--primary"
+              onClick={() => {
+                triggerHaptic(8);
+                onOpenLogSpend({
+                  cardId: winner.card.id,
+                  amountRupees: amount ? String(amount) : '',
+                  merchant: title,
+                  categoryId: result.category.id,
+                  channel: activeChannel,
+                });
+              }}
+            >
+              {COPY.result.logSpend}
+            </button>
+          )}
+        </div>
+      )}
 
       <BottomSheet
         open={whyOpen}

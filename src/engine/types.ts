@@ -203,6 +203,38 @@ export interface CapAdjustmentEntry {
   updatedAt: number;
 }
 
+export interface SyncTombstone {
+  id: string;
+  type: 'card' | 'transaction' | 'capAdjustment';
+  deletedAt: number;
+}
+
+export type SyncStatus =
+  | 'idle'
+  | 'synced'
+  | 'syncing'
+  | 'offline'
+  | 'needs_signin'
+  | 'error';
+
+export interface SyncSettingsMeta {
+  enabled: boolean;
+  email?: string;
+  lastSyncedAt?: number;
+  encrypted?: boolean;
+  remoteFileId?: string;
+  remoteModifiedTime?: string;
+  deviceId: string;
+}
+
+export interface PreSyncSnapshot {
+  createdAt: number;
+  cards: UserCard[];
+  transactions: Transaction[];
+  capAdjustments: CapAdjustmentEntry[];
+  tombstones: SyncTombstone[];
+}
+
 export interface CatalogExtraCard extends CardDef {
   issuer?: string;
   rates?: Record<string, RateRule>;
