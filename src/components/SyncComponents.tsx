@@ -829,3 +829,62 @@ export function DeleteDriveConfirmSheet({
     </BottomSheet>
   );
 }
+
+export function GoogleTestingGuidanceSheet({
+  open,
+  onContinue,
+  onCancel,
+}: {
+  open: boolean;
+  onContinue: (dontShowAgain: boolean) => void;
+  onCancel: () => void;
+}) {
+  const [dontShowAgain, setDontShowAgain] = useState(false);
+
+  useEffect(() => {
+    if (open) setDontShowAgain(false);
+  }, [open]);
+
+  return (
+    <BottomSheet open={open} title="Before you continue" onClose={onCancel}>
+      <div class="sync-sheet">
+        <ol class="sync-guidance-list">
+          <li>
+            Google may say &ldquo;Google hasn&apos;t verified this app&rdquo;. This is normal while
+            CardPick is being tested. Tap <strong>Continue</strong>.
+          </li>
+          <li>
+            Keep the Google Drive permission ticked. It only lets CardPick use its own hidden
+            folder.
+          </li>
+        </ol>
+        <p class="sync-privacy-footer">
+          <a href="/privacy.html" target="_blank" rel="noopener noreferrer">
+            Read Privacy Policy
+          </a>
+        </p>
+        <label class="sync-check-row" for="google-testing-dont-show">
+          <input
+            id="google-testing-dont-show"
+            type="checkbox"
+            checked={dontShowAgain}
+            onChange={(e) => setDontShowAgain(e.currentTarget.checked)}
+          />
+          <span>Don&apos;t show this again</span>
+        </label>
+        <div class="sync-sheet__actions">
+          <button
+            type="button"
+            class="btn btn--primary"
+            onClick={() => onContinue(dontShowAgain)}
+          >
+            Continue to Google
+          </button>
+          <button type="button" class="btn btn--surface" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </BottomSheet>
+  );
+}

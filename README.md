@@ -168,6 +168,29 @@ The client-side PWA uses Google Identity Services (`https://accounts.google.com/
 3. **No client secret:** Do not put any `client_secret` in `.env`, Vercel, or code. Keep downloaded `client_secret_*.json` files outside commits (`.gitignore` excludes `client_secret*.json`).
 4. **Registered origins:** Sign-in is enabled on `https://personalcardpick.vercel.app`, `http://localhost`, and `http://localhost:5173`. Any unregistered origin (such as Vercel preview URLs) cleanly displays *"Sign-in is not available on this address"*.
 
+### Owner Notes: Testing Mode & Verification (Part C)
+
+While the Google OAuth app is in **Testing** status:
+
+- **Adding testers:** Open **Google Cloud Console &rarr; Google Auth Platform &rarr; Audience &rarr; Test users**, and add up to **100** tester Gmail addresses. Anyone not listed sees *"This Google account hasn't been added as a tester yet"*.
+- **What testers see:** Google displays *"Google hasn't verified this app"* (tap **Continue**) followed by the consent screen. Testers must keep the **Google Drive** checkbox ticked so CardPick can write to its hidden `appDataFolder`.
+- **Pre-sign-in guidance flag:** Set `VITE_GOOGLE_TESTING_MODE=true` in `.env.local` and Vercel while testing so CardPick shows the one-time *"Before you continue"* guidance sheet before opening Google. Remove it or set it to `false` once published.
+- **Publishing & verifying later:**
+  1. Complete app branding, home page URL (`https://personalcardpick.vercel.app`), privacy policy URL (`https://personalcardpick.vercel.app/privacy.html`), and authorized domains.
+  2. Switch Publishing Status from **Testing** to **In production** on the **Audience** page.
+  3. Because `https://www.googleapis.com/auth/drive.appdata` is a non-sensitive scope (for most apps), verify in Google Cloud Console whether Google requires brand verification for your logo/name, and set `VITE_GOOGLE_TESTING_MODE=false`.
+
+---
+
+### Reviewing User Suggestions & Reports (Round 6 Part A)
+
+User suggestions are **off by default** and sent only via a Google Form (no developer backend). Responses land in a linked Google Sheet:
+
+1. Open the Sheet and sort by `type` (`keyword`, `merchant`, `card`, `wrong_rule`).
+2. Group repeated `keyword` and `merchant` entries; add them to [`public/data/search_data.json`](public/data/search_data.json), bump its version, and redeploy. Users receive the update through the **"New card data ready"** toast.
+3. For a `card` suggestion: verify every rate, cap, and minimum spend against the bank's official terms before adding it to [`public/data/cards.json`](public/data/cards.json), keeping `conf: "unverified"` until checked and setting the verified date once checked.
+4. Check `wrong_rule` reports against bank documents first before changing any rule.
+
 ---
 
 ## Local Development

@@ -43,6 +43,7 @@ export interface RateRule {
   cap_spend?: number;
   cap_group?: string;
   after_rate?: number;
+  source?: string;
 }
 
 export interface CategoryDef {

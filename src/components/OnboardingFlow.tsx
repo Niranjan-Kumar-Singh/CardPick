@@ -10,6 +10,7 @@ interface OnboardingFlowProps {
   onOpenCustomBuilder: () => void;
   onComplete: (initialCards: UserCard[]) => void;
   onSkip: () => void;
+  onTryDemo?: () => void;
 }
 
 export function OnboardingFlow({
@@ -18,6 +19,7 @@ export function OnboardingFlow({
   onOpenCustomBuilder,
   onComplete,
   onSkip,
+  onTryDemo,
 }: OnboardingFlowProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
@@ -98,6 +100,11 @@ export function OnboardingFlow({
               </li>
             </ul>
             <div class="result-actions">
+              {onTryDemo && (
+                <button type="button" class="btn btn--surface" onClick={onTryDemo}>
+                  Try with sample cards
+                </button>
+              )}
               <button type="button" class="btn btn--primary" onClick={() => setStep(2)}>
                 Continue
               </button>

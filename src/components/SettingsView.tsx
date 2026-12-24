@@ -24,7 +24,7 @@ import type {
   Transaction,
   UserCard,
 } from '../engine/types';
-import { isRegisteredGoogleOrigin } from '../engine/googleAuth';
+import { GOOGLE_AUTH_MESSAGES, isRegisteredGoogleOrigin } from '../engine/googleAuth';
 import type { AppLockConfig, PersistedState, ThemeMode } from '../state/storage';
 import { BottomSheet } from './BottomSheet';
 import {
@@ -44,6 +44,13 @@ import {
   UndoIcon,
   UploadIcon,
 } from './Icons';
+import { getAffectedUserCards, type ChangelogEntry } from '../engine/changelog';
+import { buildDiagnosticsReport } from '../engine/diagnostics';
+import {
+  formatSuggestionCopyText,
+  getDefaultSuggestionsState,
+  getSuggestFormConfig,
+} from '../engine/suggestions';
 import {
   GoogleSignInButton,
   SyncStatusChip,
@@ -89,6 +96,15 @@ interface SettingsViewProps {
   onRequestSignOut: () => void;
   onRequestDeleteDriveBackup: () => void;
   onUndoLastSync: () => void;
+  suggestionsNotice: string | null;
+  suggestionsBusy: boolean;
+  isOffline: boolean;
+  onToggleSuggestions: (enabled: boolean) => void;
+  onDeleteSuggestion: (id: string) => void;
+  onSendSuggestionsNow: () => void;
+  changelogEntries: ChangelogEntry[];
+  hasUnseenWhatsNew: boolean;
+  onMarkChangelogSeen: () => void;
 }
 
 export function SettingsView({
@@ -128,9 +144,23 @@ export function SettingsView({
   onRequestSignOut,
   onRequestDeleteDriveBackup,
   onUndoLastSync,
+  suggestionsNotice,
+  suggestionsBusy,
+  isOffline,
+  onToggleSuggestions,
+  onDeleteSuggestion,
+  onSendSuggestionsNow,
+  changelogEntries,
+  hasUnseenWhatsNew,
+  onMarkChangelogSeen,
 }: SettingsViewProps) {
   const originSupported = isRegisteredGoogleOrigin();
   const syncMeta = state.sync;
+  const suggestionsState = state.suggestions ?? getDefaultSuggestionsState();
+  const suggestFormConfigured = Boolean(getSuggestFormConfig());
+  const [copySuggestStatus, setCopySuggestStatus] = useState<string | null>(null);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [diagStatus, setDiagStatus] = useState<string | null>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<BackupPreview | null>(null);
   const [unmatchedStatus, setUnmatchedStatus] = useState<string | null>(null);
@@ -491,9 +521,19 @@ export function SettingsView({
                 busy={syncBusy}
               />
               {syncError && (
-                <p class="util-warning util-warning--strong" role="alert">
-                  {syncError}
-                </p>
+                <div class="callout callout--warn delete-confirm-box" role="alert">
+                  <span>{syncError}</span>
+                  {syncError === GOOGLE_AUTH_MESSAGES.missingDriveScope && (
+                    <button
+                      type="button"
+                      class="btn btn--primary btn--compact"
+                      disabled={syncBusy}
+                      onClick={onStartGoogleSignIn}
+                    >
+                      Sign in again
+                    </button>
+                  )}
+                </div>
               )}
               {syncNotice && (
                 <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
@@ -838,8 +878,152 @@ export function SettingsView({
       </section>
 
       {/* Good to know */}
+      <section class="settings-group" aria-labelledby="improve-cardpick-heading">
+        <h2 id="improve-cardpick-heading" class="section-heading">
+          Help improve CardPick
+        </h2>
+        <div class="security-card sync-card">
+          <div class="list-row list-row--static" style={{ padding: 0, border: 0, background: 'transparent' }}>
+            <span class="list-row__label">Allow sending suggestions</span>
+            <label class="toggle-switch" for="toggle-suggestions-enabled">
+              <span class="sr-only">Allow sending suggestions</span>
+              <input
+                id="toggle-suggestions-enabled"
+                type="checkbox"
+                class="toggle-switch__input"
+                checked={suggestionsState.enabled}
+                onChange={(e) => onToggleSuggestions(e.currentTarget.checked)}
+              />
+              <span class="toggle-switch__track" aria-hidden="true">
+                <span class="toggle-switch__thumb" />
+              </span>
+            </label>
+          </div>
+          <p class="settings-note" style={{ margin: 0 }}>
+            Off by default. Nothing leaves this phone while off. When turned on, only what you
+            explicitly choose to share is sent: unknown words/merchants + category, custom card
+            name and reward rules (never nicknames, last 4 digits, limits, dates, notes or
+            spending), or wrong-rule reports. Max 10 per day.
+          </p>
+
+          {suggestionsState.queue.length > 0 && (
+            <div class="list-group" role="list" aria-label="Queued suggestions">
+              {suggestionsState.queue.map((item) => (
+                <div key={item.id} class="list-row list-row--static" role="listitem">
+                  <div class="my-word-row">
+                    <span class="list-row__label">
+                      <strong>{item.type}</strong>: {item.text}
+                    </span>
+                    <span class="my-word-row__cat">{item.categoryId ?? 'general'}</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: '4px' }}>
+                    {!suggestFormConfigured && (
+                      <button
+                        type="button"
+                        class="icon-btn icon-btn--ghost"
+                        aria-label={`Copy ${item.text}`}
+                        onClick={() => {
+                          void copyTextWithFallback(formatSuggestionCopyText(item)).then((ok) => {
+                            setCopySuggestStatus(ok ? 'Copied suggestion.' : 'Could not copy.');
+                            setTimeout(() => setCopySuggestStatus(null), 2200);
+                          });
+                        }}
+                      >
+                        <CopyIcon size={15} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      class="icon-btn icon-btn--ghost"
+                      aria-label={`Delete queued suggestion ${item.text}`}
+                      onClick={() => onDeleteSuggestion(item.id)}
+                    >
+                      <ClearIcon size={16} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {suggestionsState.enabled && suggestFormConfigured && (
+            <button
+              type="button"
+              class="btn btn--primary btn--compact"
+              disabled={suggestionsBusy || isOffline || suggestionsState.queue.length === 0}
+              onClick={onSendSuggestionsNow}
+            >
+              {suggestionsBusy
+                ? 'Sending...'
+                : isOffline
+                  ? 'Offline — queued'
+                  : `Send now (${suggestionsState.queue.length})`}
+            </button>
+          )}
+
+          {!suggestFormConfigured && (
+            <p class="settings-note" style={{ margin: 0 }}>
+              Direct form sending is not configured on this build — you can use &ldquo;Copy
+              suggestion&rdquo; on any report or queued item instead.
+            </p>
+          )}
+
+          {(suggestionsNotice || copySuggestStatus) && (
+            <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+              {copySuggestStatus ?? suggestionsNotice}
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* Good to know */}
       <section class="settings-group">
         <div class="list-group">
+          <button
+            type="button"
+            class="list-row"
+            onClick={() => {
+              setWhatsNewOpen(true);
+              onMarkChangelogSeen();
+            }}
+          >
+            <span class="list-row__left">
+              <InfoIcon size={17} />
+              <span>What&apos;s new</span>
+              {hasUnseenWhatsNew && (
+                <span class="unseen-dot" aria-label="New updates available" />
+              )}
+            </span>
+            <ChevronRightIcon size={17} class="list-row__trailing" />
+          </button>
+          <button
+            type="button"
+            class="list-row"
+            onClick={() => {
+              const report = buildDiagnosticsReport({
+                appVersion: '1.0.0',
+                cardsDataVersion: meta.data_version,
+                searchDataVersion: meta.data_version,
+                displayMode: isStandalone ? 'installed' : 'browser',
+                storagePersistStatus,
+                cardsCount: userCards.filter((c) => !c.archivedAt).length,
+                transactionsCount: transactions.length,
+                syncStatus,
+              });
+              void copyTextWithFallback(report).then((ok) => {
+                setDiagStatus(
+                  ok ? 'Copied diagnostics (no personal data included).' : 'Could not copy.'
+                );
+                setTimeout(() => setDiagStatus(null), 2600);
+              });
+            }}
+          >
+            <span class="list-row__left">
+              <CopyIcon size={17} />
+              <span>Copy diagnostics</span>
+            </span>
+            <ChevronRightIcon size={17} class="list-row__trailing" />
+          </button>
           <button type="button" class="list-row" onClick={onOpenRules}>
             <span class="list-row__left">
               <InfoIcon size={17} />
@@ -848,7 +1032,46 @@ export function SettingsView({
             <ChevronRightIcon size={17} class="list-row__trailing" />
           </button>
         </div>
+        {diagStatus && (
+          <p class="settings-note" role="status" style={{ color: 'var(--ok-text)' }}>
+            {diagStatus}
+          </p>
+        )}
       </section>
+
+      <BottomSheet
+        open={whatsNewOpen}
+        title="What's new"
+        onClose={() => setWhatsNewOpen(false)}
+      >
+        {changelogEntries.length === 0 ? (
+          <p class="settings-note">No rule update notes yet.</p>
+        ) : (
+          <ul class="why-list">
+            {changelogEntries.map((entry) => {
+              const affected = getAffectedUserCards(entry, userCards);
+              return (
+                <li key={`${entry.date}-${entry.title}`} class="why-item">
+                  <div class="why-item__top">
+                    <span class="why-item__name">{entry.title}</span>
+                    <span class="why-item__value tabular changelog-date">{entry.date}</span>
+                  </div>
+                  <p class="why-item__note">{entry.details}</p>
+                  {affected.length > 0 && (
+                    <div class="changelog-affected-row">
+                      {affected.map((c) => (
+                        <span key={c.id} class="changelog-affected-badge">
+                          Affects your {c.short || c.nickname}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </BottomSheet>
 
       <p class="privacy-line">{COPY.settings.privacyLine}</p>
 

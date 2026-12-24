@@ -5,6 +5,7 @@ import { CardDetailView } from './components/CardDetailView';
 import { CardsView } from './components/CardsView';
 import { HomeView } from './components/HomeView';
 import {
+  AlertIcon,
   ArrowLeftIcon,
   BrandLogo,
   CardsIcon,
@@ -25,8 +26,13 @@ import { ResultView } from './components/ResultView';
 import { SearchInput, SearchSheet } from './components/SearchBar';
 import { SettingsView, type StoragePersistStatus } from './components/SettingsView';
 import {
+  CustomCardShareSheet,
+  WrongRuleReportSheet,
+} from './components/SuggestionSheets';
+import {
   DeleteDriveConfirmSheet,
   FirstSyncSheet,
+  GoogleTestingGuidanceSheet,
   SignOutConfirmSheet,
   SyncPassphraseSheet,
   type FirstSyncState,
@@ -37,17 +43,38 @@ import { TransactionsView } from './components/TransactionsView';
 import { COPY } from './copy/en';
 import { buildBackupPayload, parseBackupText, type CardPickBackupPayload } from './engine/backup';
 import { rolloverCaps } from './engine/caps';
+import {
+  getNewestChangelogDate,
+  hasUnseenChangelog,
+  isDateStale,
+  type ChangelogEntry,
+} from './engine/changelog';
+import { buildDemoCards, buildDemoTransactions, DEMO_BANNER_TEXT } from './engine/demoMode';
 import { buildRuntimeCardsData, migrateLegacyStateToUserCards } from './engine/cardsModel';
 import { getChannelsForMerchant } from './engine/channel';
 import { decryptBackupJson, shouldAutoLockOnResume, verifyPin } from './engine/crypto';
 import { getStatementCycleForDate, getTodayYmdIST } from './engine/cycles';
-import { DriveAuthError, DriveNetworkError, GoogleDriveClient } from './engine/driveClient';
+import {
+  DriveAuthError,
+  DriveNetworkError,
+  GoogleDriveClient,
+  mapSyncErrorMessage,
+} from './engine/driveClient';
+import { recordDiagnosticError } from './engine/diagnostics';
+import {
+  enqueueSuggestion,
+  getDefaultSuggestionsState,
+  getSuggestFormConfig,
+  sendQueuedSuggestions,
+} from './engine/suggestions';
 import { formatPaise, rupeesToPaise } from './engine/format';
 import {
   clearInMemoryAuthSession,
   fetchGoogleUserEmail,
   getGoogleClientId,
   getInMemoryAuthSession,
+  GOOGLE_AUTH_MESSAGES,
+  isGoogleTestingMode,
   isRegisteredGoogleOrigin,
   requestGoogleAccessToken,
   revokeGoogleToken,
@@ -155,13 +182,6 @@ const POPULAR_SEARCH_NAMES = [
   'Rent',
 ];
 
-function isStale(lastVerified: string, staleAfterDays: number): boolean {
-  const verifiedMs = Date.parse(lastVerified);
-  if (Number.isNaN(verifiedMs)) return false;
-  const ageDays = (Date.now() - verifiedMs) / (1000 * 60 * 60 * 24);
-  return ageDays > staleAfterDays;
-}
-
 export function App() {
   const [catalogData, setCatalogData] = useState<CardsData | null>(null);
   const [userCards, setUserCards] = useState<UserCard[]>([]);
@@ -179,7 +199,22 @@ export function App() {
   const [passphrasePrompt, setPassphrasePrompt] = useState<PassphrasePromptState | null>(null);
   const [signOutSheetOpen, setSignOutSheetOpen] = useState(false);
   const [deleteDriveSheetOpen, setDeleteDriveSheetOpen] = useState(false);
+  const [testingGuidanceOpen, setTestingGuidanceOpen] = useState(false);
   const [preSyncCreatedAt, setPreSyncCreatedAt] = useState<number | undefined>(undefined);
+  const [suggestionsNotice, setSuggestionsNotice] = useState<string | null>(null);
+  const [suggestionsBusy, setSuggestionsBusy] = useState(false);
+  const [pendingCardShare, setPendingCardShare] = useState<UserCard | null>(null);
+  const [wrongRuleReport, setWrongRuleReport] = useState<{
+    merchant: string;
+    categoryId: string;
+    cardId: string;
+    rateShown: string;
+  } | null>(null);
+  const [standaloneShareWord, setStandaloneShareWord] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  const [demoCards, setDemoCards] = useState<UserCard[]>([]);
+  const [demoTransactions, setDemoTransactions] = useState<Transaction[]>([]);
+  const [changelogEntries, setChangelogEntries] = useState<ChangelogEntry[]>([]);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [searchData, setSearchData] = useState<SearchData | undefined>(undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -307,6 +342,9 @@ export function App() {
     const searchReq = (w.__searchDataFetch ?? fetch('/data/search_data.json'))
       .then((res) => (res.ok ? (res.json() as Promise<SearchData>) : undefined))
       .catch(() => undefined);
+    const changelogReq = fetch('/data/changelog.json')
+      .then((res) => (res.ok ? (res.json() as Promise<ChangelogEntry[]>) : []))
+      .catch(() => []);
     delete w.__cardsFetch;
     delete w.__searchDataFetch;
 
@@ -316,8 +354,9 @@ export function App() {
         return res.json() as Promise<CardsData>;
       }),
       searchReq,
+      changelogReq,
     ])
-      .then(async ([loaded, loadedSearchData]) => {
+      .then(async ([loaded, loadedSearchData, loadedChangelog]) => {
         if (cancelled) return;
         const legacyExists = hasLegacyOrExistingLocalState();
         const cardIds = loaded.cards.map((c) => c.id);
@@ -367,6 +406,7 @@ export function App() {
           setPreSyncCreatedAt(existingPreSync.createdAt);
         }
         setSearchData(loadedSearchData);
+        setChangelogEntries(Array.isArray(loadedChangelog) ? loadedChangelog : []);
         if (nextState.appLock?.enabled) {
           setIsLocked(true);
         }
@@ -583,6 +623,13 @@ export function App() {
       if (stateRef.current?.sync?.enabled && isRegisteredGoogleOrigin() && getGoogleClientId()) {
         void performSync({ interactive: false });
       }
+      if (
+        stateRef.current?.suggestions?.enabled &&
+        stateRef.current.suggestions.queue.length > 0 &&
+        getSuggestFormConfig()
+      ) {
+        void flushSuggestionsQueue();
+      }
     };
     const onOffline = () => {
       setIsOffline(true);
@@ -656,6 +703,7 @@ export function App() {
   };
 
   const scheduleDebouncedSyncPush = () => {
+    if (demoMode) return;
     if (!stateRef.current?.sync?.enabled) return;
     if (pushTimerRef.current !== null) {
       window.clearTimeout(pushTimerRef.current);
@@ -697,11 +745,22 @@ export function App() {
       if (!session) {
         try {
           session = await requestGoogleAccessToken({ silent: !options.interactive });
-        } catch {
-          setSyncStatus('needs_signin');
-          setSyncError(
-            options.interactive ? 'Google sign-in did not complete. Tap to reconnect.' : null
-          );
+        } catch (authErr) {
+          const mapped = mapSyncErrorMessage(authErr);
+          if (mapped.kind === 'offline') {
+            setSyncStatus('offline');
+            setSyncError(mapped.message);
+          } else if (mapped.kind === 'insufficient_scope') {
+            setSyncStatus('error');
+            setSyncError(mapped.message);
+          } else if (mapped.kind === 'needs_signin') {
+            setSyncStatus('needs_signin');
+            setSyncError(options.interactive ? mapped.message : null);
+          } else {
+            recordDiagnosticError('AUTH_REFRESH', mapped.message);
+            setSyncStatus('needs_signin');
+            setSyncError(options.interactive ? mapped.message : null);
+          }
           return;
         }
       }
@@ -783,14 +842,26 @@ export function App() {
         }
       } else if (err instanceof DriveAuthError) {
         clearInMemoryAuthSession();
-        setSyncStatus('needs_signin');
-        setSyncError(options.interactive ? 'Session expired. Tap to reconnect.' : null);
+        if (err.code === 'INSUFFICIENT_SCOPE') {
+          setSyncStatus('error');
+          setSyncError(GOOGLE_AUTH_MESSAGES.missingDriveScope);
+        } else {
+          setSyncStatus('needs_signin');
+          setSyncError(options.interactive ? GOOGLE_AUTH_MESSAGES.tokenExpired : null);
+        }
       } else if (err instanceof DriveNetworkError) {
         setSyncStatus('offline');
-        setSyncError(null);
+        setSyncError(GOOGLE_AUTH_MESSAGES.offline);
       } else {
-        setSyncStatus('error');
-        setSyncError(err instanceof Error ? err.message : 'Sync failed.');
+        const mapped = mapSyncErrorMessage(err);
+        if (mapped.kind === 'unavailable') {
+          setSyncStatus('error');
+          setSyncError(mapped.message);
+        } else {
+          recordDiagnosticError('SYNC_FAILED', err instanceof Error ? err.message : 'Sync failed');
+          setSyncStatus('error');
+          setSyncError(mapped.message);
+        }
       }
     } finally {
       syncInFlightRef.current = false;
@@ -798,51 +869,75 @@ export function App() {
     }
   }
 
+  const activeCards = demoMode ? demoCards : userCards;
+  const activeTransactions = demoMode ? demoTransactions : transactions;
+  const activeCapAdj = demoMode ? [] : capAdjustments;
+
   const runtimeBundle = useMemo(() => {
     if (!catalogData) return null;
-    return buildRuntimeCardsData(catalogData, userCards);
-  }, [catalogData, userCards]);
+    return buildRuntimeCardsData(catalogData, activeCards);
+  }, [catalogData, activeCards]);
 
   const data = runtimeBundle?.runtimeData ?? null;
   const enabledCardIds = runtimeBundle?.enabledCardIds;
 
   const enabledCardsMap = useMemo(() => {
     const map: Record<string, boolean> = {};
-    for (const uc of userCards) {
+    for (const uc of activeCards) {
       if (!uc.archivedAt) map[uc.id] = uc.active;
     }
     return map;
-  }, [userCards]);
+  }, [activeCards]);
 
   const resetDaysMap = useMemo(() => {
     const map: Record<string, number> = { ...(state?.resetDays ?? {}) };
-    for (const uc of userCards) {
+    for (const uc of activeCards) {
       if (uc.billingDay) map[uc.id] = uc.billingDay;
     }
     return map;
-  }, [userCards, state?.resetDays]);
+  }, [activeCards, state?.resetDays]);
 
   const activeCapUsage = useMemo(() => {
     if (!data) return {};
     return deriveLedgerCapUsage(
       data.caps,
       data.categories,
-      userCards,
-      transactions,
-      capAdjustments
+      activeCards,
+      activeTransactions,
+      activeCapAdj
     );
-  }, [data, userCards, transactions, capAdjustments]);
+  }, [data, activeCards, activeTransactions, activeCapAdj]);
 
   const insightsSummary = useMemo(() => {
     if (!data) return undefined;
-    return computeInsightsSummary(userCards, transactions, data.categories);
-  }, [data, userCards, transactions]);
+    return computeInsightsSummary(activeCards, activeTransactions, data.categories);
+  }, [data, activeCards, activeTransactions]);
 
   const homePersonalization = useMemo(
     () =>
-      data ? computeHomePersonalization(data, userCards, enabledCardsMap, activeCapUsage) : null,
-    [data, userCards, enabledCardsMap, activeCapUsage]
+      data ? computeHomePersonalization(data, activeCards, enabledCardsMap, activeCapUsage) : null,
+    [data, activeCards, enabledCardsMap, activeCapUsage]
   );
+
+  const hasUnseenWhatsNew = useMemo(
+    () => hasUnseenChangelog(changelogEntries, state?.lastSeenChangelogDate),
+    [changelogEntries, state?.lastSeenChangelogDate]
+  );
+
+  const enterDemoMode = () => {
+    setDemoCards(buildDemoCards());
+    setDemoTransactions(buildDemoTransactions());
+    setDemoMode(true);
+    setOnboardingOpen(false);
+    pushRoute(HOME_ROUTE);
+  };
+
+  const exitDemoMode = () => {
+    setDemoMode(false);
+    setDemoCards([]);
+    setDemoTransactions([]);
+    pushRoute(HOME_ROUTE);
+  };
 
   const searchIndex = useMemo(
     () => (data ? buildSearchIndex(data, searchData) : null),
@@ -1031,7 +1126,43 @@ export function App() {
     }
   };
 
-  const handlePickFallbackCategory = (rawQuery: string, cat: CategoryDef) => {
+  const flushSuggestionsQueue = async () => {
+    const cur = stateRef.current;
+    const sState = cur?.suggestions ?? getDefaultSuggestionsState();
+    const config = getSuggestFormConfig();
+    if (!sState.enabled || !config || sState.queue.length === 0) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setSuggestionsNotice('Offline — queued suggestions will send when back online.');
+      return;
+    }
+    setSuggestionsBusy(true);
+    try {
+      const res = await sendQueuedSuggestions({
+        state: sState,
+        config,
+        isOnline: true,
+      });
+      updateStateRaw((prev) => ({
+        ...prev,
+        suggestions: res.nextState,
+      }));
+      if (res.sentCount > 0) {
+        setSuggestionsNotice(
+          `Sent ${res.sentCount} ${res.sentCount === 1 ? 'suggestion' : 'suggestions'}. Thank you!`
+        );
+      } else if (res.failedCount > 0) {
+        setSuggestionsNotice('Could not send right now. Items remain queued.');
+      }
+    } finally {
+      setSuggestionsBusy(false);
+    }
+  };
+
+  const handlePickFallbackCategory = (
+    rawQuery: string,
+    cat: CategoryDef,
+    shareWord: boolean = false
+  ) => {
     const norm = normalizeText(rawQuery);
     if (norm) {
       updateState((prev) => ({
@@ -1039,6 +1170,32 @@ export function App() {
         customAliases: { ...prev.customAliases, [norm]: cat.id },
       }));
     }
+    if (shareWord) {
+      const curSug = stateRef.current?.suggestions ?? getDefaultSuggestionsState();
+      if (!curSug.enabled) {
+        setSuggestionsNotice('Saved locally. Enable "Allow sending suggestions" in Settings to share.');
+      } else {
+        const res = enqueueSuggestion(curSug, {
+          type: 'keyword',
+          text: rawQuery,
+          categoryId: cat.id,
+          appVersion: '1.0.0',
+          dataVersion: data.meta.data_version,
+        });
+        if (res.queued) {
+          updateStateRaw((prev) => ({ ...prev, suggestions: res.nextState }));
+          setSuggestionsNotice('Queued word suggestion.');
+          if (getSuggestFormConfig() && navigator.onLine !== false) {
+            void flushSuggestionsQueue();
+          }
+        } else if (res.reason === 'sensitive') {
+          setSuggestionsNotice('Saved locally (skipped sharing: looked like digits/email).');
+        } else if (res.reason === 'daily_limit') {
+          setSuggestionsNotice('Saved locally (daily limit of 10 suggestions reached).');
+        }
+      }
+    }
+    setStandaloneShareWord(false);
     openDestination({
       label: toTitleLabel(rawQuery),
       categoryId: cat.id,
@@ -1091,7 +1248,7 @@ export function App() {
       )
   );
 
-  const staleBannerDate = isStale(data.meta.last_verified, data.meta.stale_after_days)
+  const staleBannerDate = isDateStale(data.meta.last_verified, data.meta.stale_after_days)
     ? data.meta.last_verified
     : null;
 
@@ -1125,6 +1282,10 @@ export function App() {
       : 'online';
 
   const handleUpdateCard = (updated: UserCard) => {
+    if (demoMode) {
+      setDemoCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      return;
+    }
     const stamped = { ...updated, updatedAt: Date.now() };
     const nextCards = userCardsRef.current.map((c) => (c.id === stamped.id ? stamped : c));
     const nextTombs = tombstonesRef.current.filter(
@@ -1145,6 +1306,12 @@ export function App() {
   };
 
   const handleArchiveCard = (cardId: string) => {
+    if (demoMode) {
+      setDemoCards((prev) =>
+        prev.map((c) => (c.id === cardId ? { ...c, archivedAt: Date.now() } : c))
+      );
+      return;
+    }
     const target = userCardsRef.current.find((c) => c.id === cardId);
     if (!target) return;
     const archived: UserCard = { ...target, archivedAt: Date.now(), updatedAt: Date.now() };
@@ -1164,6 +1331,12 @@ export function App() {
   };
 
   const handleRestoreCard = (cardId: string) => {
+    if (demoMode) {
+      setDemoCards((prev) =>
+        prev.map((c) => (c.id === cardId ? { ...c, archivedAt: undefined } : c))
+      );
+      return;
+    }
     const target = userCardsRef.current.find((c) => c.id === cardId);
     if (!target) return;
     const restored: UserCard = { ...target, archivedAt: undefined, updatedAt: Date.now() };
@@ -1175,6 +1348,11 @@ export function App() {
   };
 
   const handleDeleteCardPermanent = (cardId: string) => {
+    if (demoMode) {
+      setDemoCards((prev) => prev.filter((c) => c.id !== cardId));
+      setDemoTransactions((prev) => prev.filter((t) => t.cardId !== cardId));
+      return;
+    }
     const now = Date.now();
     const deletedTxIds = transactionsRef.current
       .filter((t) => t.cardId === cardId)
@@ -1206,6 +1384,7 @@ export function App() {
   };
 
   const handleChangeCapUsed = (capId: string, desiredRupees: number) => {
+    if (demoMode) return;
     const capDef = data.caps.find((c) => c.id === capId);
     const resetDay = capDef ? resetDaysMap[capDef.card] ?? 1 : 1;
     const todayYmd = getTodayYmdIST();
@@ -1273,9 +1452,9 @@ export function App() {
     }
   };
 
-  const handleStartGoogleSignIn = async () => {
+  const executeGoogleSignIn = async () => {
     if (!isRegisteredGoogleOrigin()) {
-      setSyncError('Sign-in is not available on this address');
+      setSyncError(GOOGLE_AUTH_MESSAGES.disallowedOrigin);
       return;
     }
     setSyncBusy(true);
@@ -1315,12 +1494,26 @@ export function App() {
         }
       }
     } catch (err) {
-      setSyncError(
-        err instanceof Error ? err.message : 'Google sign-in could not complete.'
-      );
+      const mapped = mapSyncErrorMessage(err);
+      if (mapped.kind === 'unknown') {
+        recordDiagnosticError('SIGN_IN', err instanceof Error ? err.message : 'Sign-in error');
+      }
+      setSyncError(mapped.message);
     } finally {
       setSyncBusy(false);
     }
+  };
+
+  const handleStartGoogleSignIn = () => {
+    if (!isRegisteredGoogleOrigin()) {
+      setSyncError(GOOGLE_AUTH_MESSAGES.disallowedOrigin);
+      return;
+    }
+    if (isGoogleTestingMode() && !stateRef.current?.hideGoogleTestingNotice) {
+      setTestingGuidanceOpen(true);
+      return;
+    }
+    void executeGoogleSignIn();
   };
 
   const handleUnlockFirstSync = async (passphrase: string) => {
@@ -1696,7 +1889,7 @@ export function App() {
 
   const selectedDetailCard =
     route.overlay === 'card-detail' && route.cardId
-      ? userCards.find((c) => c.id === route.cardId) ?? null
+      ? activeCards.find((c) => c.id === route.cardId) ?? null
       : null;
   const selectedDetailRuntime =
     selectedDetailCard
@@ -1857,16 +2050,33 @@ export function App() {
         )}
 
         <main class="app-main">
+          {demoMode && (
+            <div class="callout callout--warn demo-mode-banner" role="status">
+              <AlertIcon size={16} class="callout__icon" />
+              <span>{DEMO_BANNER_TEXT}</span>
+              <button
+                type="button"
+                class="btn btn--surface btn--compact"
+                onClick={exitDemoMode}
+              >
+                Exit demo
+              </button>
+            </div>
+          )}
+
           {route.view === 'home' && (
             <HomeView
               data={data}
-              userCards={userCards}
+              userCards={activeCards}
               insightsSummary={insightsSummary}
-              showBackupReminder={shouldShowBackupReminder(
-                transactions.length,
-                userCards,
-                state.lastBackupAt
-              )}
+              showBackupReminder={
+                !demoMode &&
+                shouldShowBackupReminder(
+                  activeTransactions.length,
+                  activeCards,
+                  state.lastBackupAt
+                )
+              }
               privacyMode={Boolean(state.privacyMode)}
               enabledCards={enabledCardsMap}
               activeCapUsage={activeCapUsage}
@@ -1876,6 +2086,7 @@ export function App() {
               recents={state.recents}
               showInstallHint={showHomeInstallHint}
               isIos={isIos}
+              onTryDemo={!demoMode ? enterDemoMode : undefined}
               onSelectQuick={(pick) => {
                 const found = findDestinationByQuery(
                   data,
@@ -2014,13 +2225,24 @@ export function App() {
                   </button>
                 )}
                 <p class="fallback-card__hint">{COPY.search.pickCategoryHint}</p>
+                <label class="sync-check-row fallback-share-row" for="fallback-share-word-toggle">
+                  <input
+                    id="fallback-share-word-toggle"
+                    type="checkbox"
+                    checked={standaloneShareWord}
+                    onChange={(e) => setStandaloneShareWord(e.currentTarget.checked)}
+                  />
+                  <span>Share this word to help improve CardPick</span>
+                </label>
                 <div class="fallback-chips">
                   {fallbackCategories.map((cat) => (
                     <button
                       key={cat.id}
                       type="button"
                       class="fallback-chip"
-                      onClick={() => handlePickFallbackCategory(route.label!, cat)}
+                      onClick={() =>
+                        handlePickFallbackCategory(route.label!, cat, standaloneShareWord)
+                      }
                     >
                       <span>{cat.label}</span>
                     </button>
@@ -2040,8 +2262,8 @@ export function App() {
           {route.view === 'result' && route.categoryId && (
             <ResultView
               data={data}
-              userCards={userCards}
-              transactions={transactions}
+              userCards={activeCards}
+              transactions={activeTransactions}
               privacyMode={Boolean(state.privacyMode)}
               categoryId={route.categoryId}
               merchantName={route.merchantName}
@@ -2074,6 +2296,7 @@ export function App() {
                 openOverlay('log-tx');
               }}
               onOpenAddCard={() => openOverlay('add-card')}
+              onOpenWrongRule={(info) => setWrongRuleReport(info)}
               onTogglePin={() => {
                 if (!route.categoryId) return;
                 updateState((prev) => {
@@ -2128,10 +2351,10 @@ export function App() {
 
           {route.view === 'cards' && (
             <CardsView
-              userCards={userCards}
+              userCards={activeCards}
               runtimeCards={data.cards}
               caps={data.caps}
-              transactions={transactions}
+              transactions={activeTransactions}
               activeCapUsage={activeCapUsage}
               privacyMode={Boolean(state.privacyMode)}
               syncEnabled={Boolean(state.sync?.enabled)}
@@ -2150,8 +2373,8 @@ export function App() {
 
           {route.view === 'insights' && (
             <InsightsView
-              userCards={userCards}
-              transactions={transactions}
+              userCards={activeCards}
+              transactions={activeTransactions}
               categories={data.categories}
               privacyMode={Boolean(state.privacyMode)}
               onOpenTransactions={() => pushRoute({ view: 'transactions', overlay: null })}
@@ -2165,8 +2388,8 @@ export function App() {
 
           {route.view === 'transactions' && (
             <TransactionsView
-              userCards={userCards}
-              transactions={transactions}
+              userCards={activeCards}
+              transactions={activeTransactions}
               categories={data.categories}
               privacyMode={Boolean(state.privacyMode)}
               onEditTransaction={(tx) => {
@@ -2237,6 +2460,40 @@ export function App() {
               onRequestSignOut={() => setSignOutSheetOpen(true)}
               onRequestDeleteDriveBackup={() => setDeleteDriveSheetOpen(true)}
               onUndoLastSync={() => void handleUndoLastSync()}
+              suggestionsNotice={suggestionsNotice}
+              suggestionsBusy={suggestionsBusy}
+              isOffline={isOffline}
+              onToggleSuggestions={(enabled) => {
+                setSuggestionsNotice(null);
+                updateStateRaw((prev) => ({
+                  ...prev,
+                  suggestions: {
+                    ...(prev.suggestions ?? getDefaultSuggestionsState()),
+                    enabled,
+                  },
+                }));
+              }}
+              onDeleteSuggestion={(id) => {
+                updateStateRaw((prev) => {
+                  const cur = prev.suggestions ?? getDefaultSuggestionsState();
+                  return {
+                    ...prev,
+                    suggestions: {
+                      ...cur,
+                      queue: cur.queue.filter((item) => item.id !== id),
+                    },
+                  };
+                });
+              }}
+              onSendSuggestionsNow={() => void flushSuggestionsQueue()}
+              changelogEntries={changelogEntries}
+              hasUnseenWhatsNew={hasUnseenWhatsNew}
+              onMarkChangelogSeen={() => {
+                const newest = getNewestChangelogDate(changelogEntries);
+                if (newest) {
+                  updateStateRaw((prev) => ({ ...prev, lastSeenChangelogDate: newest }));
+                }
+              }}
               onOpenRules={() => openOverlay('good-to-know')}
               onCloseRules={closeOverlayOrGoBack}
               onThemeChange={(theme: ThemeMode) =>
@@ -2326,11 +2583,12 @@ export function App() {
         <CardDetailView
           userCard={selectedDetailCard}
           runtimeCard={selectedDetailRuntime}
-          allUserCards={userCards}
+          allUserCards={activeCards}
           caps={data.caps}
           categories={data.categories}
           perks={data.perks}
-          transactions={transactions}
+          staleAfterDays={data.meta.stale_after_days}
+          transactions={activeTransactions}
           activeCapUsage={activeCapUsage}
           privacyMode={Boolean(state.privacyMode)}
           onClose={closeOverlayOrGoBack}
@@ -2376,6 +2634,9 @@ export function App() {
                   : prev.resetDays,
               }));
               triggerHaptic(8);
+              if (stamped.catalogId === null) {
+                setPendingCardShare(stamped);
+              }
             }}
           />
 
@@ -2451,6 +2712,7 @@ export function App() {
               setOnboardingOpen(false);
               updateState((prev) => ({ ...prev, onboardingDone: true }));
             }}
+            onTryDemo={enterDemoMode}
           />
         </>
       )}
@@ -2487,6 +2749,98 @@ export function App() {
         busy={syncBusy}
         onConfirm={() => void handleConfirmDeleteDriveBackup()}
         onCancel={() => setDeleteDriveSheetOpen(false)}
+      />
+
+      <GoogleTestingGuidanceSheet
+        open={testingGuidanceOpen}
+        onContinue={(dontShowAgain) => {
+          setTestingGuidanceOpen(false);
+          if (dontShowAgain) {
+            updateStateRaw((prev) => ({ ...prev, hideGoogleTestingNotice: true }));
+          }
+          void executeGoogleSignIn();
+        }}
+        onCancel={() => setTestingGuidanceOpen(false)}
+      />
+
+      <CustomCardShareSheet
+        card={pendingCardShare}
+        appVersion="1.0.0"
+        dataVersion={data.meta.data_version}
+        suggestionsEnabled={Boolean(state.suggestions?.enabled)}
+        onQueueShare={(card, bankCardName) => {
+          const curSug = stateRef.current?.suggestions ?? getDefaultSuggestionsState();
+          const res = enqueueSuggestion(curSug, {
+            type: 'card',
+            text: bankCardName,
+            card,
+            appVersion: '1.0.0',
+            dataVersion: data.meta.data_version,
+          });
+          if (!res.queued) {
+            return {
+              ok: false,
+              message:
+                res.reason === 'sensitive'
+                  ? "Please don't include personal details (no @, 8+ digits, or PAN)."
+                  : res.reason === 'empty'
+                    ? 'Please enter the card name as the bank calls it.'
+                    : res.reason === 'daily_limit'
+                      ? 'Daily limit of 10 suggestions reached.'
+                      : 'Turn on Allow sending suggestions in Settings first.',
+            };
+          }
+          updateStateRaw((prev) => ({ ...prev, suggestions: res.nextState }));
+          setSuggestionsNotice('Queued card rule suggestion.');
+          if (getSuggestFormConfig() && navigator.onLine !== false) {
+            void flushSuggestionsQueue();
+          }
+          return { ok: true, message: 'Queued card suggestion.' };
+        }}
+        onClose={() => setPendingCardShare(null)}
+      />
+
+      <WrongRuleReportSheet
+        open={wrongRuleReport !== null}
+        merchant={wrongRuleReport?.merchant ?? ''}
+        categoryId={wrongRuleReport?.categoryId ?? ''}
+        cardId={wrongRuleReport?.cardId ?? ''}
+        rateShown={wrongRuleReport?.rateShown ?? ''}
+        appVersion="1.0.0"
+        dataVersion={data.meta.data_version}
+        suggestionsEnabled={Boolean(state.suggestions?.enabled)}
+        onSubmitReport={(comment, honeypot) => {
+          if (!wrongRuleReport) return { ok: false, message: 'No active result.' };
+          const curSug = stateRef.current?.suggestions ?? getDefaultSuggestionsState();
+          const res = enqueueSuggestion(curSug, {
+            type: 'wrong_rule',
+            text: comment.trim() || `${wrongRuleReport.merchant} rule looks wrong`,
+            categoryId: wrongRuleReport.categoryId,
+            details: `merchant=${wrongRuleReport.merchant}; card=${wrongRuleReport.cardId}; rate=${wrongRuleReport.rateShown}`,
+            appVersion: '1.0.0',
+            dataVersion: data.meta.data_version,
+            honeypot,
+          });
+          if (!res.queued) {
+            return {
+              ok: false,
+              message:
+                res.reason === 'sensitive'
+                  ? "Please don't include personal details (no @, 8+ digits, or PAN)."
+                  : res.reason === 'daily_limit'
+                    ? 'Daily limit of 10 suggestions reached.'
+                    : res.reason === 'duplicate'
+                      ? 'You already reported this.'
+                      : 'Could not queue report.',
+            };
+          }
+          updateStateRaw((prev) => ({ ...prev, suggestions: res.nextState }));
+          if (getSuggestFormConfig() && navigator.onLine !== false) {
+            void flushSuggestionsQueue();
+          }
+          return { ok: true, message: 'Report queued. Thank you!' };
+        }}
+        onClose={() => setWrongRuleReport(null)}
       />
 
       {/* Solid single-row bottom dock */}
@@ -2538,6 +2892,9 @@ export function App() {
               onClick={() => navigateTab('settings')}
             >
               <SettingsIcon size={19} />
+              {hasUnseenWhatsNew && (
+                <span class="dock-unseen-dot" aria-label="New updates available" />
+              )}
             </button>
           </div>
         </div>
