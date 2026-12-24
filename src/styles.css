@@ -3850,6 +3850,17 @@ input {
   gap: 8px;
 }
 
+.sync-guidance-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sync-spin {
     animation: none;

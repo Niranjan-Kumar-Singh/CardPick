@@ -43,6 +43,7 @@ export interface PersistedState {
   privacyMode?: boolean;
   lastBackupAt?: number;
   lastOpenedAt?: number;
+  hideGoogleTestingNotice?: boolean;
   appLock?: AppLockConfig;
   sync?: SyncSettingsMeta;
 }
@@ -152,6 +153,7 @@ export function loadState(cardIds: string[]): PersistedState {
         typeof parsed.lastOpenedAt === 'number' && Number.isFinite(parsed.lastOpenedAt)
           ? parsed.lastOpenedAt
           : undefined,
+      hideGoogleTestingNotice: Boolean(parsed.hideGoogleTestingNotice),
       appLock: sanitizeAppLock(parsed.appLock),
       sync: sanitizeSyncMeta(parsed.sync),
     };

@@ -27,6 +27,7 @@ import { SettingsView, type StoragePersistStatus } from './components/SettingsVi
 import {
   DeleteDriveConfirmSheet,
   FirstSyncSheet,
+  GoogleTestingGuidanceSheet,
   SignOutConfirmSheet,
   SyncPassphraseSheet,
   type FirstSyncState,
@@ -41,13 +42,21 @@ import { buildRuntimeCardsData, migrateLegacyStateToUserCards } from './engine/c
 import { getChannelsForMerchant } from './engine/channel';
 import { decryptBackupJson, shouldAutoLockOnResume, verifyPin } from './engine/crypto';
 import { getStatementCycleForDate, getTodayYmdIST } from './engine/cycles';
-import { DriveAuthError, DriveNetworkError, GoogleDriveClient } from './engine/driveClient';
+import {
+  DriveAuthError,
+  DriveNetworkError,
+  GoogleDriveClient,
+  mapSyncErrorMessage,
+} from './engine/driveClient';
+import { recordDiagnosticError } from './engine/diagnostics';
 import { formatPaise, rupeesToPaise } from './engine/format';
 import {
   clearInMemoryAuthSession,
   fetchGoogleUserEmail,
   getGoogleClientId,
   getInMemoryAuthSession,
+  GOOGLE_AUTH_MESSAGES,
+  isGoogleTestingMode,
   isRegisteredGoogleOrigin,
   requestGoogleAccessToken,
   revokeGoogleToken,
@@ -179,6 +188,7 @@ export function App() {
   const [passphrasePrompt, setPassphrasePrompt] = useState<PassphrasePromptState | null>(null);
   const [signOutSheetOpen, setSignOutSheetOpen] = useState(false);
   const [deleteDriveSheetOpen, setDeleteDriveSheetOpen] = useState(false);
+  const [testingGuidanceOpen, setTestingGuidanceOpen] = useState(false);
   const [preSyncCreatedAt, setPreSyncCreatedAt] = useState<number | undefined>(undefined);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [searchData, setSearchData] = useState<SearchData | undefined>(undefined);
@@ -697,11 +707,22 @@ export function App() {
       if (!session) {
         try {
           session = await requestGoogleAccessToken({ silent: !options.interactive });
-        } catch {
-          setSyncStatus('needs_signin');
-          setSyncError(
-            options.interactive ? 'Google sign-in did not complete. Tap to reconnect.' : null
-          );
+        } catch (authErr) {
+          const mapped = mapSyncErrorMessage(authErr);
+          if (mapped.kind === 'offline') {
+            setSyncStatus('offline');
+            setSyncError(mapped.message);
+          } else if (mapped.kind === 'insufficient_scope') {
+            setSyncStatus('error');
+            setSyncError(mapped.message);
+          } else if (mapped.kind === 'needs_signin') {
+            setSyncStatus('needs_signin');
+            setSyncError(options.interactive ? mapped.message : null);
+          } else {
+            recordDiagnosticError('AUTH_REFRESH', mapped.message);
+            setSyncStatus('needs_signin');
+            setSyncError(options.interactive ? mapped.message : null);
+          }
           return;
         }
       }
@@ -783,14 +804,26 @@ export function App() {
         }
       } else if (err instanceof DriveAuthError) {
         clearInMemoryAuthSession();
-        setSyncStatus('needs_signin');
-        setSyncError(options.interactive ? 'Session expired. Tap to reconnect.' : null);
+        if (err.code === 'INSUFFICIENT_SCOPE') {
+          setSyncStatus('error');
+          setSyncError(GOOGLE_AUTH_MESSAGES.missingDriveScope);
+        } else {
+          setSyncStatus('needs_signin');
+          setSyncError(options.interactive ? GOOGLE_AUTH_MESSAGES.tokenExpired : null);
+        }
       } else if (err instanceof DriveNetworkError) {
         setSyncStatus('offline');
-        setSyncError(null);
+        setSyncError(GOOGLE_AUTH_MESSAGES.offline);
       } else {
-        setSyncStatus('error');
-        setSyncError(err instanceof Error ? err.message : 'Sync failed.');
+        const mapped = mapSyncErrorMessage(err);
+        if (mapped.kind === 'unavailable') {
+          setSyncStatus('error');
+          setSyncError(mapped.message);
+        } else {
+          recordDiagnosticError('SYNC_FAILED', err instanceof Error ? err.message : 'Sync failed');
+          setSyncStatus('error');
+          setSyncError(mapped.message);
+        }
       }
     } finally {
       syncInFlightRef.current = false;
@@ -1273,9 +1306,9 @@ export function App() {
     }
   };
 
-  const handleStartGoogleSignIn = async () => {
+  const executeGoogleSignIn = async () => {
     if (!isRegisteredGoogleOrigin()) {
-      setSyncError('Sign-in is not available on this address');
+      setSyncError(GOOGLE_AUTH_MESSAGES.disallowedOrigin);
       return;
     }
     setSyncBusy(true);
@@ -1315,12 +1348,26 @@ export function App() {
         }
       }
     } catch (err) {
-      setSyncError(
-        err instanceof Error ? err.message : 'Google sign-in could not complete.'
-      );
+      const mapped = mapSyncErrorMessage(err);
+      if (mapped.kind === 'unknown') {
+        recordDiagnosticError('SIGN_IN', err instanceof Error ? err.message : 'Sign-in error');
+      }
+      setSyncError(mapped.message);
     } finally {
       setSyncBusy(false);
     }
+  };
+
+  const handleStartGoogleSignIn = () => {
+    if (!isRegisteredGoogleOrigin()) {
+      setSyncError(GOOGLE_AUTH_MESSAGES.disallowedOrigin);
+      return;
+    }
+    if (isGoogleTestingMode() && !stateRef.current?.hideGoogleTestingNotice) {
+      setTestingGuidanceOpen(true);
+      return;
+    }
+    void executeGoogleSignIn();
   };
 
   const handleUnlockFirstSync = async (passphrase: string) => {
@@ -2487,6 +2534,18 @@ export function App() {
         busy={syncBusy}
         onConfirm={() => void handleConfirmDeleteDriveBackup()}
         onCancel={() => setDeleteDriveSheetOpen(false)}
+      />
+
+      <GoogleTestingGuidanceSheet
+        open={testingGuidanceOpen}
+        onContinue={(dontShowAgain) => {
+          setTestingGuidanceOpen(false);
+          if (dontShowAgain) {
+            updateStateRaw((prev) => ({ ...prev, hideGoogleTestingNotice: true }));
+          }
+          void executeGoogleSignIn();
+        }}
+        onCancel={() => setTestingGuidanceOpen(false)}
       />
 
       {/* Solid single-row bottom dock */}

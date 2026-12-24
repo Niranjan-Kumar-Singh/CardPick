@@ -24,7 +24,7 @@ import type {
   Transaction,
   UserCard,
 } from '../engine/types';
-import { isRegisteredGoogleOrigin } from '../engine/googleAuth';
+import { GOOGLE_AUTH_MESSAGES, isRegisteredGoogleOrigin } from '../engine/googleAuth';
 import type { AppLockConfig, PersistedState, ThemeMode } from '../state/storage';
 import { BottomSheet } from './BottomSheet';
 import {
@@ -491,9 +491,19 @@ export function SettingsView({
                 busy={syncBusy}
               />
               {syncError && (
-                <p class="util-warning util-warning--strong" role="alert">
-                  {syncError}
-                </p>
+                <div class="callout callout--warn delete-confirm-box" role="alert">
+                  <span>{syncError}</span>
+                  {syncError === GOOGLE_AUTH_MESSAGES.missingDriveScope && (
+                    <button
+                      type="button"
+                      class="btn btn--primary btn--compact"
+                      disabled={syncBusy}
+                      onClick={onStartGoogleSignIn}
+                    >
+                      Sign in again
+                    </button>
+                  )}
+                </div>
               )}
               {syncNotice && (
                 <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>

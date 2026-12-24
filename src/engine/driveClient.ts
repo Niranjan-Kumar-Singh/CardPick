@@ -1,3 +1,6 @@
+import { recordDiagnosticError } from './diagnostics';
+import { GOOGLE_AUTH_MESSAGES, GoogleAuthError } from './googleAuth';
+
 export const DRIVE_BACKUP_FILENAME = 'cardpick-backup.json';
 
 export interface RemoteFileMeta {
@@ -14,17 +17,64 @@ export interface DriveClient {
 }
 
 export class DriveAuthError extends Error {
-  constructor(message = 'Needs sign-in') {
+  public readonly code: 'TOKEN_EXPIRED' | 'INSUFFICIENT_SCOPE';
+
+  constructor(
+    message: string = GOOGLE_AUTH_MESSAGES.tokenExpired,
+    code: 'TOKEN_EXPIRED' | 'INSUFFICIENT_SCOPE' = 'TOKEN_EXPIRED'
+  ) {
     super(message);
     this.name = 'DriveAuthError';
+    this.code = code;
   }
 }
 
 export class DriveNetworkError extends Error {
-  constructor(message = 'Network unavailable') {
+  constructor(message: string = GOOGLE_AUTH_MESSAGES.offline) {
     super(message);
     this.name = 'DriveNetworkError';
   }
+}
+
+export class DriveUnavailableError extends Error {
+  constructor(message: string = GOOGLE_AUTH_MESSAGES.driveUnavailable) {
+    super(message);
+    this.name = 'DriveUnavailableError';
+  }
+}
+
+export function mapSyncErrorMessage(err: unknown): {
+  kind: 'offline' | 'needs_signin' | 'insufficient_scope' | 'unavailable' | 'unknown';
+  message: string;
+} {
+  if (err instanceof DriveNetworkError) {
+    return { kind: 'offline', message: GOOGLE_AUTH_MESSAGES.offline };
+  }
+  if (err instanceof DriveUnavailableError) {
+    return { kind: 'unavailable', message: GOOGLE_AUTH_MESSAGES.driveUnavailable };
+  }
+  if (err instanceof DriveAuthError) {
+    if (err.code === 'INSUFFICIENT_SCOPE') {
+      return { kind: 'insufficient_scope', message: GOOGLE_AUTH_MESSAGES.missingDriveScope };
+    }
+    return { kind: 'needs_signin', message: GOOGLE_AUTH_MESSAGES.tokenExpired };
+  }
+  if (err instanceof GoogleAuthError) {
+    if (err.code === 'OFFLINE') {
+      return { kind: 'offline', message: GOOGLE_AUTH_MESSAGES.offline };
+    }
+    if (err.code === 'TOKEN_EXPIRED') {
+      return { kind: 'needs_signin', message: GOOGLE_AUTH_MESSAGES.tokenExpired };
+    }
+    if (err.code === 'INSUFFICIENT_SCOPE') {
+      return { kind: 'insufficient_scope', message: GOOGLE_AUTH_MESSAGES.missingDriveScope };
+    }
+    if (err.code === 'DRIVE_UNAVAILABLE') {
+      return { kind: 'unavailable', message: GOOGLE_AUTH_MESSAGES.driveUnavailable };
+    }
+    return { kind: 'unknown', message: err.message };
+  }
+  return { kind: 'unknown', message: GOOGLE_AUTH_MESSAGES.unknown };
 }
 
 /** Real Google Drive API v3 client using hidden appDataFolder only. */
@@ -37,10 +87,10 @@ export class GoogleDriveClient implements DriveClient {
 
   private async authFetch(url: string, init: RequestInit = {}): Promise<Response> {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      throw new DriveNetworkError('Offline');
+      throw new DriveNetworkError(GOOGLE_AUTH_MESSAGES.offline);
     }
     const token = await this.getToken();
-    if (!token) throw new DriveAuthError();
+    if (!token) throw new DriveAuthError(GOOGLE_AUTH_MESSAGES.tokenExpired, 'TOKEN_EXPIRED');
     let res: Response;
     try {
       res = await fetch(url, {
@@ -51,13 +101,38 @@ export class GoogleDriveClient implements DriveClient {
         },
       });
     } catch {
-      throw new DriveNetworkError('Could not reach Google Drive.');
+      throw new DriveNetworkError(GOOGLE_AUTH_MESSAGES.offline);
     }
-    if (res.status === 401 || res.status === 403) {
-      throw new DriveAuthError('Google session expired');
+    if (res.status === 401) {
+      throw new DriveAuthError(GOOGLE_AUTH_MESSAGES.tokenExpired, 'TOKEN_EXPIRED');
+    }
+    if (res.status === 403) {
+      let bodyText = '';
+      try {
+        bodyText = await res.clone().text();
+      } catch {
+        // Ignore unreadable body
+      }
+      const lower = bodyText.toLowerCase();
+      if (
+        lower.includes('insufficientpermissions') ||
+        lower.includes('access_token_scope_insufficient') ||
+        lower.includes('insufficient authentication scopes')
+      ) {
+        recordDiagnosticError('DRIVE_403_SCOPE', 'Drive returned insufficient scope');
+        throw new DriveAuthError(GOOGLE_AUTH_MESSAGES.missingDriveScope, 'INSUFFICIENT_SCOPE');
+      }
+      recordDiagnosticError(
+        'DRIVE_403_UNAVAILABLE',
+        lower.includes('quota') || lower.includes('ratelimit')
+          ? 'Drive quota or rate limit exceeded'
+          : 'Drive API disabled or forbidden (403)'
+      );
+      throw new DriveUnavailableError(GOOGLE_AUTH_MESSAGES.driveUnavailable);
     }
     if (!res.ok) {
-      throw new Error(`Drive HTTP ${res.status}`);
+      recordDiagnosticError(`DRIVE_HTTP_${res.status}`, `Drive HTTP ${res.status}`);
+      throw new Error(GOOGLE_AUTH_MESSAGES.unknown);
     }
     return res;
   }
