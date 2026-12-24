@@ -3952,6 +3952,11 @@ input {
   text-underline-offset: 2px;
 }
 
+.changelog-date {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sync-spin {
     animation: none;

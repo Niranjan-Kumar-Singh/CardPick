@@ -1054,7 +1054,7 @@ export function SettingsView({
                 <li key={`${entry.date}-${entry.title}`} class="why-item">
                   <div class="why-item__top">
                     <span class="why-item__name">{entry.title}</span>
-                    <span class="why-item__value tabular">{entry.date}</span>
+                    <span class="why-item__value tabular changelog-date">{entry.date}</span>
                   </div>
                   <p class="why-item__note">{entry.details}</p>
                   {affected.length > 0 && (

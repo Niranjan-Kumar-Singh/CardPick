@@ -90,7 +90,7 @@ export function BottomSheet({ open, title, onClose, children }: BottomSheetProps
   if (!open) return null;
 
   const isInteractiveTarget = (target: EventTarget | null): boolean => {
-    if (!(target instanceof HTMLElement)) return false;
+    if (!(target instanceof Element)) return false;
     return Boolean(target.closest('button, input, select, textarea, a, label'));
   };
 
@@ -99,7 +99,7 @@ export function BottomSheet({ open, title, onClose, children }: BottomSheetProps
     if (isInteractiveTarget(e.target)) return;
 
     const body = bodyRef.current;
-    const targetEl = e.target instanceof HTMLElement ? e.target : null;
+    const targetEl = e.target instanceof Element ? e.target : null;
     const inHeaderOrHandle = Boolean(
       targetEl?.closest('.sheet__handle, .sheet__header')
     );
