@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildCardRuleSuggestionPayload,
+  buildSuggestionRecord,
   containsSensitivePattern,
   enqueueSuggestion,
   formatSuggestionCopyText,
@@ -17,7 +18,7 @@ function makePrivateCustomCard(): UserCard {
     id: 'custom_1',
     catalogId: null,
     nickname: 'My Secret Personal Card',
-    short: 'Regalia Gold',
+    short: 'SecretShort',
     issuer: 'HDFC Bank',
     network: 'Visa',
     form: 'physical',
@@ -82,42 +83,82 @@ describe('Part A: Optional Suggestions & Problem Reports', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('excludes nickname, last4, limit, dates, fees, notes, and transactions from card suggestions and never mutates source card', () => {
+  it('never derives card suggestion name from nickname or short, excludes private fields, and never mutates source card', () => {
     const card = makePrivateCustomCard();
     const snapshotBefore = JSON.stringify(card);
 
-    const rules = buildCardRuleSuggestionPayload(card);
-    const serialized = JSON.stringify(rules);
+    // Requires explicit bank-facing card name
+    const emptyRes = buildSuggestionRecord({
+      type: 'card',
+      text: '   ',
+      card,
+      appVersion: '1.0.0',
+      dataVersion: '2026-12-19',
+    });
+    expect(emptyRes.ok).toBe(false);
 
-    expect(rules.name).toBe('Regalia Gold');
+    const rules = buildCardRuleSuggestionPayload(card, 'HDFC Regalia Gold');
+    const built = buildSuggestionRecord({
+      type: 'card',
+      text: 'HDFC Regalia Gold',
+      card,
+      appVersion: '1.0.0',
+      dataVersion: '2026-12-19',
+    });
+    expect(built.ok).toBe(true);
+    const serialized = JSON.stringify(rules);
+    const fullRecordSerialized = built.ok ? formatSuggestionCopyText(built.record) : '';
+
+    expect(rules.name).toBe('HDFC Regalia Gold');
     expect(rules.issuer).toBe('HDFC Bank');
     expect(rules.baseRate).toBe(1.33);
     expect(rules.minTxn).toBe(150);
     expect(rules.overrides).toHaveLength(1);
 
-    expect(serialized).not.toContain('My Secret Personal Card');
-    expect(serialized).not.toContain('4321');
-    expect(serialized).not.toContain('50000000');
-    expect(serialized).not.toContain('1200000');
-    expect(serialized).not.toContain('billingDay');
-    expect(serialized).not.toContain('dueDay');
-    expect(serialized).not.toContain('annualFee');
-    expect(serialized).not.toContain('9876543210');
-    expect(serialized).not.toContain('Private bank RM');
+    for (const blob of [serialized, fullRecordSerialized]) {
+      expect(blob).not.toContain('My Secret Personal Card');
+      expect(blob).not.toContain('SecretShort');
+      expect(blob).not.toContain('4321');
+      expect(blob).not.toContain('50000000');
+      expect(blob).not.toContain('1200000');
+      expect(blob).not.toContain('billingDay');
+      expect(blob).not.toContain('dueDay');
+      expect(blob).not.toContain('annualFee');
+      expect(blob).not.toContain('9876543210');
+      expect(blob).not.toContain('Private bank RM');
+    }
     expect(JSON.stringify(card)).toBe(snapshotBefore);
   });
 
-  it('blocks 12–19 digit runs, email addresses, and honeypot submissions', () => {
+  it('blocks "@"/UPI IDs, 8+ digit runs/mobile numbers, PANs, and honeypot while allowing "iphone 15" and "zudio"', () => {
+    // Card numbers & 10-digit / 8+ digit mobile numbers
     expect(containsSensitivePattern('4111 2222 3333 4444')).toBe(true);
     expect(containsSensitivePattern('4111222233334444')).toBe(true);
+    expect(containsSensitivePattern('9876543210')).toBe(true);
+    expect(containsSensitivePattern('98765 43210')).toBe(true);
+    expect(containsSensitivePattern('9876-5432')).toBe(true);
+    expect(containsSensitivePattern('12345678')).toBe(true);
+
+    // UPI IDs, emails, and any "@"
     expect(containsSensitivePattern('user@example.com')).toBe(true);
+    expect(containsSensitivePattern('rahul@okaxis')).toBe(true);
+    expect(containsSensitivePattern('9876543210@ybl')).toBe(true);
+    expect(containsSensitivePattern('pay @ shop')).toBe(true);
+
+    // PAN format (upper and lower case)
+    expect(containsSensitivePattern('ABCDE1234F')).toBe(true);
+    expect(containsSensitivePattern('my pan is abcde1234f')).toBe(true);
+
+    // Safe everyday queries pass
+    expect(containsSensitivePattern('iphone 15')).toBe(false);
+    expect(containsSensitivePattern('zudio')).toBe(false);
     expect(containsSensitivePattern('chai corner 2026')).toBe(false);
 
     const onState = { ...getDefaultSuggestionsState(), enabled: true };
     expect(
       enqueueSuggestion(onState, {
         type: 'keyword',
-        text: '4111 2222 3333 4444',
+        text: '9876543210',
         appVersion: '1.0.0',
         dataVersion: '2026-12-19',
       }).reason
@@ -125,7 +166,15 @@ describe('Part A: Optional Suggestions & Problem Reports', () => {
     expect(
       enqueueSuggestion(onState, {
         type: 'wrong_rule',
-        text: 'contact me at abc@gmail.com',
+        text: 'send to rahul@okaxis',
+        appVersion: '1.0.0',
+        dataVersion: '2026-12-19',
+      }).reason
+    ).toBe('sensitive');
+    expect(
+      enqueueSuggestion(onState, {
+        type: 'wrong_rule',
+        text: 'ABCDE1234F',
         appVersion: '1.0.0',
         dataVersion: '2026-12-19',
       }).reason
@@ -139,6 +188,15 @@ describe('Part A: Optional Suggestions & Problem Reports', () => {
         dataVersion: '2026-12-19',
       }).reason
     ).toBe('honeypot');
+    expect(
+      enqueueSuggestion(onState, {
+        type: 'keyword',
+        text: 'iphone 15',
+        categoryId: 'shopping',
+        appVersion: '1.0.0',
+        dataVersion: '2026-12-19',
+      }).queued
+    ).toBe(true);
   });
 
   it('enforces daily limit (10/day) and suppresses duplicates in queue or sent log', () => {

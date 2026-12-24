@@ -137,12 +137,12 @@ export function normalizeSuggestionText(raw: string, maxLen: number): string {
     .slice(0, maxLen);
 }
 
-/** Reject text containing 12–19 digits (with optional spaces/hyphens) or an email address. */
+/** Reject text containing "@", any run of 8+ digits (allowing spaces or hyphens), or PAN format. */
 export function containsSensitivePattern(text: string): boolean {
-  const emailPattern = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
-  if (emailPattern.test(text)) return true;
-  const digitRunPattern = /\d(?:[ -]?\d){11,18}/;
-  return digitRunPattern.test(text);
+  if (text.includes('@')) return true;
+  if (/\d(?:[ -]?\d){7,}/.test(text)) return true;
+  if (/\b[A-Z]{5}[0-9]{4}[A-Z]\b/i.test(text)) return true;
+  return false;
 }
 
 export function buildSuggestionDedupeKey(input: {
@@ -155,14 +155,14 @@ export function buildSuggestionDedupeKey(input: {
 }
 
 /**
- * Extract ONLY shareable reward rules from a custom card.
- * Never includes nickname, last4, limit, openingBalance, billingDay, dueDay, annualFee, notes, or transactions.
+ * Extract ONLY shareable reward rules from a custom card using the explicit bank-facing card name.
+ * Never reads or includes nickname, short name, last4, limit, openingBalance, billingDay, dueDay, annualFee, notes, or transactions.
  */
-export function buildCardRuleSuggestionPayload(card: UserCard): CardRuleSuggestionPayload {
-  const safeName = normalizeSuggestionText(
-    card.short || `${card.issuer} ${card.network}`,
-    MAX_SUGGESTION_TEXT_LEN
-  );
+export function buildCardRuleSuggestionPayload(
+  card: UserCard,
+  bankCardName: string
+): CardRuleSuggestionPayload {
+  const safeName = normalizeSuggestionText(bankCardName, MAX_SUGGESTION_TEXT_LEN);
   const overrides: CustomCategoryOverride[] = (card.rules?.overrides ?? []).map((ov) => ({
     categoryId: ov.categoryId,
     rate: ov.rate,
@@ -211,9 +211,10 @@ export function buildSuggestionRecord(
     return { ok: false, reason: 'sensitive' };
   }
 
-  const cardRules = input.type === 'card' && input.card
-    ? buildCardRuleSuggestionPayload(input.card)
-    : undefined;
+  const cardRules =
+    input.type === 'card' && input.card
+      ? buildCardRuleSuggestionPayload(input.card, cleanText)
+      : undefined;
 
   return {
     ok: true,

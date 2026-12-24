@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { copyTextWithFallback } from '../engine/clipboard';
 import {
-  buildCardRuleSuggestionPayload,
   buildSuggestionRecord,
   containsSensitivePattern,
   formatSuggestionCopyText,
   getSuggestFormConfig,
   MAX_SUGGESTION_COMMENT_LEN,
+  MAX_SUGGESTION_TEXT_LEN,
 } from '../engine/suggestions';
 import type { UserCard } from '../engine/types';
 import { BottomSheet } from './BottomSheet';
@@ -27,34 +27,52 @@ export function CustomCardShareSheet({
   appVersion: string;
   dataVersion: string;
   suggestionsEnabled: boolean;
-  onQueueShare: (card: UserCard) => { ok: boolean; message: string };
+  onQueueShare: (card: UserCard, bankCardName: string) => { ok: boolean; message: string };
   onClose: () => void;
 }) {
+  const [bankCardName, setBankCardName] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [honeypot, setHoneypot] = useState('');
   const formConfigured = Boolean(getSuggestFormConfig());
 
   useEffect(() => {
+    setBankCardName('');
     setStatusMsg(null);
+    setErrorMsg(null);
     setHoneypot('');
   }, [card?.id]);
 
-  const previewRules = card ? buildCardRuleSuggestionPayload(card) : null;
+  const validateName = (): string | null => {
+    const trimmed = bankCardName.trim();
+    if (!trimmed) {
+      setErrorMsg('Please enter the card name as the bank calls it.');
+      return null;
+    }
+    if (containsSensitivePattern(trimmed)) {
+      setErrorMsg("Please don't include personal details (no @, 8+ digits, or PAN).");
+      return null;
+    }
+    setErrorMsg(null);
+    return trimmed;
+  };
 
   const handleCopy = async () => {
     if (!card) return;
+    const validName = validateName();
+    if (!validName) return;
     const built = buildSuggestionRecord({
       type: 'card',
-      text: card.short || `${card.issuer} ${card.network}`,
+      text: validName,
       card,
       appVersion,
       dataVersion,
       honeypot,
     });
     if (!built.ok) {
-      setStatusMsg(
+      setErrorMsg(
         built.reason === 'sensitive'
-          ? 'Please remove card numbers or email addresses before sharing.'
+          ? "Please don't include personal details (no @, 8+ digits, or PAN)."
           : 'Could not prepare this card suggestion.'
       );
       return;
@@ -66,9 +84,11 @@ export function CustomCardShareSheet({
 
   const handleWebShare = async () => {
     if (!card || !canWebShare()) return;
+    const validName = validateName();
+    if (!validName) return;
     const built = buildSuggestionRecord({
       type: 'card',
-      text: card.short || `${card.issuer} ${card.network}`,
+      text: validName,
       card,
       appVersion,
       dataVersion,
@@ -91,10 +111,11 @@ export function CustomCardShareSheet({
       title="Help add this card for everyone?"
       onClose={onClose}
     >
-      {card && previewRules && (
+      {card && (
         <div class="sync-sheet">
           <p class="sync-sheet__copy">
-            We share only its name and reward rules, never your number, limit or spending.
+            We share only the card name you enter below and its reward rules, never your nickname,
+            number, limit or spending.
           </p>
 
           <input
@@ -106,12 +127,33 @@ export function CustomCardShareSheet({
             onInput={(e) => setHoneypot(e.currentTarget.value)}
           />
 
-          <div class="override-card">
-            <strong>{previewRules.name}</strong>
+          <div class="field-row">
+            <label class="field-label" for="custom-card-bank-name">
+              Card name as the bank calls it
+            </label>
+            <input
+              id="custom-card-bank-name"
+              type="text"
+              required
+              maxLength={MAX_SUGGESTION_TEXT_LEN}
+              class="text-input"
+              placeholder="e.g. HDFC Regalia Gold"
+              value={bankCardName}
+              onInput={(e) => {
+                setBankCardName(e.currentTarget.value);
+                setErrorMsg(null);
+              }}
+            />
             <p class="settings-note" style={{ margin: '4px 0 0' }}>
-              {previewRules.issuer} · {previewRules.network} · Base {previewRules.baseRate}% ·{' '}
-              {previewRules.overrides.length} category{' '}
-              {previewRules.overrides.length === 1 ? 'override' : 'overrides'}
+              Please don&apos;t include personal details
+            </p>
+          </div>
+
+          <div class="override-card">
+            <p class="settings-note" style={{ margin: 0 }}>
+              {card.issuer} · {card.network} · Base {card.rules?.baseRate ?? 0}% ·{' '}
+              {(card.rules?.overrides ?? []).length} category{' '}
+              {(card.rules?.overrides ?? []).length === 1 ? 'override' : 'overrides'}
             </p>
           </div>
 
@@ -122,6 +164,11 @@ export function CustomCardShareSheet({
             </p>
           )}
 
+          {errorMsg && (
+            <p class="util-warning util-warning--strong" role="alert">
+              {errorMsg}
+            </p>
+          )}
           {statusMsg && (
             <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
               {statusMsg}
@@ -138,11 +185,13 @@ export function CustomCardShareSheet({
                     onClose();
                     return;
                   }
-                  const res = onQueueShare(card);
+                  const validName = validateName();
+                  if (!validName) return;
+                  const res = onQueueShare(card, validName);
                   if (res.ok) {
                     onClose();
                   } else {
-                    setStatusMsg(res.message);
+                    setErrorMsg(res.message);
                   }
                 }}
               >
@@ -231,7 +280,7 @@ export function WrongRuleReportSheet({
     if (!built.ok) {
       setErrorMsg(
         built.reason === 'sensitive'
-          ? 'Please remove card numbers (12–19 digits) or email addresses.'
+          ? "Please don't include personal details (no @, 8+ digits, or PAN)."
           : 'Could not build report.'
       );
       return;
@@ -258,7 +307,7 @@ export function WrongRuleReportSheet({
     setErrorMsg(null);
     setStatusMsg(null);
     if (comment && containsSensitivePattern(comment)) {
-      setErrorMsg('Please remove card numbers (12–19 digits) or email addresses.');
+      setErrorMsg("Please don't include personal details (no @, 8+ digits, or PAN).");
       return;
     }
     const res = onSubmitReport(comment, honeypot);
@@ -301,8 +350,14 @@ export function WrongRuleReportSheet({
             placeholder="e.g. Bank updated rate to 2%"
             class="text-input"
             value={comment}
-            onInput={(e) => setComment(e.currentTarget.value)}
+            onInput={(e) => {
+              setComment(e.currentTarget.value);
+              setErrorMsg(null);
+            }}
           />
+          <p class="settings-note" style={{ margin: '4px 0 0' }}>
+            Please don&apos;t include personal details
+          </p>
         </div>
 
         {!suggestionsEnabled && (

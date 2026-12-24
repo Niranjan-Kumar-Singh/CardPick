@@ -2768,11 +2768,11 @@ export function App() {
         appVersion="1.0.0"
         dataVersion={data.meta.data_version}
         suggestionsEnabled={Boolean(state.suggestions?.enabled)}
-        onQueueShare={(card) => {
+        onQueueShare={(card, bankCardName) => {
           const curSug = stateRef.current?.suggestions ?? getDefaultSuggestionsState();
           const res = enqueueSuggestion(curSug, {
             type: 'card',
-            text: card.short || `${card.issuer} ${card.network}`,
+            text: bankCardName,
             card,
             appVersion: '1.0.0',
             dataVersion: data.meta.data_version,
@@ -2782,10 +2782,12 @@ export function App() {
               ok: false,
               message:
                 res.reason === 'sensitive'
-                  ? 'Could not share: card name contains digits/email.'
-                  : res.reason === 'daily_limit'
-                    ? 'Daily limit of 10 suggestions reached.'
-                    : 'Turn on Allow sending suggestions in Settings first.',
+                  ? "Please don't include personal details (no @, 8+ digits, or PAN)."
+                  : res.reason === 'empty'
+                    ? 'Please enter the card name as the bank calls it.'
+                    : res.reason === 'daily_limit'
+                      ? 'Daily limit of 10 suggestions reached.'
+                      : 'Turn on Allow sending suggestions in Settings first.',
             };
           }
           updateStateRaw((prev) => ({ ...prev, suggestions: res.nextState }));
@@ -2824,7 +2826,7 @@ export function App() {
               ok: false,
               message:
                 res.reason === 'sensitive'
-                  ? 'Please remove card numbers (12–19 digits) or email addresses.'
+                  ? "Please don't include personal details (no @, 8+ digits, or PAN)."
                   : res.reason === 'daily_limit'
                     ? 'Daily limit of 10 suggestions reached.'
                     : res.reason === 'duplicate'
