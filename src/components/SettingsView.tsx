@@ -45,6 +45,11 @@ import {
   UploadIcon,
 } from './Icons';
 import {
+  formatSuggestionCopyText,
+  getDefaultSuggestionsState,
+  getSuggestFormConfig,
+} from '../engine/suggestions';
+import {
   GoogleSignInButton,
   SyncStatusChip,
   formatSyncTimestamp,
@@ -89,6 +94,12 @@ interface SettingsViewProps {
   onRequestSignOut: () => void;
   onRequestDeleteDriveBackup: () => void;
   onUndoLastSync: () => void;
+  suggestionsNotice: string | null;
+  suggestionsBusy: boolean;
+  isOffline: boolean;
+  onToggleSuggestions: (enabled: boolean) => void;
+  onDeleteSuggestion: (id: string) => void;
+  onSendSuggestionsNow: () => void;
 }
 
 export function SettingsView({
@@ -128,9 +139,18 @@ export function SettingsView({
   onRequestSignOut,
   onRequestDeleteDriveBackup,
   onUndoLastSync,
+  suggestionsNotice,
+  suggestionsBusy,
+  isOffline,
+  onToggleSuggestions,
+  onDeleteSuggestion,
+  onSendSuggestionsNow,
 }: SettingsViewProps) {
   const originSupported = isRegisteredGoogleOrigin();
   const syncMeta = state.sync;
+  const suggestionsState = state.suggestions ?? getDefaultSuggestionsState();
+  const suggestFormConfigured = Boolean(getSuggestFormConfig());
+  const [copySuggestStatus, setCopySuggestStatus] = useState<string | null>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<BackupPreview | null>(null);
   const [unmatchedStatus, setUnmatchedStatus] = useState<string | null>(null);
@@ -845,6 +865,105 @@ export function SettingsView({
             ))}
           </div>
         )}
+      </section>
+
+      {/* Good to know */}
+      <section class="settings-group" aria-labelledby="improve-cardpick-heading">
+        <h2 id="improve-cardpick-heading" class="section-heading">
+          Help improve CardPick
+        </h2>
+        <div class="security-card sync-card">
+          <div class="list-row list-row--static" style={{ padding: 0, border: 0, background: 'transparent' }}>
+            <span class="list-row__label">Allow sending suggestions</span>
+            <label class="toggle-switch" for="toggle-suggestions-enabled">
+              <span class="sr-only">Allow sending suggestions</span>
+              <input
+                id="toggle-suggestions-enabled"
+                type="checkbox"
+                class="toggle-switch__input"
+                checked={suggestionsState.enabled}
+                onChange={(e) => onToggleSuggestions(e.currentTarget.checked)}
+              />
+              <span class="toggle-switch__track" aria-hidden="true">
+                <span class="toggle-switch__thumb" />
+              </span>
+            </label>
+          </div>
+          <p class="settings-note" style={{ margin: 0 }}>
+            Off by default. Nothing leaves this phone while off. When turned on, only what you
+            explicitly choose to share is sent: unknown words/merchants + category, custom card
+            name and reward rules (never nicknames, last 4 digits, limits, dates, notes or
+            spending), or wrong-rule reports. Max 10 per day.
+          </p>
+
+          {suggestionsState.queue.length > 0 && (
+            <div class="list-group" role="list" aria-label="Queued suggestions">
+              {suggestionsState.queue.map((item) => (
+                <div key={item.id} class="list-row list-row--static" role="listitem">
+                  <div class="my-word-row">
+                    <span class="list-row__label">
+                      <strong>{item.type}</strong>: {item.text}
+                    </span>
+                    <span class="my-word-row__cat">{item.categoryId ?? 'general'}</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: '4px' }}>
+                    {!suggestFormConfigured && (
+                      <button
+                        type="button"
+                        class="icon-btn icon-btn--ghost"
+                        aria-label={`Copy ${item.text}`}
+                        onClick={() => {
+                          void copyTextWithFallback(formatSuggestionCopyText(item)).then((ok) => {
+                            setCopySuggestStatus(ok ? 'Copied suggestion.' : 'Could not copy.');
+                            setTimeout(() => setCopySuggestStatus(null), 2200);
+                          });
+                        }}
+                      >
+                        <CopyIcon size={15} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      class="icon-btn icon-btn--ghost"
+                      aria-label={`Delete queued suggestion ${item.text}`}
+                      onClick={() => onDeleteSuggestion(item.id)}
+                    >
+                      <ClearIcon size={16} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {suggestionsState.enabled && suggestFormConfigured && (
+            <button
+              type="button"
+              class="btn btn--primary btn--compact"
+              disabled={suggestionsBusy || isOffline || suggestionsState.queue.length === 0}
+              onClick={onSendSuggestionsNow}
+            >
+              {suggestionsBusy
+                ? 'Sending...'
+                : isOffline
+                  ? 'Offline — queued'
+                  : `Send now (${suggestionsState.queue.length})`}
+            </button>
+          )}
+
+          {!suggestFormConfigured && (
+            <p class="settings-note" style={{ margin: 0 }}>
+              Direct form sending is not configured on this build — you can use &ldquo;Copy
+              suggestion&rdquo; on any report or queued item instead.
+            </p>
+          )}
+
+          {(suggestionsNotice || copySuggestStatus) && (
+            <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+              {copySuggestStatus ?? suggestionsNotice}
+            </p>
+          )}
+        </div>
       </section>
 
       {/* Good to know */}

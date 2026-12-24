@@ -3861,6 +3861,26 @@ input {
   color: var(--text);
 }
 
+/* Round 6 Part A: Suggestions & report triggers */
+.fallback-share-row {
+  padding: 6px 2px;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.result-report-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 2px;
+}
+
+.result-report-link {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sync-spin {
     animation: none;

@@ -1,4 +1,9 @@
 import type { CapUsageMap, CardResetDays } from '../engine/caps';
+import {
+  getDefaultSuggestionsState,
+  sanitizeSuggestionsState,
+  type SuggestionsState,
+} from '../engine/suggestions';
 import type { Channel, SyncSettingsMeta } from '../engine/types';
 import {
   sanitizeAppLock,
@@ -44,6 +49,8 @@ export interface PersistedState {
   lastBackupAt?: number;
   lastOpenedAt?: number;
   hideGoogleTestingNotice?: boolean;
+  lastSeenChangelogDate?: string;
+  suggestions?: SuggestionsState;
   appLock?: AppLockConfig;
   sync?: SyncSettingsMeta;
 }
@@ -117,6 +124,7 @@ export function getDefaultState(cardIds: string[]): PersistedState {
     installHintDismissed: false,
     onboardingDone: false,
     privacyMode: false,
+    suggestions: getDefaultSuggestionsState(),
   };
 }
 
@@ -154,6 +162,11 @@ export function loadState(cardIds: string[]): PersistedState {
           ? parsed.lastOpenedAt
           : undefined,
       hideGoogleTestingNotice: Boolean(parsed.hideGoogleTestingNotice),
+      lastSeenChangelogDate:
+        typeof parsed.lastSeenChangelogDate === 'string' && parsed.lastSeenChangelogDate.trim()
+          ? parsed.lastSeenChangelogDate.trim()
+          : undefined,
+      suggestions: sanitizeSuggestionsState(parsed.suggestions),
       appLock: sanitizeAppLock(parsed.appLock),
       sync: sanitizeSyncMeta(parsed.sync),
     };

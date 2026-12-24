@@ -25,6 +25,10 @@ import { ResultView } from './components/ResultView';
 import { SearchInput, SearchSheet } from './components/SearchBar';
 import { SettingsView, type StoragePersistStatus } from './components/SettingsView';
 import {
+  CustomCardShareSheet,
+  WrongRuleReportSheet,
+} from './components/SuggestionSheets';
+import {
   DeleteDriveConfirmSheet,
   FirstSyncSheet,
   GoogleTestingGuidanceSheet,
@@ -49,6 +53,12 @@ import {
   mapSyncErrorMessage,
 } from './engine/driveClient';
 import { recordDiagnosticError } from './engine/diagnostics';
+import {
+  enqueueSuggestion,
+  getDefaultSuggestionsState,
+  getSuggestFormConfig,
+  sendQueuedSuggestions,
+} from './engine/suggestions';
 import { formatPaise, rupeesToPaise } from './engine/format';
 import {
   clearInMemoryAuthSession,
@@ -190,6 +200,16 @@ export function App() {
   const [deleteDriveSheetOpen, setDeleteDriveSheetOpen] = useState(false);
   const [testingGuidanceOpen, setTestingGuidanceOpen] = useState(false);
   const [preSyncCreatedAt, setPreSyncCreatedAt] = useState<number | undefined>(undefined);
+  const [suggestionsNotice, setSuggestionsNotice] = useState<string | null>(null);
+  const [suggestionsBusy, setSuggestionsBusy] = useState(false);
+  const [pendingCardShare, setPendingCardShare] = useState<UserCard | null>(null);
+  const [wrongRuleReport, setWrongRuleReport] = useState<{
+    merchant: string;
+    categoryId: string;
+    cardId: string;
+    rateShown: string;
+  } | null>(null);
+  const [standaloneShareWord, setStandaloneShareWord] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [searchData, setSearchData] = useState<SearchData | undefined>(undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -592,6 +612,13 @@ export function App() {
       setIsOffline(false);
       if (stateRef.current?.sync?.enabled && isRegisteredGoogleOrigin() && getGoogleClientId()) {
         void performSync({ interactive: false });
+      }
+      if (
+        stateRef.current?.suggestions?.enabled &&
+        stateRef.current.suggestions.queue.length > 0 &&
+        getSuggestFormConfig()
+      ) {
+        void flushSuggestionsQueue();
       }
     };
     const onOffline = () => {
@@ -1064,7 +1091,43 @@ export function App() {
     }
   };
 
-  const handlePickFallbackCategory = (rawQuery: string, cat: CategoryDef) => {
+  const flushSuggestionsQueue = async () => {
+    const cur = stateRef.current;
+    const sState = cur?.suggestions ?? getDefaultSuggestionsState();
+    const config = getSuggestFormConfig();
+    if (!sState.enabled || !config || sState.queue.length === 0) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setSuggestionsNotice('Offline — queued suggestions will send when back online.');
+      return;
+    }
+    setSuggestionsBusy(true);
+    try {
+      const res = await sendQueuedSuggestions({
+        state: sState,
+        config,
+        isOnline: true,
+      });
+      updateStateRaw((prev) => ({
+        ...prev,
+        suggestions: res.nextState,
+      }));
+      if (res.sentCount > 0) {
+        setSuggestionsNotice(
+          `Sent ${res.sentCount} ${res.sentCount === 1 ? 'suggestion' : 'suggestions'}. Thank you!`
+        );
+      } else if (res.failedCount > 0) {
+        setSuggestionsNotice('Could not send right now. Items remain queued.');
+      }
+    } finally {
+      setSuggestionsBusy(false);
+    }
+  };
+
+  const handlePickFallbackCategory = (
+    rawQuery: string,
+    cat: CategoryDef,
+    shareWord: boolean = false
+  ) => {
     const norm = normalizeText(rawQuery);
     if (norm) {
       updateState((prev) => ({
@@ -1072,6 +1135,32 @@ export function App() {
         customAliases: { ...prev.customAliases, [norm]: cat.id },
       }));
     }
+    if (shareWord) {
+      const curSug = stateRef.current?.suggestions ?? getDefaultSuggestionsState();
+      if (!curSug.enabled) {
+        setSuggestionsNotice('Saved locally. Enable "Allow sending suggestions" in Settings to share.');
+      } else {
+        const res = enqueueSuggestion(curSug, {
+          type: 'keyword',
+          text: rawQuery,
+          categoryId: cat.id,
+          appVersion: '1.0.0',
+          dataVersion: data.meta.data_version,
+        });
+        if (res.queued) {
+          updateStateRaw((prev) => ({ ...prev, suggestions: res.nextState }));
+          setSuggestionsNotice('Queued word suggestion.');
+          if (getSuggestFormConfig() && navigator.onLine !== false) {
+            void flushSuggestionsQueue();
+          }
+        } else if (res.reason === 'sensitive') {
+          setSuggestionsNotice('Saved locally (skipped sharing: looked like digits/email).');
+        } else if (res.reason === 'daily_limit') {
+          setSuggestionsNotice('Saved locally (daily limit of 10 suggestions reached).');
+        }
+      }
+    }
+    setStandaloneShareWord(false);
     openDestination({
       label: toTitleLabel(rawQuery),
       categoryId: cat.id,
@@ -2061,13 +2150,24 @@ export function App() {
                   </button>
                 )}
                 <p class="fallback-card__hint">{COPY.search.pickCategoryHint}</p>
+                <label class="sync-check-row fallback-share-row" for="fallback-share-word-toggle">
+                  <input
+                    id="fallback-share-word-toggle"
+                    type="checkbox"
+                    checked={standaloneShareWord}
+                    onChange={(e) => setStandaloneShareWord(e.currentTarget.checked)}
+                  />
+                  <span>Share this word to help improve CardPick</span>
+                </label>
                 <div class="fallback-chips">
                   {fallbackCategories.map((cat) => (
                     <button
                       key={cat.id}
                       type="button"
                       class="fallback-chip"
-                      onClick={() => handlePickFallbackCategory(route.label!, cat)}
+                      onClick={() =>
+                        handlePickFallbackCategory(route.label!, cat, standaloneShareWord)
+                      }
                     >
                       <span>{cat.label}</span>
                     </button>
@@ -2121,6 +2221,7 @@ export function App() {
                 openOverlay('log-tx');
               }}
               onOpenAddCard={() => openOverlay('add-card')}
+              onOpenWrongRule={(info) => setWrongRuleReport(info)}
               onTogglePin={() => {
                 if (!route.categoryId) return;
                 updateState((prev) => {
@@ -2284,6 +2385,32 @@ export function App() {
               onRequestSignOut={() => setSignOutSheetOpen(true)}
               onRequestDeleteDriveBackup={() => setDeleteDriveSheetOpen(true)}
               onUndoLastSync={() => void handleUndoLastSync()}
+              suggestionsNotice={suggestionsNotice}
+              suggestionsBusy={suggestionsBusy}
+              isOffline={isOffline}
+              onToggleSuggestions={(enabled) => {
+                setSuggestionsNotice(null);
+                updateStateRaw((prev) => ({
+                  ...prev,
+                  suggestions: {
+                    ...(prev.suggestions ?? getDefaultSuggestionsState()),
+                    enabled,
+                  },
+                }));
+              }}
+              onDeleteSuggestion={(id) => {
+                updateStateRaw((prev) => {
+                  const cur = prev.suggestions ?? getDefaultSuggestionsState();
+                  return {
+                    ...prev,
+                    suggestions: {
+                      ...cur,
+                      queue: cur.queue.filter((item) => item.id !== id),
+                    },
+                  };
+                });
+              }}
+              onSendSuggestionsNow={() => void flushSuggestionsQueue()}
               onOpenRules={() => openOverlay('good-to-know')}
               onCloseRules={closeOverlayOrGoBack}
               onThemeChange={(theme: ThemeMode) =>
@@ -2423,6 +2550,9 @@ export function App() {
                   : prev.resetDays,
               }));
               triggerHaptic(8);
+              if (stamped.catalogId === null) {
+                setPendingCardShare(stamped);
+              }
             }}
           />
 
@@ -2546,6 +2676,84 @@ export function App() {
           void executeGoogleSignIn();
         }}
         onCancel={() => setTestingGuidanceOpen(false)}
+      />
+
+      <CustomCardShareSheet
+        card={pendingCardShare}
+        appVersion="1.0.0"
+        dataVersion={data.meta.data_version}
+        suggestionsEnabled={Boolean(state.suggestions?.enabled)}
+        onQueueShare={(card) => {
+          const curSug = stateRef.current?.suggestions ?? getDefaultSuggestionsState();
+          const res = enqueueSuggestion(curSug, {
+            type: 'card',
+            text: card.short || `${card.issuer} ${card.network}`,
+            card,
+            appVersion: '1.0.0',
+            dataVersion: data.meta.data_version,
+          });
+          if (!res.queued) {
+            return {
+              ok: false,
+              message:
+                res.reason === 'sensitive'
+                  ? 'Could not share: card name contains digits/email.'
+                  : res.reason === 'daily_limit'
+                    ? 'Daily limit of 10 suggestions reached.'
+                    : 'Turn on Allow sending suggestions in Settings first.',
+            };
+          }
+          updateStateRaw((prev) => ({ ...prev, suggestions: res.nextState }));
+          setSuggestionsNotice('Queued card rule suggestion.');
+          if (getSuggestFormConfig() && navigator.onLine !== false) {
+            void flushSuggestionsQueue();
+          }
+          return { ok: true, message: 'Queued card suggestion.' };
+        }}
+        onClose={() => setPendingCardShare(null)}
+      />
+
+      <WrongRuleReportSheet
+        open={wrongRuleReport !== null}
+        merchant={wrongRuleReport?.merchant ?? ''}
+        categoryId={wrongRuleReport?.categoryId ?? ''}
+        cardId={wrongRuleReport?.cardId ?? ''}
+        rateShown={wrongRuleReport?.rateShown ?? ''}
+        appVersion="1.0.0"
+        dataVersion={data.meta.data_version}
+        suggestionsEnabled={Boolean(state.suggestions?.enabled)}
+        onSubmitReport={(comment, honeypot) => {
+          if (!wrongRuleReport) return { ok: false, message: 'No active result.' };
+          const curSug = stateRef.current?.suggestions ?? getDefaultSuggestionsState();
+          const res = enqueueSuggestion(curSug, {
+            type: 'wrong_rule',
+            text: comment.trim() || `${wrongRuleReport.merchant} rule looks wrong`,
+            categoryId: wrongRuleReport.categoryId,
+            details: `merchant=${wrongRuleReport.merchant}; card=${wrongRuleReport.cardId}; rate=${wrongRuleReport.rateShown}`,
+            appVersion: '1.0.0',
+            dataVersion: data.meta.data_version,
+            honeypot,
+          });
+          if (!res.queued) {
+            return {
+              ok: false,
+              message:
+                res.reason === 'sensitive'
+                  ? 'Please remove card numbers (12–19 digits) or email addresses.'
+                  : res.reason === 'daily_limit'
+                    ? 'Daily limit of 10 suggestions reached.'
+                    : res.reason === 'duplicate'
+                      ? 'You already reported this.'
+                      : 'Could not queue report.',
+            };
+          }
+          updateStateRaw((prev) => ({ ...prev, suggestions: res.nextState }));
+          if (getSuggestFormConfig() && navigator.onLine !== false) {
+            void flushSuggestionsQueue();
+          }
+          return { ok: true, message: 'Report queued. Thank you!' };
+        }}
+        onClose={() => setWrongRuleReport(null)}
       />
 
       {/* Solid single-row bottom dock */}

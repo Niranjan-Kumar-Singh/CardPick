@@ -47,6 +47,12 @@ interface ResultViewProps {
   onAmountChange: (value: string) => void;
   onOpenLogSpend: (initial: LogTransactionInitial) => void;
   onOpenAddCard?: () => void;
+  onOpenWrongRule?: (info: {
+    merchant: string;
+    categoryId: string;
+    cardId: string;
+    rateShown: string;
+  }) => void;
   onTogglePin: () => void;
   onBackHome: () => void;
 }
@@ -73,6 +79,7 @@ export function ResultView({
   onAmountChange,
   onOpenLogSpend,
   onOpenAddCard,
+  onOpenWrongRule,
   onTogglePin,
   onBackHome,
 }: ResultViewProps) {
@@ -468,6 +475,25 @@ export function ResultView({
               {COPY.result.logSpend}
             </button>
           )}
+        </div>
+      )}
+
+      {result.status !== 'not_found' && !result.noActiveCards && onOpenWrongRule && (
+        <div class="result-report-row">
+          <button
+            type="button"
+            class="text-btn result-report-link"
+            onClick={() =>
+              onOpenWrongRule({
+                merchant: title,
+                categoryId: result.category.id,
+                cardId: winner?.card.id ?? '',
+                rateShown: winner ? formatRate(winner.rate) : '0%',
+              })
+            }
+          >
+            Wrong or missing? Tell us
+          </button>
         </div>
       )}
 

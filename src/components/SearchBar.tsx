@@ -37,7 +37,7 @@ interface SearchSheetProps {
   fallbackMessage: string;
   bestGuess?: HomeBestGuess | null;
   onSelectHit: (hit: SearchHit) => void;
-  onPickFallbackCategory: (rawQuery: string, category: CategoryDef) => void;
+  onPickFallbackCategory: (rawQuery: string, category: CategoryDef, shareWord?: boolean) => void;
   onPickPaymentAppCategory: (category: CategoryDef) => void;
   onPickBestGuess: (rawQuery: string, channel: Channel) => void;
   onBrowseAll: () => void;
@@ -62,6 +62,12 @@ export function SearchSheet({
   onBrowseAll,
   onClose,
 }: SearchSheetProps) {
+  const [shareWord, setShareWord] = useState(false);
+
+  useEffect(() => {
+    setShareWord(false);
+  }, [query, open]);
+
   if (!open) return null;
 
   const trimmed = query.trim();
@@ -181,6 +187,16 @@ export function SearchSheet({
               )}
 
               <p class="fallback-card__hint">{COPY.search.pickCategoryHint}</p>
+              <label class="sync-check-row fallback-share-row" for="search-share-word-toggle">
+                <input
+                  id="search-share-word-toggle"
+                  type="checkbox"
+                  checked={shareWord}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onChange={(e) => setShareWord(e.currentTarget.checked)}
+                />
+                <span>Share this word to help improve CardPick</span>
+              </label>
               <div class="fallback-chips">
                 {fallbackCategories.map((cat) => (
                   <button
@@ -188,7 +204,7 @@ export function SearchSheet({
                     type="button"
                     class="fallback-chip"
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => onPickFallbackCategory(trimmed, cat)}
+                    onClick={() => onPickFallbackCategory(trimmed, cat, shareWord)}
                   >
                     <CategoryIcon icon={cat.icon} size={15} />
                     <span>{cat.label}</span>

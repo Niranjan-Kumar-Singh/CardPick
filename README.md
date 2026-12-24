@@ -182,6 +182,17 @@ While the Google OAuth app is in **Testing** status:
 
 ---
 
+### Reviewing User Suggestions & Reports (Round 6 Part A)
+
+User suggestions are **off by default** and sent only via a Google Form (no developer backend). Responses land in a linked Google Sheet:
+
+1. Open the Sheet and sort by `type` (`keyword`, `merchant`, `card`, `wrong_rule`).
+2. Group repeated `keyword` and `merchant` entries; add them to [`public/data/search_data.json`](public/data/search_data.json), bump its version, and redeploy. Users receive the update through the **"New card data ready"** toast.
+3. For a `card` suggestion: verify every rate, cap, and minimum spend against the bank's official terms before adding it to [`public/data/cards.json`](public/data/cards.json), keeping `conf: "unverified"` until checked and setting the verified date once checked.
+4. Check `wrong_rule` reports against bank documents first before changing any rule.
+
+---
+
 ## Local Development
 
 ```bash
