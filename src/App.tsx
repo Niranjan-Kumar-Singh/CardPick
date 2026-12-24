@@ -5,6 +5,7 @@ import { CardDetailView } from './components/CardDetailView';
 import { CardsView } from './components/CardsView';
 import { HomeView } from './components/HomeView';
 import {
+  AlertIcon,
   ArrowLeftIcon,
   BrandLogo,
   CardsIcon,
@@ -42,6 +43,13 @@ import { TransactionsView } from './components/TransactionsView';
 import { COPY } from './copy/en';
 import { buildBackupPayload, parseBackupText, type CardPickBackupPayload } from './engine/backup';
 import { rolloverCaps } from './engine/caps';
+import {
+  getNewestChangelogDate,
+  hasUnseenChangelog,
+  isDateStale,
+  type ChangelogEntry,
+} from './engine/changelog';
+import { buildDemoCards, buildDemoTransactions, DEMO_BANNER_TEXT } from './engine/demoMode';
 import { buildRuntimeCardsData, migrateLegacyStateToUserCards } from './engine/cardsModel';
 import { getChannelsForMerchant } from './engine/channel';
 import { decryptBackupJson, shouldAutoLockOnResume, verifyPin } from './engine/crypto';
@@ -174,13 +182,6 @@ const POPULAR_SEARCH_NAMES = [
   'Rent',
 ];
 
-function isStale(lastVerified: string, staleAfterDays: number): boolean {
-  const verifiedMs = Date.parse(lastVerified);
-  if (Number.isNaN(verifiedMs)) return false;
-  const ageDays = (Date.now() - verifiedMs) / (1000 * 60 * 60 * 24);
-  return ageDays > staleAfterDays;
-}
-
 export function App() {
   const [catalogData, setCatalogData] = useState<CardsData | null>(null);
   const [userCards, setUserCards] = useState<UserCard[]>([]);
@@ -210,6 +211,10 @@ export function App() {
     rateShown: string;
   } | null>(null);
   const [standaloneShareWord, setStandaloneShareWord] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  const [demoCards, setDemoCards] = useState<UserCard[]>([]);
+  const [demoTransactions, setDemoTransactions] = useState<Transaction[]>([]);
+  const [changelogEntries, setChangelogEntries] = useState<ChangelogEntry[]>([]);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [searchData, setSearchData] = useState<SearchData | undefined>(undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -337,6 +342,9 @@ export function App() {
     const searchReq = (w.__searchDataFetch ?? fetch('/data/search_data.json'))
       .then((res) => (res.ok ? (res.json() as Promise<SearchData>) : undefined))
       .catch(() => undefined);
+    const changelogReq = fetch('/data/changelog.json')
+      .then((res) => (res.ok ? (res.json() as Promise<ChangelogEntry[]>) : []))
+      .catch(() => []);
     delete w.__cardsFetch;
     delete w.__searchDataFetch;
 
@@ -346,8 +354,9 @@ export function App() {
         return res.json() as Promise<CardsData>;
       }),
       searchReq,
+      changelogReq,
     ])
-      .then(async ([loaded, loadedSearchData]) => {
+      .then(async ([loaded, loadedSearchData, loadedChangelog]) => {
         if (cancelled) return;
         const legacyExists = hasLegacyOrExistingLocalState();
         const cardIds = loaded.cards.map((c) => c.id);
@@ -397,6 +406,7 @@ export function App() {
           setPreSyncCreatedAt(existingPreSync.createdAt);
         }
         setSearchData(loadedSearchData);
+        setChangelogEntries(Array.isArray(loadedChangelog) ? loadedChangelog : []);
         if (nextState.appLock?.enabled) {
           setIsLocked(true);
         }
@@ -693,6 +703,7 @@ export function App() {
   };
 
   const scheduleDebouncedSyncPush = () => {
+    if (demoMode) return;
     if (!stateRef.current?.sync?.enabled) return;
     if (pushTimerRef.current !== null) {
       window.clearTimeout(pushTimerRef.current);
@@ -858,51 +869,75 @@ export function App() {
     }
   }
 
+  const activeCards = demoMode ? demoCards : userCards;
+  const activeTransactions = demoMode ? demoTransactions : transactions;
+  const activeCapAdj = demoMode ? [] : capAdjustments;
+
   const runtimeBundle = useMemo(() => {
     if (!catalogData) return null;
-    return buildRuntimeCardsData(catalogData, userCards);
-  }, [catalogData, userCards]);
+    return buildRuntimeCardsData(catalogData, activeCards);
+  }, [catalogData, activeCards]);
 
   const data = runtimeBundle?.runtimeData ?? null;
   const enabledCardIds = runtimeBundle?.enabledCardIds;
 
   const enabledCardsMap = useMemo(() => {
     const map: Record<string, boolean> = {};
-    for (const uc of userCards) {
+    for (const uc of activeCards) {
       if (!uc.archivedAt) map[uc.id] = uc.active;
     }
     return map;
-  }, [userCards]);
+  }, [activeCards]);
 
   const resetDaysMap = useMemo(() => {
     const map: Record<string, number> = { ...(state?.resetDays ?? {}) };
-    for (const uc of userCards) {
+    for (const uc of activeCards) {
       if (uc.billingDay) map[uc.id] = uc.billingDay;
     }
     return map;
-  }, [userCards, state?.resetDays]);
+  }, [activeCards, state?.resetDays]);
 
   const activeCapUsage = useMemo(() => {
     if (!data) return {};
     return deriveLedgerCapUsage(
       data.caps,
       data.categories,
-      userCards,
-      transactions,
-      capAdjustments
+      activeCards,
+      activeTransactions,
+      activeCapAdj
     );
-  }, [data, userCards, transactions, capAdjustments]);
+  }, [data, activeCards, activeTransactions, activeCapAdj]);
 
   const insightsSummary = useMemo(() => {
     if (!data) return undefined;
-    return computeInsightsSummary(userCards, transactions, data.categories);
-  }, [data, userCards, transactions]);
+    return computeInsightsSummary(activeCards, activeTransactions, data.categories);
+  }, [data, activeCards, activeTransactions]);
 
   const homePersonalization = useMemo(
     () =>
-      data ? computeHomePersonalization(data, userCards, enabledCardsMap, activeCapUsage) : null,
-    [data, userCards, enabledCardsMap, activeCapUsage]
+      data ? computeHomePersonalization(data, activeCards, enabledCardsMap, activeCapUsage) : null,
+    [data, activeCards, enabledCardsMap, activeCapUsage]
   );
+
+  const hasUnseenWhatsNew = useMemo(
+    () => hasUnseenChangelog(changelogEntries, state?.lastSeenChangelogDate),
+    [changelogEntries, state?.lastSeenChangelogDate]
+  );
+
+  const enterDemoMode = () => {
+    setDemoCards(buildDemoCards());
+    setDemoTransactions(buildDemoTransactions());
+    setDemoMode(true);
+    setOnboardingOpen(false);
+    pushRoute(HOME_ROUTE);
+  };
+
+  const exitDemoMode = () => {
+    setDemoMode(false);
+    setDemoCards([]);
+    setDemoTransactions([]);
+    pushRoute(HOME_ROUTE);
+  };
 
   const searchIndex = useMemo(
     () => (data ? buildSearchIndex(data, searchData) : null),
@@ -1213,7 +1248,7 @@ export function App() {
       )
   );
 
-  const staleBannerDate = isStale(data.meta.last_verified, data.meta.stale_after_days)
+  const staleBannerDate = isDateStale(data.meta.last_verified, data.meta.stale_after_days)
     ? data.meta.last_verified
     : null;
 
@@ -1247,6 +1282,10 @@ export function App() {
       : 'online';
 
   const handleUpdateCard = (updated: UserCard) => {
+    if (demoMode) {
+      setDemoCards((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      return;
+    }
     const stamped = { ...updated, updatedAt: Date.now() };
     const nextCards = userCardsRef.current.map((c) => (c.id === stamped.id ? stamped : c));
     const nextTombs = tombstonesRef.current.filter(
@@ -1267,6 +1306,12 @@ export function App() {
   };
 
   const handleArchiveCard = (cardId: string) => {
+    if (demoMode) {
+      setDemoCards((prev) =>
+        prev.map((c) => (c.id === cardId ? { ...c, archivedAt: Date.now() } : c))
+      );
+      return;
+    }
     const target = userCardsRef.current.find((c) => c.id === cardId);
     if (!target) return;
     const archived: UserCard = { ...target, archivedAt: Date.now(), updatedAt: Date.now() };
@@ -1286,6 +1331,12 @@ export function App() {
   };
 
   const handleRestoreCard = (cardId: string) => {
+    if (demoMode) {
+      setDemoCards((prev) =>
+        prev.map((c) => (c.id === cardId ? { ...c, archivedAt: undefined } : c))
+      );
+      return;
+    }
     const target = userCardsRef.current.find((c) => c.id === cardId);
     if (!target) return;
     const restored: UserCard = { ...target, archivedAt: undefined, updatedAt: Date.now() };
@@ -1297,6 +1348,11 @@ export function App() {
   };
 
   const handleDeleteCardPermanent = (cardId: string) => {
+    if (demoMode) {
+      setDemoCards((prev) => prev.filter((c) => c.id !== cardId));
+      setDemoTransactions((prev) => prev.filter((t) => t.cardId !== cardId));
+      return;
+    }
     const now = Date.now();
     const deletedTxIds = transactionsRef.current
       .filter((t) => t.cardId === cardId)
@@ -1328,6 +1384,7 @@ export function App() {
   };
 
   const handleChangeCapUsed = (capId: string, desiredRupees: number) => {
+    if (demoMode) return;
     const capDef = data.caps.find((c) => c.id === capId);
     const resetDay = capDef ? resetDaysMap[capDef.card] ?? 1 : 1;
     const todayYmd = getTodayYmdIST();
@@ -1832,7 +1889,7 @@ export function App() {
 
   const selectedDetailCard =
     route.overlay === 'card-detail' && route.cardId
-      ? userCards.find((c) => c.id === route.cardId) ?? null
+      ? activeCards.find((c) => c.id === route.cardId) ?? null
       : null;
   const selectedDetailRuntime =
     selectedDetailCard
@@ -1993,16 +2050,33 @@ export function App() {
         )}
 
         <main class="app-main">
+          {demoMode && (
+            <div class="callout callout--warn demo-mode-banner" role="status">
+              <AlertIcon size={16} class="callout__icon" />
+              <span>{DEMO_BANNER_TEXT}</span>
+              <button
+                type="button"
+                class="btn btn--surface btn--compact"
+                onClick={exitDemoMode}
+              >
+                Exit demo
+              </button>
+            </div>
+          )}
+
           {route.view === 'home' && (
             <HomeView
               data={data}
-              userCards={userCards}
+              userCards={activeCards}
               insightsSummary={insightsSummary}
-              showBackupReminder={shouldShowBackupReminder(
-                transactions.length,
-                userCards,
-                state.lastBackupAt
-              )}
+              showBackupReminder={
+                !demoMode &&
+                shouldShowBackupReminder(
+                  activeTransactions.length,
+                  activeCards,
+                  state.lastBackupAt
+                )
+              }
               privacyMode={Boolean(state.privacyMode)}
               enabledCards={enabledCardsMap}
               activeCapUsage={activeCapUsage}
@@ -2012,6 +2086,7 @@ export function App() {
               recents={state.recents}
               showInstallHint={showHomeInstallHint}
               isIos={isIos}
+              onTryDemo={!demoMode ? enterDemoMode : undefined}
               onSelectQuick={(pick) => {
                 const found = findDestinationByQuery(
                   data,
@@ -2187,8 +2262,8 @@ export function App() {
           {route.view === 'result' && route.categoryId && (
             <ResultView
               data={data}
-              userCards={userCards}
-              transactions={transactions}
+              userCards={activeCards}
+              transactions={activeTransactions}
               privacyMode={Boolean(state.privacyMode)}
               categoryId={route.categoryId}
               merchantName={route.merchantName}
@@ -2276,10 +2351,10 @@ export function App() {
 
           {route.view === 'cards' && (
             <CardsView
-              userCards={userCards}
+              userCards={activeCards}
               runtimeCards={data.cards}
               caps={data.caps}
-              transactions={transactions}
+              transactions={activeTransactions}
               activeCapUsage={activeCapUsage}
               privacyMode={Boolean(state.privacyMode)}
               syncEnabled={Boolean(state.sync?.enabled)}
@@ -2298,8 +2373,8 @@ export function App() {
 
           {route.view === 'insights' && (
             <InsightsView
-              userCards={userCards}
-              transactions={transactions}
+              userCards={activeCards}
+              transactions={activeTransactions}
               categories={data.categories}
               privacyMode={Boolean(state.privacyMode)}
               onOpenTransactions={() => pushRoute({ view: 'transactions', overlay: null })}
@@ -2313,8 +2388,8 @@ export function App() {
 
           {route.view === 'transactions' && (
             <TransactionsView
-              userCards={userCards}
-              transactions={transactions}
+              userCards={activeCards}
+              transactions={activeTransactions}
               categories={data.categories}
               privacyMode={Boolean(state.privacyMode)}
               onEditTransaction={(tx) => {
@@ -2411,6 +2486,14 @@ export function App() {
                 });
               }}
               onSendSuggestionsNow={() => void flushSuggestionsQueue()}
+              changelogEntries={changelogEntries}
+              hasUnseenWhatsNew={hasUnseenWhatsNew}
+              onMarkChangelogSeen={() => {
+                const newest = getNewestChangelogDate(changelogEntries);
+                if (newest) {
+                  updateStateRaw((prev) => ({ ...prev, lastSeenChangelogDate: newest }));
+                }
+              }}
               onOpenRules={() => openOverlay('good-to-know')}
               onCloseRules={closeOverlayOrGoBack}
               onThemeChange={(theme: ThemeMode) =>
@@ -2500,11 +2583,12 @@ export function App() {
         <CardDetailView
           userCard={selectedDetailCard}
           runtimeCard={selectedDetailRuntime}
-          allUserCards={userCards}
+          allUserCards={activeCards}
           caps={data.caps}
           categories={data.categories}
           perks={data.perks}
-          transactions={transactions}
+          staleAfterDays={data.meta.stale_after_days}
+          transactions={activeTransactions}
           activeCapUsage={activeCapUsage}
           privacyMode={Boolean(state.privacyMode)}
           onClose={closeOverlayOrGoBack}
@@ -2628,6 +2712,7 @@ export function App() {
               setOnboardingOpen(false);
               updateState((prev) => ({ ...prev, onboardingDone: true }));
             }}
+            onTryDemo={enterDemoMode}
           />
         </>
       )}
@@ -2805,6 +2890,9 @@ export function App() {
               onClick={() => navigateTab('settings')}
             >
               <SettingsIcon size={19} />
+              {hasUnseenWhatsNew && (
+                <span class="dock-unseen-dot" aria-label="New updates available" />
+              )}
             </button>
           </div>
         </div>

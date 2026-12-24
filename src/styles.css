@@ -3881,6 +3881,77 @@ input {
   text-underline-offset: 2px;
 }
 
+/* Round 6 Part B: Demo mode, changelog dot & freshness source links */
+.demo-mode-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: var(--sp-3);
+}
+
+.home-no-cards-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-demo-btn {
+  align-self: flex-start;
+}
+
+.dock-icon-btn {
+  position: relative;
+}
+
+.dock-unseen-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.unseen-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--signal);
+  flex-shrink: 0;
+}
+
+.changelog-affected-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.changelog-affected-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--signal) 14%, var(--surface));
+  color: var(--ok-text);
+  border: 1px solid color-mix(in srgb, var(--signal) 34%, var(--hairline));
+}
+
+.rule-source-link {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ok-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sync-spin {
     animation: none;

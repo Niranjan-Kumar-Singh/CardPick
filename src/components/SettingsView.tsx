@@ -44,6 +44,8 @@ import {
   UndoIcon,
   UploadIcon,
 } from './Icons';
+import { getAffectedUserCards, type ChangelogEntry } from '../engine/changelog';
+import { buildDiagnosticsReport } from '../engine/diagnostics';
 import {
   formatSuggestionCopyText,
   getDefaultSuggestionsState,
@@ -100,6 +102,9 @@ interface SettingsViewProps {
   onToggleSuggestions: (enabled: boolean) => void;
   onDeleteSuggestion: (id: string) => void;
   onSendSuggestionsNow: () => void;
+  changelogEntries: ChangelogEntry[];
+  hasUnseenWhatsNew: boolean;
+  onMarkChangelogSeen: () => void;
 }
 
 export function SettingsView({
@@ -145,12 +150,17 @@ export function SettingsView({
   onToggleSuggestions,
   onDeleteSuggestion,
   onSendSuggestionsNow,
+  changelogEntries,
+  hasUnseenWhatsNew,
+  onMarkChangelogSeen,
 }: SettingsViewProps) {
   const originSupported = isRegisteredGoogleOrigin();
   const syncMeta = state.sync;
   const suggestionsState = state.suggestions ?? getDefaultSuggestionsState();
   const suggestFormConfigured = Boolean(getSuggestFormConfig());
   const [copySuggestStatus, setCopySuggestStatus] = useState<string | null>(null);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [diagStatus, setDiagStatus] = useState<string | null>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<BackupPreview | null>(null);
   const [unmatchedStatus, setUnmatchedStatus] = useState<string | null>(null);
@@ -969,6 +979,51 @@ export function SettingsView({
       {/* Good to know */}
       <section class="settings-group">
         <div class="list-group">
+          <button
+            type="button"
+            class="list-row"
+            onClick={() => {
+              setWhatsNewOpen(true);
+              onMarkChangelogSeen();
+            }}
+          >
+            <span class="list-row__left">
+              <InfoIcon size={17} />
+              <span>What&apos;s new</span>
+              {hasUnseenWhatsNew && (
+                <span class="unseen-dot" aria-label="New updates available" />
+              )}
+            </span>
+            <ChevronRightIcon size={17} class="list-row__trailing" />
+          </button>
+          <button
+            type="button"
+            class="list-row"
+            onClick={() => {
+              const report = buildDiagnosticsReport({
+                appVersion: '1.0.0',
+                cardsDataVersion: meta.data_version,
+                searchDataVersion: meta.data_version,
+                displayMode: isStandalone ? 'installed' : 'browser',
+                storagePersistStatus,
+                cardsCount: userCards.filter((c) => !c.archivedAt).length,
+                transactionsCount: transactions.length,
+                syncStatus,
+              });
+              void copyTextWithFallback(report).then((ok) => {
+                setDiagStatus(
+                  ok ? 'Copied diagnostics (no personal data included).' : 'Could not copy.'
+                );
+                setTimeout(() => setDiagStatus(null), 2600);
+              });
+            }}
+          >
+            <span class="list-row__left">
+              <CopyIcon size={17} />
+              <span>Copy diagnostics</span>
+            </span>
+            <ChevronRightIcon size={17} class="list-row__trailing" />
+          </button>
           <button type="button" class="list-row" onClick={onOpenRules}>
             <span class="list-row__left">
               <InfoIcon size={17} />
@@ -977,7 +1032,46 @@ export function SettingsView({
             <ChevronRightIcon size={17} class="list-row__trailing" />
           </button>
         </div>
+        {diagStatus && (
+          <p class="settings-note" role="status" style={{ color: 'var(--ok-text)' }}>
+            {diagStatus}
+          </p>
+        )}
       </section>
+
+      <BottomSheet
+        open={whatsNewOpen}
+        title="What's new"
+        onClose={() => setWhatsNewOpen(false)}
+      >
+        {changelogEntries.length === 0 ? (
+          <p class="settings-note">No rule update notes yet.</p>
+        ) : (
+          <ul class="why-list">
+            {changelogEntries.map((entry) => {
+              const affected = getAffectedUserCards(entry, userCards);
+              return (
+                <li key={`${entry.date}-${entry.title}`} class="why-item">
+                  <div class="why-item__top">
+                    <span class="why-item__name">{entry.title}</span>
+                    <span class="why-item__value tabular">{entry.date}</span>
+                  </div>
+                  <p class="why-item__note">{entry.details}</p>
+                  {affected.length > 0 && (
+                    <div class="changelog-affected-row">
+                      {affected.map((c) => (
+                        <span key={c.id} class="changelog-affected-badge">
+                          Affects your {c.short || c.nickname}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </BottomSheet>
 
       <p class="privacy-line">{COPY.settings.privacyLine}</p>
 

@@ -1,0 +1,14 @@
+[
+  {
+    "date": "2026-12-19",
+    "title": "Axis Bank REWARDS catalog fee corrected",
+    "details": "Catalog annual fee restored to ₹1,000 (joining ₹1,000), unverified. Waivers remain editable per card in My cards.",
+    "cardIds": ["axis"]
+  },
+  {
+    "date": "2026-12-15",
+    "title": "Smarter local search and UPI checks",
+    "details": "Expanded everyday keywords, payment app hints, and clearer minimum-spend warnings for RuPay UPI cards.",
+    "cardIds": ["goldx_upi", "power"]
+  }
+]

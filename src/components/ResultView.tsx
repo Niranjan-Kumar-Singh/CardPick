@@ -311,7 +311,7 @@ export function ResultView({
             {winner.rule.conf === 'confirmed' && (
               <span class="winner-submeta__confirmed">
                 <CheckCircleIcon size={14} />
-                <span>{COPY.result.confirmed}</span>
+                <span>Confirmed by the bank, checked {data.meta.last_verified}</span>
               </span>
             )}
           </div>

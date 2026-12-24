@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
+import { isDateStale } from '../engine/changelog';
 import {
   extractLast4,
   formatNetworkDisplay,
@@ -48,6 +49,7 @@ interface CardDetailViewProps {
   caps: CapDef[];
   categories: CategoryDef[];
   perks: PerkDef[];
+  staleAfterDays?: number;
   transactions: Transaction[];
   activeCapUsage: Record<string, number>;
   privacyMode?: boolean;
@@ -70,6 +72,7 @@ export function CardDetailView({
   caps,
   categories,
   perks,
+  staleAfterDays = 90,
   transactions,
   activeCapUsage,
   privacyMode = false,
@@ -887,6 +890,14 @@ export function CardDetailView({
         {/* Tab Panel: Rules */}
         {tab === 'rules' && (
           <div class="detail-panel" role="tabpanel">
+            {isDateStale(userCard.verifiedDate, staleAfterDays) && (
+              <div class="callout callout--warn" role="status">
+                <span>
+                  Rules last checked {userCard.verifiedDate}. Compare with your bank app.
+                </span>
+              </div>
+            )}
+
             <div class="callout callout--info">
               <span>
                 {userCard.catalogId
@@ -933,8 +944,23 @@ export function CardDetailView({
                         <span>{cat.label}</span>
                         <span class="tabular">{formatRate(rule.rate ?? 0)}</span>
                       </div>
+                      <p class="fee-waiver-line">
+                        {rule.conf === 'confirmed'
+                          ? `Confirmed by the bank, checked ${userCard.verifiedDate ?? '2026-12-19'}`
+                          : 'Check your first statement'}
+                      </p>
                       {rule.note && (
                         <p class="fee-waiver-line">{formatRupeeCopy(rule.note)}</p>
+                      )}
+                      {rule.source && (
+                        <a
+                          href={rule.source}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="rule-source-link"
+                        >
+                          Official source
+                        </a>
                       )}
                     </div>
                   ))}

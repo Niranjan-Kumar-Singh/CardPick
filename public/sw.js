@@ -2,7 +2,7 @@ const SHELL_CACHE = 'cardpick-shell-v3';
 const DATA_CACHE = 'cardpick-data-v3';
 const REQUIRED_URLS = __REQUIRED_URLS__;
 const ICON_URLS = __ICON_URLS__;
-const DATA_URLS = ['/data/cards.json', '/data/search_data.json'];
+const DATA_URLS = ['/data/cards.json', '/data/search_data.json', '/data/changelog.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

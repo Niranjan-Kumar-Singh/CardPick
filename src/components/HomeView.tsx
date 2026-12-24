@@ -54,6 +54,7 @@ interface HomeViewProps {
   onSelectSaved: (item: SavedDestination) => void;
   onOpenCardDetails: (card: CardDef) => void;
   onOpenAddCard?: () => void;
+  onTryDemo?: () => void;
   onOpenInsights?: () => void;
   onOpenSettings?: () => void;
   onDismissBackupReminder?: () => void;
@@ -79,6 +80,7 @@ export function HomeView({
   onSelectSaved,
   onOpenCardDetails,
   onOpenAddCard,
+  onTryDemo,
   onOpenInsights,
   onOpenSettings,
   onDismissBackupReminder,
@@ -112,7 +114,7 @@ export function HomeView({
     <div class="home-view">
       {staleBannerDate && (
         <div class="callout callout--warn" role="status">
-          {COPY.home.staleBanner(staleBannerDate)}
+          Rules last checked {staleBannerDate}. Compare with your bank app.
         </div>
       )}
 
@@ -164,17 +166,28 @@ export function HomeView({
       </h1>
 
       {summaryState.mode === 'no-cards' ? (
-        <button
-          type="button"
-          class="home-summary-strip"
-          onClick={onOpenAddCard}
-        >
-          <span class="home-summary-strip__left">
-            <ChartIcon size={16} />
-            <span>{summaryState.text}</span>
-          </span>
-          <ChevronRightIcon size={16} />
-        </button>
+        <div class="home-no-cards-group">
+          <button
+            type="button"
+            class="home-summary-strip"
+            onClick={onOpenAddCard}
+          >
+            <span class="home-summary-strip__left">
+              <ChartIcon size={16} />
+              <span>{summaryState.text}</span>
+            </span>
+            <ChevronRightIcon size={16} />
+          </button>
+          {onTryDemo && (
+            <button
+              type="button"
+              class="btn btn--surface btn--small home-demo-btn"
+              onClick={onTryDemo}
+            >
+              Try with sample cards
+            </button>
+          )}
+        </div>
       ) : (
         insightsSummary &&
         onOpenInsights && (

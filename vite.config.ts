@@ -21,6 +21,7 @@ function swPrecachePlugin(): Plugin {
         '/manifest.webmanifest',
         '/data/cards.json',
         '/data/search_data.json',
+        '/data/changelog.json',
         ...requiredAssets,
       ];
 
