@@ -1543,6 +1543,24 @@ input {
 .settings-group {
   display: flex;
   flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.storage-warn-callout {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.storage-warn-callout__body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+
+.wallet-stack__add-slot {
+  position: relative;
+  z-index: 2;
 }
 
 .list-group {

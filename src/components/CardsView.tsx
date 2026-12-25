@@ -197,23 +197,25 @@ export function CardsView({
             })}
 
             {/* "+" Add card tile */}
-            <button
-              type="button"
-              class="wallet-stack__add-tile"
-              style={{ zIndex: activeWalletCards.length + 2 }}
-              onClick={() => {
-                triggerHaptic(6);
-                onOpenAddCard();
-              }}
-            >
-              <span class="wallet-stack__add-plus" aria-hidden="true">
-                <PlusIcon size={20} />
-              </span>
-              <span class="wallet-stack__add-copy">
-                <strong>+ {COPY.cards.addCard}</strong>
-                <span>Pick from Indian catalog or build custom rules</span>
-              </span>
-            </button>
+            <div role="listitem" class="wallet-stack__add-slot">
+              <button
+                type="button"
+                class="wallet-stack__add-tile"
+                style={{ zIndex: activeWalletCards.length + 2 }}
+                onClick={() => {
+                  triggerHaptic(6);
+                  onOpenAddCard();
+                }}
+              >
+                <span class="wallet-stack__add-plus" aria-hidden="true">
+                  <PlusIcon size={20} />
+                </span>
+                <span class="wallet-stack__add-copy">
+                  <strong>+ {COPY.cards.addCard}</strong>
+                  <span>Pick from Indian catalog or build custom rules</span>
+                </span>
+              </button>
+            </div>
           </div>
 
           {/* Quick ranking toggles */}

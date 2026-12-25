@@ -1991,7 +1991,12 @@ export function App() {
       <div class="app-frame">
         {route.view !== 'result' && (
           <header class="brand-bar">
-            <button type="button" class="brand-bar__logo" onClick={goHome}>
+            <button
+              type="button"
+              class="brand-bar__logo"
+              aria-label="CardPick home"
+              onClick={goHome}
+            >
               <BrandLogo size={24} />
               <span class="brand-bar__title">{COPY.appName}</span>
             </button>

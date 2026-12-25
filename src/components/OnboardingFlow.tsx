@@ -22,9 +22,7 @@ export function OnboardingFlow({
   onTryDemo,
 }: OnboardingFlowProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(
-    () => new Set(catalogData.cards.map((c) => c.id))
-  );
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [limitsById, setLimitsById] = useState<Record<string, string>>({});
   const [billingById, setBillingById] = useState<Record<string, string>>({});
   const [dueById, setDueById] = useState<Record<string, string>>({});

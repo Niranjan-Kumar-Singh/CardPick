@@ -44,6 +44,7 @@ import {
   UndoIcon,
   UploadIcon,
 } from './Icons';
+import { shouldShowPersistentStorageWarning } from '../engine/round7';
 import { getAffectedUserCards, type ChangelogEntry } from '../engine/changelog';
 import { buildDiagnosticsReport } from '../engine/diagnostics';
 import {
@@ -359,13 +360,31 @@ export function SettingsView({
       <section class="settings-group">
         <h2 class="section-heading">Privacy &amp; security</h2>
 
-        {storagePersistStatus === 'denied' && (
-          <div class="callout callout--warn" role="status" style={{ marginBottom: '12px' }}>
-            <AlertIcon size={16} class="callout__icon" />
-            <span>
-              Browser refused persistent storage. Clearing browser data may delete your wallet and
-              transactions — export a backup regularly.
-            </span>
+        {shouldShowPersistentStorageWarning({
+          storagePersistStatus,
+          isStandalone,
+          userCards,
+          transactions,
+        }) && (
+          <div class="callout callout--warn storage-warn-callout" role="status">
+            <div class="storage-warn-callout__body">
+              <AlertIcon size={16} class="callout__icon" />
+              <span>
+                Your browser may delete CardPick&apos;s data if it runs low on space. Back up to
+                Google or export a file to stay safe.
+              </span>
+            </div>
+            <button
+              type="button"
+              class="btn btn--surface btn--compact"
+              onClick={() => {
+                document
+                  .getElementById('google-sync-heading')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+            >
+              Back up now
+            </button>
           </div>
         )}
 
