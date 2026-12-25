@@ -2,7 +2,9 @@ import { useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
 import { maskLast4, needsLimitOrBillingPrompt } from '../engine/cardsModel';
 import { formatPaise, formatRupees } from '../engine/format';
-import { computeLimitGroupUtilisation } from '../engine/ledger';
+import { getFeeWaiverProgress } from '../engine/engagement';
+import { getCardOutstandingPaise, computeLimitGroupUtilisation } from '../engine/ledger';
+import { getCardCycleStatus, getTodayYmdIST } from '../engine/cycles';
 import { getCardAccent, triggerHaptic } from '../engine/theme';
 import type { CapDef, CardDef, Transaction, UserCard } from '../engine/types';
 import { CardArt } from './CardArt';
@@ -58,6 +60,7 @@ export function CardsView({
     transactions.filter((t) => t.cardId === cardId).length;
 
   const utilGroups = computeLimitGroupUtilisation(userCards, transactions);
+  const todayYmd = getTodayYmdIST();
   const missingMetaCards = activeWalletCards.filter(needsLimitOrBillingPrompt);
 
   return (
@@ -119,6 +122,22 @@ export function CardsView({
               const rCard = runtimeCards.find((c) => c.id === card.id);
               const showPrompt = needsLimitOrBillingPrompt(card);
               const util = utilGroups.find((g) => g.cardIds.includes(card.id));
+              const cycleStatus = card.billingDay
+                ? getCardCycleStatus(todayYmd, card.billingDay, card.dueDay)
+                : null;
+              const outstanding = getCardOutstandingPaise(card, transactions);
+              const feeWaiver = getFeeWaiverProgress(
+                card,
+                transactions
+                  .filter((t) => t.cardId === card.id && t.type === 'spend')
+                  .reduce((s, t) => s + t.amount, 0)
+              );
+              const isDueSoon = Boolean(
+                cycleStatus?.nextDueDate &&
+                  outstanding > 0 &&
+                  cycleStatus.daysUntilDue !== undefined &&
+                  cycleStatus.daysUntilDue <= 5
+              );
               const isRising = risingCardId === card.id;
               const fallbackCard: CardDef = rCard ?? {
                 id: card.id,
@@ -178,6 +197,16 @@ export function CardsView({
                       {util && util.limitPaise > 0 && (
                         <span class={`wallet-stack__pill tabular ${privacyMode ? 'is-masked' : ''}`}>
                           {Math.round(util.utilisation * 100)}% used · {formatPaise(util.outstandingPaise)}
+                        </span>
+                      )}
+                      {isDueSoon && cycleStatus && (
+                        <span class="wallet-stack__pill wallet-stack__pill--due">
+                          Due in {cycleStatus.daysUntilDue}d
+                        </span>
+                      )}
+                      {feeWaiver && (
+                        <span class="wallet-stack__pill">
+                          {feeWaiver.label}
                         </span>
                       )}
                       {showPrompt && (

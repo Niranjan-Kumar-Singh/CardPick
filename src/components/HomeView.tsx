@@ -1,6 +1,7 @@
 import { COPY } from '../copy/en';
 import { getChannelsForMerchant, type MerchantChannelMap } from '../engine/channel';
 import { formatShortDate } from '../engine/cycles';
+import type { CapNudge, HomeTip } from '../engine/engagement';
 import { formatPaise, formatRate } from '../engine/format';
 import type { InsightsSummary } from '../engine/ledger';
 import { computeHomePersonalization, getHomeSummaryState } from '../engine/personalize';
@@ -44,6 +45,9 @@ interface HomeViewProps {
   showBackupReminder?: boolean;
   showSetupChecklist?: boolean;
   showCoachMarks?: boolean;
+  capNudges?: CapNudge[];
+  rotatingTip?: HomeTip | null;
+  onDismissTip?: (tipKey: string) => void;
   privacyMode?: boolean;
   enabledCards: Record<string, boolean>;
   activeCapUsage: Record<string, number>;
@@ -76,6 +80,9 @@ export function HomeView({
   showBackupReminder = false,
   showSetupChecklist = false,
   showCoachMarks = false,
+  capNudges = [],
+  rotatingTip = null,
+  onDismissTip,
   privacyMode = false,
   enabledCards,
   activeCapUsage,
@@ -357,6 +364,49 @@ export function HomeView({
             <li><strong>Result card:</strong> see the winning card, rate, and warnings.</li>
             <li><strong>+ button above:</strong> log a spend in seconds.</li>
           </ol>
+        </div>
+      )}
+
+      {insightsSummary && transactionsCount > 0 && onOpenInsights && (
+        <button type="button" class="home-rewards-line" onClick={onOpenInsights}>
+          <span>
+            You&apos;ve earned about{' '}
+            <strong class="tabular">
+              <AnimatedMoney value={insightsSummary.totalRewardEarnedPaise} privacyMode={privacyMode} />
+            </strong>{' '}
+            this cycle and missed about{' '}
+            <strong class="tabular">
+              <AnimatedMoney value={insightsSummary.totalRewardMissedPaise} privacyMode={privacyMode} />
+            </strong>
+          </span>
+          <ChevronRightIcon size={15} />
+        </button>
+      )}
+
+      {capNudges.length > 0 && (
+        <div class="home-nudges-list" role="region" aria-label="Cap nudges">
+          {capNudges.map((nudge) => (
+            <div key={nudge.capId} class="callout callout--warn home-nudge-row">
+              <AlertIcon size={15} class="callout__icon" />
+              <span>{nudge.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {rotatingTip && (
+        <div class="home-tip-card" role="region" aria-label="Card tip">
+          <span class="home-tip-card__text">{rotatingTip.text}</span>
+          {onDismissTip && (
+            <button
+              type="button"
+              class="icon-btn icon-btn--ghost"
+              aria-label="Dismiss tip"
+              onClick={() => onDismissTip(rotatingTip.key)}
+            >
+              <ClearIcon size={15} />
+            </button>
+          )}
         </div>
       )}
 

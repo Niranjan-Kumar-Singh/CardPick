@@ -1,13 +1,14 @@
 {
   "name": "CardPick",
   "short_name": "CardPick",
+  "description": "Pick the highest-reward credit card at every checkout, track caps, and stay private offline.",
   "id": "/",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#07090F",
-  "theme_color": "#07090F",
+  "background_color": "#0a0b10",
+  "theme_color": "#0a0b10",
   "categories": ["finance"],
   "icons": [
     {
@@ -27,6 +28,29 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/icons/screen-result.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Instant best card result and reward rate"
+    },
+    {
+      "src": "/icons/screen-cards.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Wallet stack with utilisation and due status"
+    },
+    {
+      "src": "/icons/screen-insights.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Cycle spend, rewards earned, and missed rewards"
     }
   ],
   "shortcuts": [

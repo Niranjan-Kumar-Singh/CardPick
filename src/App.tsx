@@ -80,6 +80,7 @@ import {
   revokeGoogleToken,
 } from './engine/googleAuth';
 import { computeInsightsSummary, deriveLedgerCapUsage } from './engine/ledger';
+import { computeCapNudges, pickRotatingTip } from './engine/engagement';
 import { computeHomePersonalization, shouldShowBackupReminder } from './engine/personalize';
 import { rankCards } from './engine/rank';
 import {
@@ -919,6 +920,28 @@ export function App() {
       data ? computeHomePersonalization(data, activeCards, enabledCardsMap, activeCapUsage) : null,
     [data, activeCards, enabledCardsMap, activeCapUsage]
   );
+
+  const capNudges = useMemo(() => {
+    if (!data || !enabledCardIds) return [];
+    return computeCapNudges({
+      caps: data.caps,
+      data,
+      enabledCardIds,
+      activeCapUsage,
+      resetDaysMap,
+      todayYmd: getTodayYmdIST(),
+    });
+  }, [data, enabledCardIds, activeCapUsage, resetDaysMap]);
+
+  const rotatingTip = useMemo(() => {
+    if (!data) return null;
+    return pickRotatingTip({
+      data,
+      enabledCards: enabledCardsMap,
+      activeCapUsage,
+      dismissedTipKeys: state?.dismissedTipKeys,
+    });
+  }, [data, enabledCardsMap, activeCapUsage, state?.dismissedTipKeys]);
 
   const hasUnseenWhatsNew = useMemo(
     () => hasUnseenChangelog(changelogEntries, state?.lastSeenChangelogDate),
@@ -2095,6 +2118,17 @@ export function App() {
               }
               showCoachMarks={
                 !demoMode && !onboardingOpen && !state.homeCoachMarksDone
+              }
+              capNudges={capNudges}
+              rotatingTip={rotatingTip}
+              onDismissTip={(tipKey) =>
+                updateStateRaw((prev) => ({
+                  ...prev,
+                  dismissedTipKeys: {
+                    ...(prev.dismissedTipKeys ?? {}),
+                    [tipKey]: Date.now(),
+                  },
+                }))
               }
               privacyMode={Boolean(state.privacyMode)}
               enabledCards={enabledCardsMap}

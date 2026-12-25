@@ -7,6 +7,7 @@ import {
   exportTransactionsCsv,
   parseBackupText,
 } from '../engine/backup';
+import { getAffectedUserCards, type ChangelogEntry } from '../engine/changelog';
 import { copyTextWithFallback } from '../engine/clipboard';
 import {
   decryptBackupJson,
@@ -14,8 +15,16 @@ import {
   hashPin,
   isValidPin,
 } from '../engine/crypto';
+import { buildDiagnosticsReport } from '../engine/diagnostics';
 import { formatRupeeCopy } from '../engine/format';
+import { GOOGLE_AUTH_MESSAGES, isRegisteredGoogleOrigin } from '../engine/googleAuth';
+import { shouldShowPersistentStorageWarning } from '../engine/round7';
 import { toTitleLabel } from '../engine/search';
+import {
+  formatSuggestionCopyText,
+  getDefaultSuggestionsState,
+  getSuggestFormConfig,
+} from '../engine/suggestions';
 import type {
   CapAdjustmentEntry,
   CategoryDef,
@@ -24,7 +33,6 @@ import type {
   Transaction,
   UserCard,
 } from '../engine/types';
-import { GOOGLE_AUTH_MESSAGES, isRegisteredGoogleOrigin } from '../engine/googleAuth';
 import type { AppLockConfig, PersistedState, ThemeMode } from '../state/storage';
 import { BottomSheet } from './BottomSheet';
 import {
@@ -44,14 +52,6 @@ import {
   UndoIcon,
   UploadIcon,
 } from './Icons';
-import { shouldShowPersistentStorageWarning } from '../engine/round7';
-import { getAffectedUserCards, type ChangelogEntry } from '../engine/changelog';
-import { buildDiagnosticsReport } from '../engine/diagnostics';
-import {
-  formatSuggestionCopyText,
-  getDefaultSuggestionsState,
-  getSuggestFormConfig,
-} from '../engine/suggestions';
 import {
   GoogleSignInButton,
   SyncStatusChip,
@@ -108,6 +108,19 @@ interface SettingsViewProps {
   onMarkChangelogSeen: () => void;
 }
 
+type SettingsSectionId = 'backup' | 'privacy' | 'appearance' | 'help';
+
+function formatBackupSummary(lastBackupAt?: number, lastSyncedAt?: number): string {
+  const best = Math.max(lastBackupAt ?? 0, lastSyncedAt ?? 0);
+  if (!best) return 'Not backed up yet';
+  const diffMs = Date.now() - best;
+  if (diffMs < 86_400_000) return 'Last backed up today';
+  return `Last backed up ${new Date(best).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+  })}`;
+}
+
 export function SettingsView({
   meta,
   categories,
@@ -159,14 +172,18 @@ export function SettingsView({
   const syncMeta = state.sync;
   const suggestionsState = state.suggestions ?? getDefaultSuggestionsState();
   const suggestFormConfigured = Boolean(getSuggestFormConfig());
-  const [copySuggestStatus, setCopySuggestStatus] = useState<string | null>(null);
-  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
-  const [diagStatus, setDiagStatus] = useState<string | null>(null);
+
+  // Only the first section (Backup and sync) is open by default to keep Settings calm (~1.3 screens)
+  const [openSection, setOpenSection] = useState<SettingsSectionId | null>('backup');
+  const [pinFormOpen, setPinFormOpen] = useState(false);
+
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<BackupPreview | null>(null);
   const [unmatchedStatus, setUnmatchedStatus] = useState<string | null>(null);
+  const [copySuggestStatus, setCopySuggestStatus] = useState<string | null>(null);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [diagStatus, setDiagStatus] = useState<string | null>(null);
 
-  // Phase D: App Lock & Encrypted Backup state
   const [pinInput, setPinInput] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
@@ -179,32 +196,37 @@ export function SettingsView({
   const [cryptoBusy, setCryptoBusy] = useState(false);
 
   const fileRef = useRef<HTMLInputElement>(null);
-
   const categoryLabelMap = new Map(categories.map((c) => [c.id, c.label]));
-  const customAliasEntries = Object.entries(state.customAliases ?? {});
+  const customAliasEntries = Object.entries(state.customAliases ?? {}).sort((a, b) =>
+    a[0].localeCompare(b[0])
+  );
   const appLockEnabled = Boolean(state.appLock?.enabled);
+
+  const toggleSection = (id: SettingsSectionId) => {
+    setOpenSection((cur) => (cur === id ? null : id));
+  };
 
   const handleSavePin = async () => {
     setPinError(null);
     setPinStatus(null);
-    const clean = pinInput.trim();
-    if (!isValidPin(clean)) {
+    if (!isValidPin(pinInput)) {
       setPinError('Enter a 4 to 6 digit numeric PIN.');
       return;
     }
-    if (clean !== pinConfirm.trim()) {
-      setPinError('Both PIN entries must match.');
+    if (pinInput !== pinConfirm) {
+      setPinError('PIN entries do not match.');
       return;
     }
     setPinBusy(true);
     try {
-      const rec = await hashPin(clean);
-      onUpdateAppLock({ enabled: true, ...rec });
+      const hashed = await hashPin(pinInput);
+      onUpdateAppLock({ enabled: true, ...hashed });
       setPinInput('');
       setPinConfirm('');
-      setPinStatus('App lock PIN saved. Auto-locks after 1 minute in the background.');
+      setPinStatus('App lock enabled.');
+      setPinFormOpen(false);
     } catch {
-      setPinError('Could not set PIN in this browser.');
+      setPinError('Could not save PIN on this browser.');
     } finally {
       setPinBusy(false);
     }
@@ -215,41 +237,40 @@ export function SettingsView({
     setPinInput('');
     setPinConfirm('');
     setPinError(null);
-    setPinStatus('App lock disabled.');
+    setPinStatus('App lock turned off.');
+    setPinFormOpen(false);
   };
 
   const handleExportJson = async () => {
-    setImportStatus(null);
-    setCryptoBusy(true);
-    try {
-      const payload = buildBackupPayload({
-        cards: userCards,
-        transactions,
-        capAdjustments,
-        settings: state,
-      });
-      const pass = exportPassphrase.trim();
-      const outputData = pass ? await encryptBackupJson(payload, pass) : payload;
-      const blob = new Blob([JSON.stringify(outputData, null, 2)], {
-        type: 'application/json',
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = pass
-        ? `cardpick-encrypted-backup-${meta.data_version}.json`
-        : `cardpick-backup-${meta.data_version}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      onBackupCompleted();
-      if (pass) {
-        setImportStatus('Encrypted backup downloaded.');
+    const payload = buildBackupPayload({
+      cards: userCards,
+      transactions,
+      capAdjustments,
+      settings: state,
+    });
+    const pass = exportPassphrase.trim();
+    let jsonText: string;
+    if (pass) {
+      setCryptoBusy(true);
+      try {
+        const encrypted = await encryptBackupJson(payload, pass);
+        jsonText = JSON.stringify(encrypted, null, 2);
+      } finally {
+        setCryptoBusy(false);
       }
-    } catch {
-      setImportStatus('Could not encrypt backup.');
-    } finally {
-      setCryptoBusy(false);
+    } else {
+      jsonText = JSON.stringify(payload, null, 2);
     }
+
+    const blob = new Blob([jsonText], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `cardpick-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onBackupCompleted();
+    setImportStatus(pass ? 'Encrypted backup downloaded.' : 'Backup downloaded.');
   };
 
   const handleExportCsv = () => {
@@ -258,10 +279,9 @@ export function SettingsView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `cardpick-transactions-${meta.data_version}.csv`;
+    a.download = `cardpick-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    onBackupCompleted();
   };
 
   const handleFileChange = async (e: Event) => {
@@ -350,711 +370,754 @@ export function SettingsView({
     }
   };
 
+  const backupSummary = formatBackupSummary(state.lastBackupAt, syncMeta?.lastSyncedAt);
+
   return (
     <div class="settings-view">
       <div class="page-head">
         <h1 class="page-title">{COPY.settings.title}</h1>
       </div>
 
-      {/* Privacy & Security */}
-      <section class="settings-group">
-        <h2 class="section-heading">Privacy &amp; security</h2>
-
-        {shouldShowPersistentStorageWarning({
-          storagePersistStatus,
-          isStandalone,
-          userCards,
-          transactions,
-        }) && (
-          <div class="callout callout--warn storage-warn-callout" role="status">
-            <div class="storage-warn-callout__body">
-              <AlertIcon size={16} class="callout__icon" />
-              <span>
-                Your browser may delete CardPick&apos;s data if it runs low on space. Back up to
-                Google or export a file to stay safe.
-              </span>
-            </div>
-            <button
-              type="button"
-              class="btn btn--surface btn--compact"
-              onClick={() => {
-                document
-                  .getElementById('google-sync-heading')
-                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
-            >
-              Back up now
-            </button>
-          </div>
-        )}
-
-        <div class="list-group">
-          <div class="list-row">
-            <span class="list-row__left">
-              <EyeOffIcon size={17} />
-              <span>Privacy mode (hide ₹ &amp; last 4)</span>
+      {shouldShowPersistentStorageWarning({
+        storagePersistStatus,
+        isStandalone,
+        userCards,
+        transactions,
+      }) && (
+        <div class="callout callout--warn storage-warn-callout" role="status">
+          <div class="storage-warn-callout__body">
+            <AlertIcon size={16} class="callout__icon" />
+            <span>
+              Your browser may delete CardPick&apos;s data if it runs low on space. Back up to Google
+              or export a file to stay safe.
             </span>
-            <label class="toggle-switch" for="toggle-privacy-mode">
-              <span class="sr-only">Hide amounts and last 4 digits</span>
-              <input
-                id="toggle-privacy-mode"
-                type="checkbox"
-                class="toggle-switch__input"
-                checked={Boolean(state.privacyMode)}
-                onChange={(e) => onTogglePrivacyMode(e.currentTarget.checked)}
-              />
-              <span class="toggle-switch__track" aria-hidden="true">
-                <span class="toggle-switch__thumb" />
-              </span>
-            </label>
           </div>
+          <button
+            type="button"
+            class="btn btn--surface btn--compact"
+            onClick={() => setOpenSection('backup')}
+          >
+            Back up now
+          </button>
         </div>
+      )}
 
-        <div class="security-card">
-          <div class="security-card__head">
-            <span class="list-row__left">
-              <LockIcon size={17} />
-              <strong>{appLockEnabled ? 'App lock enabled' : 'App lock (optional)'}</strong>
-            </span>
-            {appLockEnabled && (
-              <button type="button" class="btn btn--surface btn--compact" onClick={onLockNow}>
-                Lock now
-              </button>
-            )}
-          </div>
-          <p class="settings-note" style={{ margin: 0 }}>
-            Protect wallet &amp; transactions with a 4–6 digit PIN. Auto-locks after 1 minute in the
-            background.
-          </p>
+      {/* 1. Backup and sync (open by default) */}
+      <section class="settings-accordion">
+        <button
+          id="google-sync-heading"
+          type="button"
+          class="settings-accordion__head"
+          aria-expanded={openSection === 'backup'}
+          onClick={() => toggleSection('backup')}
+        >
+          <span class="settings-accordion__title-wrap">
+            <strong>Backup and sync</strong>
+            <span class="field-helper">{backupSummary}</span>
+          </span>
+          <ChevronRightIcon
+            size={18}
+            class={`settings-accordion__chev ${openSection === 'backup' ? 'is-open' : ''}`}
+          />
+        </button>
 
-          <div class="field-grid-2">
-            <div class="field-row">
-              <label class="field-label" for="pin-setup-input">
-                {appLockEnabled ? 'New PIN (4–6 digits)' : 'PIN (4–6 digits)'}
-              </label>
-              <input
-                id="pin-setup-input"
-                type="password"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="••••"
-                class="text-input tabular"
-                value={pinInput}
-                onInput={(e) =>
-                  setPinInput(e.currentTarget.value.replace(/\D/g, '').slice(0, 6))
-                }
-              />
-            </div>
-            <div class="field-row">
-              <label class="field-label" for="pin-confirm-input">
-                Confirm PIN
-              </label>
-              <input
-                id="pin-confirm-input"
-                type="password"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="••••"
-                class="text-input tabular"
-                value={pinConfirm}
-                onInput={(e) =>
-                  setPinConfirm(e.currentTarget.value.replace(/\D/g, '').slice(0, 6))
-                }
-              />
-            </div>
-          </div>
+        {openSection === 'backup' && (
+          <div class="settings-accordion__body">
+            {/* Google Sync */}
+            <div class="security-card sync-card">
+              {!originSupported ? (
+                <>
+                  <div class="callout callout--warn" role="status">
+                    <AlertIcon size={16} class="callout__icon" />
+                    <span>Sign-in is not available on this address</span>
+                  </div>
+                  <p class="settings-note" style={{ margin: 0 }}>
+                    Open the main app address to use Google sync.
+                  </p>
+                </>
+              ) : !syncMeta?.enabled ? (
+                <>
+                  <div class="security-card__head">
+                    <span class="list-row__left">
+                      <CloudIcon size={17} />
+                      <strong>Google Drive sync</strong>
+                    </span>
+                  </div>
+                  <p class="field-helper">
+                    Keeps an encrypted copy in your own private Drive space.
+                  </p>
+                  <GoogleSignInButton onClick={onStartGoogleSignIn} busy={syncBusy} />
+                  {syncError && (
+                    <div class="callout callout--warn delete-confirm-box" role="alert">
+                      <span>{syncError}</span>
+                      {syncError === GOOGLE_AUTH_MESSAGES.missingDriveScope && (
+                        <button
+                          type="button"
+                          class="btn btn--primary btn--compact"
+                          disabled={syncBusy}
+                          onClick={onStartGoogleSignIn}
+                        >
+                          Sign in again
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {syncNotice && (
+                    <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+                      {syncNotice}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div class="sync-account-row">
+                    <div class="sync-account-row__info">
+                      <span class="sync-account-row__email">
+                        {syncMeta.email ?? 'Signed in with Google'}
+                      </span>
+                      <span class="sync-account-row__time tabular">
+                        Last synced: {formatSyncTimestamp(syncMeta.lastSyncedAt)}
+                      </span>
+                    </div>
+                    <SyncStatusChip
+                      status={syncStatus}
+                      lastSyncedAt={syncMeta.lastSyncedAt}
+                      onRetry={onSyncNow}
+                      onReconnect={onReconnectGoogle}
+                    />
+                  </div>
 
-          {pinError && (
-            <p class="util-warning util-warning--strong" role="alert">
-              {pinError}
-            </p>
-          )}
-          {pinStatus && (
-            <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
-              {pinStatus}
-            </p>
-          )}
+                  <div class="sync-setting-row">
+                    <span class="list-row__left">
+                      <LockIcon size={16} />
+                      <span>
+                        Encryption: <strong>{syncMeta.encrypted ? 'On' : 'Off'}</strong>
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      class="btn btn--surface btn--compact"
+                      disabled={syncBusy}
+                      onClick={onToggleDriveEncryption}
+                    >
+                      {syncMeta.encrypted ? 'Turn off' : 'Turn on'}
+                    </button>
+                  </div>
 
-          <div class="archived-actions">
-            <button
-              type="button"
-              class="btn btn--primary btn--compact"
-              disabled={pinBusy}
-              onClick={() => void handleSavePin()}
-            >
-              {appLockEnabled ? 'Change PIN' : 'Enable PIN lock'}
-            </button>
-            {appLockEnabled && (
-              <button
-                type="button"
-                class="btn btn--danger btn--compact"
-                onClick={handleRemovePin}
-              >
-                Remove PIN
-              </button>
-            )}
-          </div>
-        </div>
+                  {syncError && (
+                    <div class="callout callout--warn" role="alert">
+                      <AlertIcon size={16} class="callout__icon" />
+                      <span>{syncError}</span>
+                    </div>
+                  )}
+                  {syncNotice && (
+                    <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+                      {syncNotice}
+                    </p>
+                  )}
 
-        <p class="privacy-statement">
-          Your data stays on this phone unless you turn on Google sync. Then it is saved only to
-          your own Google Drive, never to our servers.{' '}
-          <a href="/privacy.html" target="_blank" rel="noopener noreferrer">
-            Privacy policy
-          </a>
-        </p>
-      </section>
-
-      {/* Back up and sync with Google */}
-      <section class="settings-group" aria-labelledby="google-sync-heading">
-        <h2 id="google-sync-heading" class="section-heading">
-          Back up and sync with Google
-        </h2>
-
-        <div class="security-card sync-card">
-          {!originSupported ? (
-            <>
-              <div class="callout callout--warn" role="status">
-                <AlertIcon size={16} class="callout__icon" />
-                <span>Sign-in is not available on this address</span>
-              </div>
-              <p class="settings-note" style={{ margin: 0 }}>
-                Open CardPick on the main app address to connect Google Drive backup and sync. Your
-                local cards and offline features continue to work normally here.
-              </p>
-            </>
-          ) : !syncMeta?.enabled ? (
-            <>
-              <div class="security-card__head">
-                <span class="list-row__left">
-                  <CloudIcon size={17} />
-                  <strong>Sync between devices (optional)</strong>
-                </span>
-              </div>
-              <p class="settings-note" style={{ margin: 0 }}>
-                Saves <code>cardpick-backup.json</code> inside a hidden app folder in your own
-                Google Drive. CardPick runs no servers and never sees your data.
-              </p>
-              <GoogleSignInButton
-                onClick={onStartGoogleSignIn}
-                busy={syncBusy}
-              />
-              {syncError && (
-                <div class="callout callout--warn delete-confirm-box" role="alert">
-                  <span>{syncError}</span>
-                  {syncError === GOOGLE_AUTH_MESSAGES.missingDriveScope && (
+                  <div class="sync-actions-grid">
                     <button
                       type="button"
                       class="btn btn--primary btn--compact"
-                      disabled={syncBusy}
-                      onClick={onStartGoogleSignIn}
+                      disabled={syncBusy || syncStatus === 'syncing'}
+                      onClick={onSyncNow}
                     >
-                      Sign in again
+                      <RefreshIcon
+                        size={15}
+                        class={syncStatus === 'syncing' ? 'sync-spin' : undefined}
+                      />
+                      <span>{syncStatus === 'syncing' ? 'Syncing...' : 'Sync now'}</span>
                     </button>
-                  )}
-                </div>
-              )}
-              {syncNotice && (
-                <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
-                  {syncNotice}
-                </p>
-              )}
-            </>
-          ) : (
-            <>
-              <div class="sync-account-row">
-                <div class="sync-account-row__info">
-                  <span class="sync-account-row__email">
-                    {syncMeta.email ?? 'Signed in with Google'}
-                  </span>
-                  <span class="sync-account-row__time tabular">
-                    Last synced: {formatSyncTimestamp(syncMeta.lastSyncedAt)}
-                  </span>
-                </div>
-                <SyncStatusChip
-                  status={syncStatus}
-                  lastSyncedAt={syncMeta.lastSyncedAt}
-                  onRetry={onSyncNow}
-                  onReconnect={onReconnectGoogle}
-                />
-              </div>
-
-              <div class="sync-setting-row">
-                <span class="list-row__left">
-                  <LockIcon size={16} />
-                  <span>
-                    Encryption: <strong>{syncMeta.encrypted ? 'On (AES-GCM)' : 'Off'}</strong>
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  class="btn btn--surface btn--compact"
-                  disabled={syncBusy}
-                  onClick={onToggleDriveEncryption}
-                >
-                  {syncMeta.encrypted ? 'Turn off' : 'Turn on'}
-                </button>
-              </div>
-
-              {syncError && (
-                <div class="callout callout--warn" role="alert">
-                  <AlertIcon size={16} class="callout__icon" />
-                  <span>{syncError}</span>
-                </div>
-              )}
-
-              {syncNotice && (
-                <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
-                  {syncNotice}
-                </p>
-              )}
-
-              <div class="sync-actions-grid">
-                <button
-                  type="button"
-                  class="btn btn--primary btn--compact"
-                  disabled={syncBusy || syncStatus === 'syncing'}
-                  onClick={onSyncNow}
-                >
-                  <RefreshIcon size={15} class={syncStatus === 'syncing' ? 'sync-spin' : undefined} />
-                  <span>{syncStatus === 'syncing' ? 'Syncing...' : 'Sync now'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="btn btn--surface btn--compact"
-                  disabled={syncBusy}
-                  onClick={onRequestSignOut}
-                >
-                  <span>Sign out</span>
-                </button>
-              </div>
-
-              {hasPreSyncUndo && (
-                <button
-                  type="button"
-                  class="btn btn--surface btn--compact sync-full-btn"
-                  disabled={syncBusy}
-                  onClick={onUndoLastSync}
-                >
-                  <UndoIcon size={15} />
-                  <span>
-                    Undo last sync
-                    {preSyncCreatedAt ? ` (before ${formatSyncTimestamp(preSyncCreatedAt)})` : ''}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                class="sync-danger-link"
-                disabled={syncBusy}
-                onClick={onRequestDeleteDriveBackup}
-              >
-                <TrashIcon size={14} />
-                <span>Delete my Drive backup</span>
-              </button>
-            </>
-          )}
-
-          <p class="sync-privacy-footer">
-            No analytics or tracking.{' '}
-            <a href="/privacy.html" target="_blank" rel="noopener noreferrer">
-              Read Privacy Policy
-            </a>
-          </p>
-        </div>
-      </section>
-
-      {/* Theme */}
-      <section class="settings-group">
-        <h2 class="section-heading">{COPY.settings.themeLabel}</h2>
-        <div class="segmented segmented--full" role="group" aria-label={COPY.settings.themeLabel}>
-          {(['system', 'light', 'dark'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              class={`segmented__btn ${state.theme === mode ? 'is-active' : ''}`}
-              aria-pressed={state.theme === mode}
-              onClick={() => onThemeChange(mode)}
-            >
-              {mode === 'light' && <SunIcon size={15} />}
-              {mode === 'dark' && <MoonIcon size={15} />}
-              <span>
-                {mode === 'system'
-                  ? COPY.settings.themeSystem
-                  : mode === 'light'
-                    ? COPY.settings.themeLight
-                    : COPY.settings.themeDark}
-              </span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Install */}
-      {!isStandalone && (canInstallPrompt || isIos) && (
-        <section class="settings-group">
-          <h2 class="section-heading">{COPY.settings.installTitle}</h2>
-          <div class="list-group">
-            {canInstallPrompt ? (
-              <button type="button" class="list-row" onClick={onInstallClick}>
-                <span class="list-row__label">{COPY.settings.installButton}</span>
-                <DownloadIcon size={17} class="list-row__trailing" />
-              </button>
-            ) : (
-              <div class="list-row list-row--static">
-                <span class="list-row__label">{COPY.settings.iosInstallHint}</span>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* Card data */}
-      <section class="settings-group">
-        <h2 class="section-heading">{COPY.settings.freshnessTitle}</h2>
-        <dl class="list-group kv-list">
-          <div class="list-row list-row--static">
-            <dt>{COPY.settings.versionLabel}</dt>
-            <dd class="tabular">{meta.data_version}</dd>
-          </div>
-          <div class="list-row list-row--static">
-            <dt>{COPY.settings.verifiedLabel}</dt>
-            <dd class="tabular">{meta.last_verified}</dd>
-          </div>
-        </dl>
-      </section>
-
-      {/* Backup & restore */}
-      <section class="settings-group">
-        <h2 class="section-heading">{COPY.settings.backupTitle}</h2>
-
-        <div class="security-card" style={{ marginBottom: '8px' }}>
-          <div class="field-row">
-            <label class="field-label" for="export-passphrase-input">
-              Encryption passphrase (optional)
-            </label>
-            <input
-              id="export-passphrase-input"
-              type="password"
-              placeholder="Leave blank for unencrypted JSON"
-              class="text-input"
-              value={exportPassphrase}
-              onInput={(e) => setExportPassphrase(e.currentTarget.value)}
-            />
-          </div>
-          <p class="settings-note" style={{ margin: 0 }}>
-            If you set a passphrase, your JSON backup is encrypted on this device with AES-GCM. If
-            you forget this passphrase, your backup cannot be recovered.
-          </p>
-        </div>
-
-        <div class="list-group">
-          <button
-            type="button"
-            class="list-row"
-            disabled={cryptoBusy}
-            onClick={() => void handleExportJson()}
-          >
-            <span class="list-row__label">
-              {exportPassphrase.trim()
-                ? 'Export encrypted backup (JSON)'
-                : 'Export all data (JSON)'}
-            </span>
-            <DownloadIcon size={17} class="list-row__trailing" />
-          </button>
-          <button type="button" class="list-row" onClick={handleExportCsv}>
-            <span class="list-row__label">Export transactions (CSV)</span>
-            <DownloadIcon size={17} class="list-row__trailing" />
-          </button>
-          <button type="button" class="list-row" onClick={() => fileRef.current?.click()}>
-            <span class="list-row__label">Import backup (JSON)</span>
-            <UploadIcon size={17} class="list-row__trailing" />
-          </button>
-          <button type="button" class="list-row" onClick={handleCopyUnmatched}>
-            <span class="list-row__label">
-              {COPY.settings.copyUnmatched}
-              {(state.unmatchedSearches?.length ?? 0) > 0
-                ? ` (${state.unmatchedSearches.length})`
-                : ''}
-            </span>
-            <CopyIcon size={17} class="list-row__trailing" />
-          </button>
-        </div>
-
-        {pendingImport && pendingImport.isEncrypted && (
-          <div class="callout callout--warn delete-confirm-box" role="alertdialog">
-            <span>This backup is encrypted. Enter its passphrase to preview and restore.</span>
-            <input
-              id="import-passphrase-input"
-              type="password"
-              placeholder="Backup passphrase"
-              class="text-input"
-              aria-label="Backup passphrase"
-              value={importPassphrase}
-              onInput={(e) => setImportPassphrase(e.currentTarget.value)}
-            />
-            {decryptError && (
-              <p class="util-warning util-warning--strong" role="alert">
-                {decryptError}
-              </p>
-            )}
-            <div class="archived-actions">
-              <button
-                type="button"
-                class="btn btn--primary btn--compact"
-                disabled={cryptoBusy || !importPassphrase}
-                onClick={() => void handleDecryptPending()}
-              >
-                {cryptoBusy ? 'Decrypting...' : 'Decrypt & preview'}
-              </button>
-              <button
-                type="button"
-                class="btn btn--surface btn--compact"
-                onClick={() => {
-                  setPendingImport(null);
-                  setDecryptError(null);
-                  setImportPassphrase('');
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-
-        {pendingImport && !pendingImport.isEncrypted && (
-          <div class="callout callout--warn delete-confirm-box" role="alertdialog">
-            <span>
-              Backup contains {pendingImport.cardsCount} cards, {pendingImport.transactionsCount}{' '}
-              transactions. Replace current data?
-            </span>
-            <div class="archived-actions">
-              <button type="button" class="btn btn--primary btn--compact" onClick={confirmImport}>
-                Replace data
-              </button>
-              <button
-                type="button"
-                class="btn btn--surface btn--compact"
-                onClick={() => setPendingImport(null)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-
-        <label class="sr-only" for="import-backup-file">
-          {COPY.settings.importButton}
-        </label>
-        <input
-          id="import-backup-file"
-          name="importBackup"
-          ref={fileRef}
-          type="file"
-          accept="application/json"
-          class="sr-only"
-          onChange={handleFileChange}
-        />
-        {importStatus && (
-          <p class="settings-note" role="status">
-            {importStatus}
-          </p>
-        )}
-        {unmatchedStatus && (
-          <p class="settings-note" role="status">
-            {unmatchedStatus}
-          </p>
-        )}
-      </section>
-
-      {/* My words (saved custom aliases) */}
-      <section class="settings-group">
-        <h2 class="section-heading">{COPY.settings.myWordsTitle}</h2>
-        {customAliasEntries.length === 0 ? (
-          <p class="settings-note">{COPY.settings.myWordsEmpty}</p>
-        ) : (
-          <div class="list-group">
-            {customAliasEntries.map(([word, catId]) => (
-              <div key={word} class="list-row list-row--static">
-                <div class="my-word-row">
-                  <span class="list-row__label">{toTitleLabel(word)}</span>
-                  <span class="my-word-row__cat">{categoryLabelMap.get(catId) ?? catId}</span>
-                </div>
-                <button
-                  type="button"
-                  class="icon-btn icon-btn--ghost"
-                  aria-label={COPY.settings.removeWord(toTitleLabel(word))}
-                  onClick={() => onDeleteAlias(word)}
-                >
-                  <ClearIcon size={16} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Good to know */}
-      <section class="settings-group" aria-labelledby="improve-cardpick-heading">
-        <h2 id="improve-cardpick-heading" class="section-heading">
-          Help improve CardPick
-        </h2>
-        <div class="security-card sync-card">
-          <div class="list-row list-row--static" style={{ padding: 0, border: 0, background: 'transparent' }}>
-            <span class="list-row__label">Allow sending suggestions</span>
-            <label class="toggle-switch" for="toggle-suggestions-enabled">
-              <span class="sr-only">Allow sending suggestions</span>
-              <input
-                id="toggle-suggestions-enabled"
-                type="checkbox"
-                class="toggle-switch__input"
-                checked={suggestionsState.enabled}
-                onChange={(e) => onToggleSuggestions(e.currentTarget.checked)}
-              />
-              <span class="toggle-switch__track" aria-hidden="true">
-                <span class="toggle-switch__thumb" />
-              </span>
-            </label>
-          </div>
-          <p class="settings-note" style={{ margin: 0 }}>
-            Off by default. Nothing leaves this phone while off. When turned on, only what you
-            explicitly choose to share is sent: unknown words/merchants + category, custom card
-            name and reward rules (never nicknames, last 4 digits, limits, dates, notes or
-            spending), or wrong-rule reports. Max 10 per day.
-          </p>
-
-          {suggestionsState.queue.length > 0 && (
-            <div class="list-group" role="list" aria-label="Queued suggestions">
-              {suggestionsState.queue.map((item) => (
-                <div key={item.id} class="list-row list-row--static" role="listitem">
-                  <div class="my-word-row">
-                    <span class="list-row__label">
-                      <strong>{item.type}</strong>: {item.text}
-                    </span>
-                    <span class="my-word-row__cat">{item.categoryId ?? 'general'}</span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '4px' }}>
-                    {!suggestFormConfigured && (
-                      <button
-                        type="button"
-                        class="icon-btn icon-btn--ghost"
-                        aria-label={`Copy ${item.text}`}
-                        onClick={() => {
-                          void copyTextWithFallback(formatSuggestionCopyText(item)).then((ok) => {
-                            setCopySuggestStatus(ok ? 'Copied suggestion.' : 'Could not copy.');
-                            setTimeout(() => setCopySuggestStatus(null), 2200);
-                          });
-                        }}
-                      >
-                        <CopyIcon size={15} />
-                      </button>
-                    )}
                     <button
                       type="button"
-                      class="icon-btn icon-btn--ghost"
-                      aria-label={`Delete queued suggestion ${item.text}`}
-                      onClick={() => onDeleteSuggestion(item.id)}
+                      class="btn btn--surface btn--compact"
+                      disabled={syncBusy}
+                      onClick={onRequestSignOut}
                     >
-                      <ClearIcon size={16} />
+                      Sign out
                     </button>
                   </div>
-                </div>
-              ))}
+
+                  {hasPreSyncUndo && (
+                    <button
+                      type="button"
+                      class="btn btn--surface btn--compact sync-full-btn"
+                      disabled={syncBusy}
+                      onClick={onUndoLastSync}
+                    >
+                      <UndoIcon size={15} />
+                      <span>
+                        Undo last sync
+                        {preSyncCreatedAt ? ` (before ${formatSyncTimestamp(preSyncCreatedAt)})` : ''}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    class="sync-danger-link"
+                    disabled={syncBusy}
+                    onClick={onRequestDeleteDriveBackup}
+                  >
+                    <TrashIcon size={14} />
+                    <span>Delete my Drive backup</span>
+                  </button>
+                </>
+              )}
             </div>
-          )}
 
-          {suggestionsState.enabled && suggestFormConfigured && (
-            <button
-              type="button"
-              class="btn btn--primary btn--compact"
-              disabled={suggestionsBusy || isOffline || suggestionsState.queue.length === 0}
-              onClick={onSendSuggestionsNow}
-            >
-              {suggestionsBusy
-                ? 'Sending...'
-                : isOffline
-                  ? 'Offline — queued'
-                  : `Send now (${suggestionsState.queue.length})`}
-            </button>
-          )}
+            {/* File Backup & Restore */}
+            <div class="list-group">
+              <button
+                type="button"
+                class="list-row"
+                disabled={cryptoBusy}
+                onClick={() => void handleExportJson()}
+              >
+                <span class="list-row__label">
+                  {exportPassphrase.trim() ? 'Export encrypted backup' : 'Export backup file'}
+                </span>
+                <DownloadIcon size={17} class="list-row__trailing" />
+              </button>
+              <button type="button" class="list-row" onClick={handleExportCsv}>
+                <span class="list-row__label">Export spending spreadsheet</span>
+                <DownloadIcon size={17} class="list-row__trailing" />
+              </button>
+              <button type="button" class="list-row" onClick={() => fileRef.current?.click()}>
+                <span class="list-row__label">Import backup file</span>
+                <UploadIcon size={17} class="list-row__trailing" />
+              </button>
+            </div>
 
-          {!suggestFormConfigured && (
-            <p class="settings-note" style={{ margin: 0 }}>
-              Direct form sending is not configured on this build — you can use &ldquo;Copy
-              suggestion&rdquo; on any report or queued item instead.
-            </p>
-          )}
+            <div class="field-row">
+              <label class="field-label" for="export-passphrase-input">
+                File backup passphrase (optional)
+              </label>
+              <input
+                id="export-passphrase-input"
+                type="password"
+                placeholder="Leave blank for plain backup"
+                class="text-input hint-input"
+                value={exportPassphrase}
+                onInput={(e) => setExportPassphrase(e.currentTarget.value)}
+              />
+            </div>
 
-          {(suggestionsNotice || copySuggestStatus) && (
-            <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
-              {copySuggestStatus ?? suggestionsNotice}
-            </p>
-          )}
-        </div>
+            {pendingImport && pendingImport.isEncrypted && (
+              <div class="callout callout--warn delete-confirm-box" role="alertdialog">
+                <span>Enter passphrase to unlock this backup.</span>
+                <input
+                  id="import-passphrase-input"
+                  type="password"
+                  placeholder="Backup passphrase"
+                  class="text-input"
+                  aria-label="Backup passphrase"
+                  value={importPassphrase}
+                  onInput={(e) => setImportPassphrase(e.currentTarget.value)}
+                />
+                {decryptError && (
+                  <p class="util-warning util-warning--strong" role="alert">
+                    {decryptError}
+                  </p>
+                )}
+                <div class="archived-actions">
+                  <button
+                    type="button"
+                    class="btn btn--primary btn--compact"
+                    disabled={cryptoBusy || !importPassphrase}
+                    onClick={() => void handleDecryptPending()}
+                  >
+                    {cryptoBusy ? 'Decrypting...' : 'Unlock'}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--surface btn--compact"
+                    onClick={() => {
+                      setPendingImport(null);
+                      setDecryptError(null);
+                      setImportPassphrase('');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {pendingImport && !pendingImport.isEncrypted && (
+              <div class="callout callout--warn delete-confirm-box" role="alertdialog">
+                <span>
+                  Backup has {pendingImport.cardsCount} cards and {pendingImport.transactionsCount}{' '}
+                  transactions. Replace current data?
+                </span>
+                <div class="archived-actions">
+                  <button type="button" class="btn btn--primary btn--compact" onClick={confirmImport}>
+                    Replace data
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--surface btn--compact"
+                    onClick={() => setPendingImport(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <label class="sr-only" for="import-backup-file">
+              Import backup file
+            </label>
+            <input
+              id="import-backup-file"
+              name="importBackup"
+              ref={fileRef}
+              type="file"
+              accept="application/json"
+              class="sr-only"
+              onChange={handleFileChange}
+            />
+            {importStatus && (
+              <p class="settings-note" role="status" style={{ margin: 0 }}>
+                {importStatus}
+              </p>
+            )}
+          </div>
+        )}
       </section>
 
-      {/* Good to know */}
-      <section class="settings-group">
-        <div class="list-group">
-          <button
-            type="button"
-            class="list-row"
-            onClick={() => {
-              setWhatsNewOpen(true);
-              onMarkChangelogSeen();
-            }}
-          >
-            <span class="list-row__left">
-              <InfoIcon size={17} />
-              <span>What&apos;s new</span>
+      {/* 2. Privacy and security (collapsed) */}
+      <section class="settings-accordion">
+        <button
+          type="button"
+          class="settings-accordion__head"
+          aria-expanded={openSection === 'privacy'}
+          onClick={() => toggleSection('privacy')}
+        >
+          <span class="settings-accordion__title-wrap">
+            <strong>Privacy and security</strong>
+            <span class="field-helper">
+              {appLockEnabled ? 'PIN lock on' : 'Hide numbers & optional PIN lock'}
+            </span>
+          </span>
+          <ChevronRightIcon
+            size={18}
+            class={`settings-accordion__chev ${openSection === 'privacy' ? 'is-open' : ''}`}
+          />
+        </button>
+
+        {openSection === 'privacy' && (
+          <div class="settings-accordion__body">
+            <div class="list-group">
+              <div class="list-row">
+                <span class="list-row__left">
+                  <EyeOffIcon size={17} />
+                  <span>Privacy mode (hide ₹ &amp; last 4)</span>
+                </span>
+                <label class="toggle-switch" for="toggle-privacy-mode">
+                  <span class="sr-only">Hide amounts and last 4 digits</span>
+                  <input
+                    id="toggle-privacy-mode"
+                    type="checkbox"
+                    class="toggle-switch__input"
+                    checked={Boolean(state.privacyMode)}
+                    onChange={(e) => onTogglePrivacyMode(e.currentTarget.checked)}
+                  />
+                  <span class="toggle-switch__track" aria-hidden="true">
+                    <span class="toggle-switch__thumb" />
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="security-card">
+              <div class="security-card__head">
+                <span class="list-row__left">
+                  <LockIcon size={17} />
+                  <strong>{appLockEnabled ? 'App lock enabled' : 'App lock'}</strong>
+                </span>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {appLockEnabled && (
+                    <button type="button" class="btn btn--surface btn--compact" onClick={onLockNow}>
+                      Lock
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    class="btn btn--primary btn--compact"
+                    onClick={() => setPinFormOpen((p) => !p)}
+                  >
+                    {pinFormOpen ? 'Close' : appLockEnabled ? 'Change PIN' : 'Set up PIN'}
+                  </button>
+                </div>
+              </div>
+              <p class="field-helper">Auto-locks after 1 minute in the background.</p>
+
+              {pinFormOpen && (
+                <div class="form-stack">
+                  <div class="field-grid-2">
+                    <div class="field-row">
+                      <label class="field-label" for="pin-setup-input">
+                        PIN (4–6 digits)
+                      </label>
+                      <input
+                        id="pin-setup-input"
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="••••"
+                        class="text-input tabular"
+                        value={pinInput}
+                        onInput={(e) =>
+                          setPinInput(e.currentTarget.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                      />
+                    </div>
+                    <div class="field-row">
+                      <label class="field-label" for="pin-confirm-input">
+                        Confirm PIN
+                      </label>
+                      <input
+                        id="pin-confirm-input"
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="••••"
+                        class="text-input tabular"
+                        value={pinConfirm}
+                        onInput={(e) =>
+                          setPinConfirm(e.currentTarget.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                      />
+                    </div>
+                  </div>
+                  {pinError && (
+                    <p class="util-warning util-warning--strong" role="alert">
+                      {pinError}
+                    </p>
+                  )}
+                  <div class="archived-actions">
+                    <button
+                      type="button"
+                      class="btn btn--primary btn--compact"
+                      disabled={pinBusy}
+                      onClick={() => void handleSavePin()}
+                    >
+                      Save PIN
+                    </button>
+                    {appLockEnabled && (
+                      <button
+                        type="button"
+                        class="btn btn--danger btn--compact"
+                        onClick={handleRemovePin}
+                      >
+                        Remove PIN
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {pinStatus && (
+                <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+                  {pinStatus}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 3. Appearance (collapsed) */}
+      <section class="settings-accordion">
+        <button
+          type="button"
+          class="settings-accordion__head"
+          aria-expanded={openSection === 'appearance'}
+          onClick={() => toggleSection('appearance')}
+        >
+          <span class="settings-accordion__title-wrap">
+            <strong>Appearance</strong>
+            <span class="field-helper">
+              Theme: {state.theme === 'system' ? 'System' : state.theme === 'light' ? 'Light' : 'Dark'}
+            </span>
+          </span>
+          <ChevronRightIcon
+            size={18}
+            class={`settings-accordion__chev ${openSection === 'appearance' ? 'is-open' : ''}`}
+          />
+        </button>
+
+        {openSection === 'appearance' && (
+          <div class="settings-accordion__body">
+            <div class="segmented segmented--full" role="group" aria-label={COPY.settings.themeLabel}>
+              {(['system', 'light', 'dark'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  class={`segmented__btn ${state.theme === mode ? 'is-active' : ''}`}
+                  aria-pressed={state.theme === mode}
+                  onClick={() => onThemeChange(mode)}
+                >
+                  {mode === 'light' && <SunIcon size={15} />}
+                  {mode === 'dark' && <MoonIcon size={15} />}
+                  <span>
+                    {mode === 'system'
+                      ? COPY.settings.themeSystem
+                      : mode === 'light'
+                        ? COPY.settings.themeLight
+                        : COPY.settings.themeDark}
+                  </span>
+                </button>
+              ))}
+            </div>
+            {!isStandalone && (canInstallPrompt || isIos) && (
+              <div class="list-group">
+                {canInstallPrompt ? (
+                  <button type="button" class="list-row" onClick={onInstallClick}>
+                    <span class="list-row__label">{COPY.settings.installButton}</span>
+                    <DownloadIcon size={17} class="list-row__trailing" />
+                  </button>
+                ) : (
+                  <div class="list-row list-row--static">
+                    <span class="list-row__label">{COPY.settings.iosInstallHint}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 4. Help and data (collapsed) */}
+      <section class="settings-accordion">
+        <button
+          type="button"
+          class="settings-accordion__head"
+          aria-expanded={openSection === 'help'}
+          onClick={() => toggleSection('help')}
+        >
+          <span class="settings-accordion__title-wrap">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+              <strong>Help and data</strong>
               {hasUnseenWhatsNew && (
                 <span class="unseen-dot" aria-label="New updates available" />
               )}
             </span>
-            <ChevronRightIcon size={17} class="list-row__trailing" />
-          </button>
-          <button
-            type="button"
-            class="list-row"
-            onClick={() => {
-              const report = buildDiagnosticsReport({
-                appVersion: '1.0.0',
-                cardsDataVersion: meta.data_version,
-                searchDataVersion: meta.data_version,
-                displayMode: isStandalone ? 'installed' : 'browser',
-                storagePersistStatus,
-                cardsCount: userCards.filter((c) => !c.archivedAt).length,
-                transactionsCount: transactions.length,
-                syncStatus,
-              });
-              void copyTextWithFallback(report).then((ok) => {
-                setDiagStatus(
-                  ok ? 'Copied diagnostics (no personal data included).' : 'Could not copy.'
-                );
-                setTimeout(() => setDiagStatus(null), 2600);
-              });
-            }}
-          >
-            <span class="list-row__left">
-              <CopyIcon size={17} />
-              <span>Copy diagnostics</span>
-            </span>
-            <ChevronRightIcon size={17} class="list-row__trailing" />
-          </button>
-          <button type="button" class="list-row" onClick={onOpenRules}>
-            <span class="list-row__left">
-              <InfoIcon size={17} />
-              <span>{COPY.settings.goodToKnowButton}</span>
-            </span>
-            <ChevronRightIcon size={17} class="list-row__trailing" />
-          </button>
-        </div>
-        {diagStatus && (
-          <p class="settings-note" role="status" style={{ color: 'var(--ok-text)' }}>
-            {diagStatus}
-          </p>
+            <span class="field-helper">Updates, saved words, suggestions &amp; diagnostics</span>
+          </span>
+          <ChevronRightIcon
+            size={18}
+            class={`settings-accordion__chev ${openSection === 'help' ? 'is-open' : ''}`}
+          />
+        </button>
+
+        {openSection === 'help' && (
+          <div class="settings-accordion__body">
+            <div class="list-group">
+              <button
+                type="button"
+                class="list-row"
+                onClick={() => {
+                  setWhatsNewOpen(true);
+                  onMarkChangelogSeen();
+                }}
+              >
+                <span class="list-row__left">
+                  <InfoIcon size={17} />
+                  <span>What&apos;s new</span>
+                  {hasUnseenWhatsNew && (
+                    <span class="unseen-dot" aria-label="New updates available" />
+                  )}
+                </span>
+                <ChevronRightIcon size={17} class="list-row__trailing" />
+              </button>
+              <button type="button" class="list-row" onClick={handleCopyUnmatched}>
+                <span class="list-row__label">
+                  Copy unmatched searches
+                  {(state.unmatchedSearches?.length ?? 0) > 0
+                    ? ` (${state.unmatchedSearches.length})`
+                    : ''}
+                </span>
+                <CopyIcon size={17} class="list-row__trailing" />
+              </button>
+              <button
+                type="button"
+                class="list-row"
+                onClick={() => {
+                  const report = buildDiagnosticsReport({
+                    appVersion: '1.0.0',
+                    cardsDataVersion: meta.data_version,
+                    searchDataVersion: meta.data_version,
+                    displayMode: isStandalone ? 'installed' : 'browser',
+                    storagePersistStatus,
+                    cardsCount: userCards.filter((c) => !c.archivedAt).length,
+                    transactionsCount: transactions.length,
+                    syncStatus,
+                  });
+                  void copyTextWithFallback(report).then((ok) => {
+                    setDiagStatus(
+                      ok ? 'Copied diagnostics (no personal data).' : 'Could not copy.'
+                    );
+                    setTimeout(() => setDiagStatus(null), 2600);
+                  });
+                }}
+              >
+                <span class="list-row__left">
+                  <CopyIcon size={17} />
+                  <span>Copy diagnostics</span>
+                </span>
+                <ChevronRightIcon size={17} class="list-row__trailing" />
+              </button>
+              <button type="button" class="list-row" onClick={onOpenRules}>
+                <span class="list-row__left">
+                  <InfoIcon size={17} />
+                  <span>{COPY.settings.goodToKnowButton}</span>
+                </span>
+                <ChevronRightIcon size={17} class="list-row__trailing" />
+              </button>
+              <a
+                href="/privacy.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="list-row"
+                style={{ textDecoration: 'none', color: 'inherit' }}
+              >
+                <span class="list-row__label">Privacy policy</span>
+                <ChevronRightIcon size={17} class="list-row__trailing" />
+              </a>
+              <div class="list-row list-row--static">
+                <span class="list-row__label">About CardPick</span>
+                <span class="field-helper tabular">
+                  v1.0.0 · Data {meta.data_version} · Checked {meta.last_verified}
+                </span>
+              </div>
+            </div>
+
+            {unmatchedStatus && (
+              <p class="settings-note" role="status" style={{ margin: 0 }}>
+                {unmatchedStatus}
+              </p>
+            )}
+            {diagStatus && (
+              <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+                {diagStatus}
+              </p>
+            )}
+
+            {/* Words I taught CardPick */}
+            <div class="security-card">
+              <strong>Words I taught CardPick</strong>
+              {customAliasEntries.length === 0 ? (
+                <p class="field-helper">Words you pick for unknown shops appear here.</p>
+              ) : (
+                <div class="list-group">
+                  {customAliasEntries.map(([word, catId]) => (
+                    <div key={word} class="list-row list-row--static">
+                      <div class="my-word-row">
+                        <span class="list-row__label">{toTitleLabel(word)}</span>
+                        <span class="my-word-row__cat">{categoryLabelMap.get(catId) ?? catId}</span>
+                      </div>
+                      <button
+                        type="button"
+                        class="icon-btn icon-btn--ghost"
+                        aria-label={COPY.settings.removeWord(toTitleLabel(word))}
+                        onClick={() => onDeleteAlias(word)}
+                      >
+                        <ClearIcon size={16} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Help improve CardPick */}
+            <div class="security-card sync-card">
+              <div class="list-row list-row--static" style={{ padding: 0, border: 0, background: 'transparent' }}>
+                <span class="list-row__label">Allow sending suggestions</span>
+                <label class="toggle-switch" for="toggle-suggestions-enabled">
+                  <span class="sr-only">Allow sending suggestions</span>
+                  <input
+                    id="toggle-suggestions-enabled"
+                    type="checkbox"
+                    class="toggle-switch__input"
+                    checked={suggestionsState.enabled}
+                    onChange={(e) => onToggleSuggestions(e.currentTarget.checked)}
+                  />
+                  <span class="toggle-switch__track" aria-hidden="true">
+                    <span class="toggle-switch__thumb" />
+                  </span>
+                </label>
+              </div>
+              <p class="field-helper">
+                Off by default. Shares only what you choose to send, never personal details. Max 10
+                per day.
+              </p>
+
+              {suggestionsState.queue.length > 0 && (
+                <div class="list-group" role="list" aria-label="Queued suggestions">
+                  {suggestionsState.queue.map((item) => (
+                    <div key={item.id} class="list-row list-row--static" role="listitem">
+                      <div class="my-word-row">
+                        <span class="list-row__label">
+                          <strong>{item.type}</strong>: {item.text}
+                        </span>
+                        <span class="my-word-row__cat">{item.categoryId ?? 'general'}</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        {!suggestFormConfigured && (
+                          <button
+                            type="button"
+                            class="icon-btn icon-btn--ghost"
+                            aria-label={`Copy ${item.text}`}
+                            onClick={() => {
+                              void copyTextWithFallback(formatSuggestionCopyText(item)).then((ok) => {
+                                setCopySuggestStatus(ok ? 'Copied suggestion.' : 'Could not copy.');
+                                setTimeout(() => setCopySuggestStatus(null), 2200);
+                              });
+                            }}
+                          >
+                            <CopyIcon size={15} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          class="icon-btn icon-btn--ghost"
+                          aria-label={`Delete queued suggestion ${item.text}`}
+                          onClick={() => onDeleteSuggestion(item.id)}
+                        >
+                          <ClearIcon size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {suggestionsState.enabled && suggestFormConfigured && (
+                <button
+                  type="button"
+                  class="btn btn--primary btn--compact"
+                  disabled={suggestionsBusy || isOffline || suggestionsState.queue.length === 0}
+                  onClick={onSendSuggestionsNow}
+                >
+                  {suggestionsBusy
+                    ? 'Sending...'
+                    : isOffline
+                      ? 'Offline — queued'
+                      : `Send now (${suggestionsState.queue.length})`}
+                </button>
+              )}
+
+              {(suggestionsNotice || copySuggestStatus) && (
+                <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+                  {copySuggestStatus ?? suggestionsNotice}
+                </p>
+              )}
+            </div>
+          </div>
         )}
       </section>
 
@@ -1091,8 +1154,6 @@ export function SettingsView({
           </ul>
         )}
       </BottomSheet>
-
-      <p class="privacy-line">{COPY.settings.privacyLine}</p>
 
       <BottomSheet
         open={rulesOpen}
