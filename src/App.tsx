@@ -216,6 +216,7 @@ export function App() {
   const [demoTransactions, setDemoTransactions] = useState<Transaction[]>([]);
   const [changelogEntries, setChangelogEntries] = useState<ChangelogEntry[]>([]);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [addCardInitialTab, setAddCardInitialTab] = useState<'catalog' | 'custom'>('catalog');
   const [searchData, setSearchData] = useState<SearchData | undefined>(undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [state, setState] = useState<PersistedState | null>(null);
@@ -2073,6 +2074,7 @@ export function App() {
             <HomeView
               data={data}
               userCards={activeCards}
+              transactionsCount={activeTransactions.length}
               insightsSummary={insightsSummary}
               showBackupReminder={
                 !demoMode &&
@@ -2081,6 +2083,18 @@ export function App() {
                   activeCards,
                   state.lastBackupAt
                 )
+              }
+              showSetupChecklist={
+                !demoMode &&
+                !state.setupChecklistDismissed &&
+                !(
+                  activeCards.filter((c) => !c.archivedAt).length > 0 &&
+                  activeCards.some((c) => !c.archivedAt && c.limit > 0 && Boolean(c.billingDay)) &&
+                  activeTransactions.length > 0
+                )
+              }
+              showCoachMarks={
+                !demoMode && !onboardingOpen && !state.homeCoachMarksDone
               }
               privacyMode={Boolean(state.privacyMode)}
               enabledCards={enabledCardsMap}
@@ -2091,6 +2105,16 @@ export function App() {
               recents={state.recents}
               showInstallHint={showHomeInstallHint}
               isIos={isIos}
+              onOpenLogSpend={() => {
+                setLogInitial(null);
+                openOverlay('log-tx');
+              }}
+              onDismissSetupChecklist={() =>
+                updateStateRaw((prev) => ({ ...prev, setupChecklistDismissed: true }))
+              }
+              onDismissCoachMarks={() =>
+                updateStateRaw((prev) => ({ ...prev, homeCoachMarksDone: true }))
+              }
               onTryDemo={!demoMode ? enterDemoMode : undefined}
               onSelectQuick={(pick) => {
                 const found = findDestinationByQuery(
@@ -2617,9 +2641,13 @@ export function App() {
         <>
           <AddCardSheet
             open={route.overlay === 'add-card'}
+            initialTab={addCardInitialTab}
             catalogData={catalogData}
             existingCards={userCards}
-            onClose={closeOverlayOrGoBack}
+            onClose={() => {
+              setAddCardInitialTab('catalog');
+              closeOverlayOrGoBack();
+            }}
             onAddCard={(newCard) => {
               const stamped = { ...newCard, updatedAt: Date.now() };
               const nextCards = [...userCardsRef.current, stamped];
@@ -2653,8 +2681,17 @@ export function App() {
             userCards={userCards}
             transactions={transactions}
             capAdjustments={capAdjustments}
+            lastCardByMerchant={state.lastCardByMerchant}
             onClose={closeOverlayOrGoBack}
             onSave={(tx) => {
+              if (demoMode) {
+                setDemoTransactions((prev) => {
+                  const idx = prev.findIndex((t) => t.id === tx.id);
+                  if (idx >= 0) return prev.map((t) => (t.id === tx.id ? tx : t));
+                  return [...prev, tx];
+                });
+                return;
+              }
               const stamped = { ...tx, updatedAt: Date.now() };
               const cur = transactionsRef.current;
               const idx = cur.findIndex((t) => t.id === stamped.id);
@@ -2668,6 +2705,16 @@ export function App() {
               setTransactions(nextTx);
               setTombstones(nextTombs);
               void putTransaction(stamped);
+              const mKey = stamped.merchant.trim().toLowerCase();
+              if (mKey) {
+                updateStateRaw((prev) => ({
+                  ...prev,
+                  lastCardByMerchant: {
+                    ...(prev.lastCardByMerchant ?? {}),
+                    [mKey]: stamped.cardId,
+                  },
+                }));
+              }
               scheduleDebouncedSyncPush();
             }}
             onDelete={(tx) => {
@@ -2703,8 +2750,29 @@ export function App() {
             catalogData={catalogData}
             onOpenCustomBuilder={() => {
               setOnboardingOpen(false);
+              setAddCardInitialTab('custom');
               updateState((prev) => ({ ...prev, onboardingDone: true }));
               openOverlay('add-card');
+            }}
+            onRequestAddCard={() => {
+              setOnboardingOpen(false);
+              updateState((prev) => ({ ...prev, onboardingDone: true }));
+              setPendingCardShare({
+                id: 'req_new',
+                catalogId: null,
+                nickname: '',
+                short: '',
+                issuer: '',
+                network: 'Visa',
+                form: 'physical',
+                theme: { from: '#12263a', to: '#1e6091', accent: '#3df2a6' },
+                limit: 0,
+                annualFee: 0,
+                supports: ['online', 'swipe'],
+                active: true,
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+              });
             }}
             onComplete={(initialCards) => {
               userCardsRef.current = initialCards;

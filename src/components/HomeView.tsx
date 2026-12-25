@@ -39,8 +39,11 @@ const QUICK_PICKS: QuickPick[] = [
 interface HomeViewProps {
   data: CardsData;
   userCards?: UserCard[];
+  transactionsCount?: number;
   insightsSummary?: InsightsSummary;
   showBackupReminder?: boolean;
+  showSetupChecklist?: boolean;
+  showCoachMarks?: boolean;
   privacyMode?: boolean;
   enabledCards: Record<string, boolean>;
   activeCapUsage: Record<string, number>;
@@ -54,6 +57,9 @@ interface HomeViewProps {
   onSelectSaved: (item: SavedDestination) => void;
   onOpenCardDetails: (card: CardDef) => void;
   onOpenAddCard?: () => void;
+  onOpenLogSpend?: () => void;
+  onDismissSetupChecklist?: () => void;
+  onDismissCoachMarks?: () => void;
   onTryDemo?: () => void;
   onOpenInsights?: () => void;
   onOpenSettings?: () => void;
@@ -65,8 +71,11 @@ interface HomeViewProps {
 export function HomeView({
   data,
   userCards,
+  transactionsCount = 0,
   insightsSummary,
   showBackupReminder = false,
+  showSetupChecklist = false,
+  showCoachMarks = false,
   privacyMode = false,
   enabledCards,
   activeCapUsage,
@@ -80,6 +89,9 @@ export function HomeView({
   onSelectSaved,
   onOpenCardDetails,
   onOpenAddCard,
+  onOpenLogSpend,
+  onDismissSetupChecklist,
+  onDismissCoachMarks,
   onTryDemo,
   onOpenInsights,
   onOpenSettings,
@@ -220,6 +232,132 @@ export function HomeView({
             <ChevronRightIcon size={16} />
           </button>
         )
+      )}
+
+      {showSetupChecklist && (
+        (() => {
+          const activeCards = (userCards ?? []).filter((c) => !c.archivedAt);
+          const hasCard = activeCards.length > 0;
+          const hasLimitAndStmt = activeCards.some((c) => c.limit > 0 && Boolean(c.billingDay));
+          const hasSpend = transactionsCount > 0;
+          const doneCount = [hasCard, hasLimitAndStmt, hasSpend].filter(Boolean).length;
+          const allDone = doneCount === 3;
+          const pct = Math.round((doneCount / 3) * 100);
+          const r = 14;
+          const circ = 2 * Math.PI * r;
+          const dashOffset = circ - (pct / 100) * circ;
+
+          return (
+            <section class="setup-checklist-card" aria-label="Setup checklist">
+              <div class="setup-checklist__head">
+                <div class="setup-checklist__title-wrap">
+                  <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+                    <circle cx="18" cy="18" r={r} fill="none" stroke="var(--raised)" stroke-width="3.5" />
+                    <circle
+                      cx="18"
+                      cy="18"
+                      r={r}
+                      fill="none"
+                      stroke="var(--signal)"
+                      stroke-width="3.5"
+                      stroke-linecap="round"
+                      stroke-dasharray={String(circ)}
+                      stroke-dashoffset={String(dashOffset)}
+                      transform="rotate(-90 18 18)"
+                    />
+                    <text
+                      x="18"
+                      y="22"
+                      text-anchor="middle"
+                      font-size="10"
+                      font-weight="700"
+                      fill="var(--text)"
+                    >
+                      {doneCount}/3
+                    </text>
+                  </svg>
+                  <div>
+                    <strong class="setup-checklist__title">
+                      {allDone ? 'All set!' : 'Finish setting up'}
+                    </strong>
+                    <p class="field-helper">
+                      {allDone
+                        ? 'Your wallet, billing cycle, and tracking are ready.'
+                        : 'Three quick steps to get accurate advice.'}
+                    </p>
+                  </div>
+                </div>
+                {onDismissSetupChecklist && (
+                  <button
+                    type="button"
+                    class="icon-btn icon-btn--ghost"
+                    aria-label="Dismiss setup checklist"
+                    onClick={onDismissSetupChecklist}
+                  >
+                    <ClearIcon size={16} />
+                  </button>
+                )}
+              </div>
+              {!allDone && (
+                <div class="setup-checklist__items">
+                  <button
+                    type="button"
+                    class={`setup-check-item ${hasCard ? 'is-done' : ''}`}
+                    onClick={onOpenAddCard}
+                  >
+                    <span>{hasCard ? '✓' : '1'}</span>
+                    <span>Add a card</span>
+                  </button>
+                  <button
+                    type="button"
+                    class={`setup-check-item ${hasLimitAndStmt ? 'is-done' : ''}`}
+                    onClick={() => {
+                      if (activeCards[0]) {
+                        const rCard = data.cards.find((c) => c.id === activeCards[0].id);
+                        if (rCard) onOpenCardDetails(rCard);
+                      } else {
+                        onOpenAddCard?.();
+                      }
+                    }}
+                  >
+                    <span>{hasLimitAndStmt ? '✓' : '2'}</span>
+                    <span>Set a limit and statement date</span>
+                  </button>
+                  <button
+                    type="button"
+                    class={`setup-check-item ${hasSpend ? 'is-done' : ''}`}
+                    onClick={onOpenLogSpend}
+                  >
+                    <span>{hasSpend ? '✓' : '3'}</span>
+                    <span>Log your first spend</span>
+                  </button>
+                </div>
+              )}
+            </section>
+          );
+        })()
+      )}
+
+      {showCoachMarks && (
+        <div class="coach-marks-card" role="region" aria-label="Quick tips">
+          <div class="setup-checklist__head">
+            <strong>Quick tour</strong>
+            {onDismissCoachMarks && (
+              <button
+                type="button"
+                class="text-btn"
+                onClick={onDismissCoachMarks}
+              >
+                Got it
+              </button>
+            )}
+          </div>
+          <ol class="coach-marks-list">
+            <li><strong>Search bar below:</strong> type any shop, app, or item.</li>
+            <li><strong>Result card:</strong> see the winning card, rate, and warnings.</li>
+            <li><strong>+ button above:</strong> log a spend in seconds.</li>
+          </ol>
+        </div>
       )}
 
       {savedPills.length > 0 && (

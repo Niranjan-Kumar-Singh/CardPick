@@ -31,6 +31,7 @@ interface LogTransactionSheetProps {
   userCards: UserCard[];
   transactions: Transaction[];
   capAdjustments: CapAdjustmentEntry[];
+  lastCardByMerchant?: Record<string, string>;
   onClose: () => void;
   onSave: (tx: Transaction) => void;
   onDelete?: (tx: Transaction) => void;
@@ -44,12 +45,25 @@ export function LogTransactionSheet({
   userCards,
   transactions,
   capAdjustments,
+  lastCardByMerchant = {},
   onClose,
   onSave,
   onDelete,
 }: LogTransactionSheetProps) {
   const activeWalletCards = useMemo(() => userCards.filter((c) => !c.archivedAt), [userCards]);
   const todayYmd = getTodayYmdIST();
+
+  // Order cards most-recently-used first
+  const orderedCards = useMemo(() => {
+    const lastUsed = new Map<string, number>();
+    for (const tx of transactions) {
+      const prev = lastUsed.get(tx.cardId) ?? 0;
+      if (tx.createdAt > prev) lastUsed.set(tx.cardId, tx.createdAt);
+    }
+    return [...activeWalletCards].sort(
+      (a, b) => (lastUsed.get(b.id) ?? 0) - (lastUsed.get(a.id) ?? 0)
+    );
+  }, [activeWalletCards, transactions]);
 
   const [type, setType] = useState<TransactionType>('spend');
   const [cardId, setCardId] = useState('');
@@ -60,10 +74,15 @@ export function LogTransactionSheet({
   const [channel, setChannel] = useState<Channel>('online');
   const [note, setNote] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [savedFeedback, setSavedFeedback] = useState<{
+    tx: Transaction;
+    cardName: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setErrorMsg(null);
+    setSavedFeedback(null);
     if (initial?.editingTx) {
       const tx = initial.editingTx;
       setType(tx.type);
@@ -77,17 +96,23 @@ export function LogTransactionSheet({
       return;
     }
 
+    const initialMerchantKey = (initial?.merchant ?? '').trim().toLowerCase();
+    const rememberedCard =
+      initialMerchantKey && lastCardByMerchant[initialMerchantKey]
+        ? activeWalletCards.find((c) => c.id === lastCardByMerchant[initialMerchantKey])?.id
+        : undefined;
+
     setType('spend');
-    setCardId(initial?.cardId ?? activeWalletCards[0]?.id ?? '');
+    setCardId(initial?.cardId ?? rememberedCard ?? orderedCards[0]?.id ?? '');
     setAmountText(initial?.amountRupees ?? '');
     setDateYmd(todayYmd);
     setMerchant(initial?.merchant ?? '');
     setCategoryId(initial?.categoryId ?? 'shopping');
     setChannel(initial?.channel ?? 'online');
     setNote('');
-  }, [open, initial, activeWalletCards, todayYmd]);
+  }, [open, initial, activeWalletCards, orderedCards, lastCardByMerchant, todayYmd]);
 
-  const parsedRupees = Number(amountText);
+  const parsedRupees = Number(String(amountText).replace(/,/g, ''));
   const amountPaise =
     Number.isFinite(parsedRupees) && parsedRupees > 0 ? rupeesToPaise(parsedRupees) : 0;
 
@@ -126,6 +151,16 @@ export function LogTransactionSheet({
     initial?.editingTx?.id,
   ]);
 
+  const handleMerchantChange = (val: string) => {
+    setMerchant(val);
+    if (!initial?.editingTx && !initial?.cardId) {
+      const remembered = lastCardByMerchant[val.trim().toLowerCase()];
+      if (remembered && activeWalletCards.some((c) => c.id === remembered)) {
+        setCardId(remembered);
+      }
+    }
+  };
+
   const handleSubmit = (e: Event) => {
     e.preventDefault();
     if (!cardId) {
@@ -143,12 +178,14 @@ export function LogTransactionSheet({
 
     const now = Date.now();
     const tx: Transaction = {
-      id: initial?.editingTx?.id ?? `tx_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      id:
+        initial?.editingTx?.id ??
+        `tx_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       cardId,
       type,
       amount: amountPaise,
       date: dateYmd,
-      merchant: merchant.trim() || (type === 'payment' ? 'Bill payment' : runtimeData.categories.find((c) => c.id === categoryId)?.label ?? 'Spend'),
+      merchant: merchant.trim() || (type === 'payment' ? 'Bill payment' : 'Quick spend'),
       categoryId,
       note: note.trim(),
       channel,
@@ -159,190 +196,240 @@ export function LogTransactionSheet({
       updatedAt: now,
     };
 
-    triggerHaptic(8);
+    const cardLabel =
+      activeWalletCards.find((c) => c.id === cardId)?.short ||
+      activeWalletCards.find((c) => c.id === cardId)?.nickname ||
+      'card';
+
     onSave(tx);
-    onClose();
+    triggerHaptic(8);
+    if (initial?.editingTx) {
+      onClose();
+    } else {
+      setSavedFeedback({ tx, cardName: cardLabel });
+    }
   };
 
-  const title = initial?.editingTx ? 'Edit entry' : 'Log transaction';
+  const isEditing = Boolean(initial?.editingTx);
 
   return (
-    <BottomSheet open={open} title={title} onClose={onClose}>
-      <form class="form-stack" onSubmit={handleSubmit}>
-        <div class="segmented segmented--full" role="group" aria-label="Entry type">
-          {(['spend', 'payment', 'refund'] as const).map((t) => (
+    <BottomSheet
+      open={open}
+      title={isEditing ? 'Edit transaction' : savedFeedback ? 'Logged' : 'Quick log'}
+      onClose={onClose}
+    >
+      {savedFeedback ? (
+        <div class="quick-log-done">
+          <p class="quick-log-done__title tabular">
+            Logged {formatPaise(savedFeedback.tx.amount)} on {savedFeedback.cardName}
+          </p>
+          <p class="settings-note" style={{ margin: 0 }}>
+            {savedFeedback.tx.merchant} · {savedFeedback.tx.date}
+          </p>
+          <div class="quick-log-done__actions">
+            {onDelete && (
+              <button
+                type="button"
+                class="btn btn--surface"
+                onClick={() => {
+                  onDelete(savedFeedback.tx);
+                  onClose();
+                }}
+              >
+                Undo
+              </button>
+            )}
             <button
-              key={t}
               type="button"
-              class={`segmented__btn ${type === t ? 'is-active' : ''}`}
-              aria-pressed={type === t}
-              onClick={() => setType(t)}
+              class="btn btn--surface"
+              onClick={() => {
+                setSavedFeedback(null);
+                setAmountText('');
+                setMerchant('');
+                setNote('');
+              }}
             >
-              {t === 'spend' ? 'Spend' : t === 'payment' ? 'Payment' : 'Refund'}
+              Add another
             </button>
-          ))}
+            <button type="button" class="btn btn--primary" onClick={onClose}>
+              Done
+            </button>
+          </div>
         </div>
+      ) : (
+        <form class="form-stack" onSubmit={handleSubmit}>
+          <div class="segmented segmented--full" role="group" aria-label="Transaction type">
+            {(['spend', 'payment', 'refund'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                class={`segmented__btn ${type === t ? 'is-active' : ''}`}
+                aria-pressed={type === t}
+                onClick={() => setType(t)}
+              >
+                {t === 'spend' ? 'Spend' : t === 'payment' ? 'Bill payment' : 'Refund'}
+              </button>
+            ))}
+          </div>
 
-        <div class="field-grid-2">
           <div class="field-row">
-            <label class="field-label" for="tx-amount-input">
+            <label class="field-label" for="tx-amount">
               Amount (₹)
             </label>
             <input
-              id="tx-amount-input"
-              class="text-input tabular"
+              id="tx-amount"
+              class="text-input tabular quick-log-amount"
               type="number"
-              step="0.01"
-              min="0.01"
               inputMode="decimal"
-              placeholder="600"
+              min={0}
+              step="any"
+              placeholder="e.g. 500"
               value={amountText}
               onInput={(e) => setAmountText(e.currentTarget.value)}
             />
           </div>
 
           <div class="field-row">
-            <label class="field-label" for="tx-date-input">
-              Date
-            </label>
-            <input
-              id="tx-date-input"
-              class="text-input tabular"
-              type="date"
-              max={todayYmd}
-              value={dateYmd}
-              onInput={(e) => setDateYmd(e.currentTarget.value)}
-            />
-          </div>
-        </div>
-
-        <div class="field-row">
-          <label class="field-label" for="tx-card-select">
-            Card
-          </label>
-          <select
-            id="tx-card-select"
-            class="text-input"
-            value={cardId}
-            onChange={(e) => setCardId(e.currentTarget.value)}
-          >
-            {activeWalletCards.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nickname}
-                {c.last4 ? ` (${maskLast4(c.last4)})` : ''}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {type === 'spend' && liveEstimate && liveEstimate.missedPaise > 0 && liveEstimate.winnerShort && liveEstimate.pickedShort && (
-          <div class="callout callout--warn" role="status">
-            <span>
-              Using {liveEstimate.pickedShort} instead of {liveEstimate.winnerShort} costs about{' '}
-              {formatPaise(liveEstimate.missedPaise)} in rewards
-            </span>
-          </div>
-        )}
-
-        {type === 'spend' && liveEstimate && liveEstimate.missedPaise === 0 && liveEstimate.rewardEstimate > 0 && (
-          <div class="callout callout--perk">
-            <span>Estimated reward: {formatPaise(liveEstimate.rewardEstimate, true)}</span>
-          </div>
-        )}
-
-        <div class="field-grid-2">
-          <div class="field-row">
-            <label class="field-label" for="tx-merchant-input">
-              Merchant / Shop
-            </label>
-            <input
-              id="tx-merchant-input"
-              class="text-input"
-              type="text"
-              placeholder={type === 'payment' ? 'e.g. Bill payment' : 'e.g. Blinkit'}
-              value={merchant}
-              onInput={(e) => setMerchant(e.currentTarget.value)}
-            />
-          </div>
-
-          {type !== 'payment' && (
-            <div class="field-row">
-              <label class="field-label" for="tx-category-select">
-                Category
-              </label>
-              <select
-                id="tx-category-select"
-                class="text-input"
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.currentTarget.value)}
-              >
-                {runtimeData.categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-
-        {type === 'spend' && (
-          <div class="field-row">
-            <span class="field-label">Channel</span>
-            <div class="segmented segmented--full">
-              {(['online', 'swipe', 'upi'] as const).map((ch) => (
+            <span class="field-label">Card</span>
+            <div class="quick-card-chips" role="radiogroup" aria-label="Choose card">
+              {orderedCards.map((c) => (
                 <button
-                  key={ch}
+                  key={c.id}
                   type="button"
-                  class={`segmented__btn ${channel === ch ? 'is-active' : ''}`}
-                  onClick={() => setChannel(ch)}
+                  role="radio"
+                  aria-checked={cardId === c.id}
+                  class={`quick-chip ${cardId === c.id ? 'is-active' : ''}`}
+                  onClick={() => setCardId(c.id)}
                 >
-                  {ch === 'online' ? 'Online' : ch === 'swipe' ? 'Swipe' : 'UPI'}
+                  {c.short || c.nickname}
+                  {c.last4 ? ` ${maskLast4(c.last4)}` : ''}
                 </button>
               ))}
             </div>
           </div>
-        )}
 
-        <div class="field-row">
-          <label class="field-label" for="tx-note-input">
-            Note (optional)
-          </label>
-          <input
-            id="tx-note-input"
-            class="text-input"
-            type="text"
-            placeholder="e.g. Weekly groceries"
-            value={note}
-            onInput={(e) => setNote(e.currentTarget.value)}
-          />
-        </div>
+          <div class="field-grid-2">
+            <div class="field-row">
+              <label class="field-label" for="tx-merchant">
+                Merchant (optional)
+              </label>
+              <input
+                id="tx-merchant"
+                class="text-input hint-input"
+                type="text"
+                placeholder="e.g. Blinkit"
+                value={merchant}
+                onInput={(e) => handleMerchantChange(e.currentTarget.value)}
+              />
+            </div>
 
-        {errorMsg && (
-          <div class="callout callout--warn" role="alert">
-            <span>{errorMsg}</span>
+            <div class="field-row">
+              <label class="field-label" for="tx-date">
+                Date
+              </label>
+              <input
+                id="tx-date"
+                class="text-input tabular"
+                type="date"
+                max={todayYmd}
+                value={dateYmd}
+                onInput={(e) => setDateYmd(e.currentTarget.value)}
+              />
+            </div>
           </div>
-        )}
 
-        <div class="result-actions">
-          {initial?.editingTx && onDelete && (
-            <button
-              type="button"
-              class="btn btn--danger"
-              onClick={() => {
-                triggerHaptic(8);
-                onDelete(initial.editingTx!);
-                onClose();
-              }}
-            >
-              Delete entry
-            </button>
+          {type !== 'payment' && (
+            <div class="field-grid-2">
+              <div class="field-row">
+                <label class="field-label" for="tx-category">
+                  Category
+                </label>
+                <select
+                  id="tx-category"
+                  class="text-input"
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.currentTarget.value)}
+                >
+                  {runtimeData.categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div class="field-row">
+                <label class="field-label" for="tx-channel">
+                  Paid by
+                </label>
+                <select
+                  id="tx-channel"
+                  class="text-input"
+                  value={channel}
+                  onChange={(e) => setChannel(e.currentTarget.value as Channel)}
+                >
+                  <option value="online">Online</option>
+                  <option value="swipe">Swipe / Tap</option>
+                  <option value="upi">UPI QR</option>
+                </select>
+              </div>
+            </div>
           )}
-          <button type="submit" class="btn btn--primary">
-            {initial?.editingTx ? 'Save changes' : 'Save transaction'}
-          </button>
-        </div>
-      </form>
+
+          <div class="field-row">
+            <label class="field-label" for="tx-note">
+              Note (optional)
+            </label>
+            <input
+              id="tx-note"
+              class="text-input hint-input"
+              type="text"
+              placeholder="e.g. Weekly groceries"
+              value={note}
+              onInput={(e) => setNote(e.currentTarget.value)}
+            />
+          </div>
+
+          {type === 'spend' && liveEstimate && (
+            <div class="callout callout--info tabular">
+              <span>
+                Est. reward: <strong>{formatPaise(liveEstimate.rewardEstimate)}</strong>
+                {liveEstimate.bestCardId !== cardId &&
+                  liveEstimate.bestReward > liveEstimate.rewardEstimate && (
+                    <>
+                      {' · '}Best card would earn{' '}
+                      <strong>{formatPaise(liveEstimate.bestReward)}</strong>
+                    </>
+                  )}
+              </span>
+            </div>
+          )}
+
+          {errorMsg && (
+            <p class="util-warning util-warning--strong" role="alert">
+              {errorMsg}
+            </p>
+          )}
+
+          <div class="result-actions">
+            {isEditing && onDelete && initial?.editingTx && (
+              <button
+                type="button"
+                class="btn btn--danger"
+                onClick={() => {
+                  onDelete(initial.editingTx!);
+                  onClose();
+                }}
+              >
+                Delete
+              </button>
+            )}
+            <button type="submit" class="btn btn--primary">
+              {isEditing ? 'Save changes' : 'Save'}
+            </button>
+          </div>
+        </form>
+      )}
     </BottomSheet>
   );
 }

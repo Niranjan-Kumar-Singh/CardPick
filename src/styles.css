@@ -3975,6 +3975,360 @@ input {
   flex-shrink: 0;
 }
 
+/* Round 7 Part A: Onboarding art grid, plain-language pickers, quick log, checklist & coach marks */
+.onboarding-link-center {
+  display: block;
+  margin: var(--sp-2) auto 0;
+  text-align: center;
+}
+
+.onboarding-step2-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.onboarding-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3);
+  min-height: 44px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--hairline);
+  background: var(--raised);
+  color: var(--text-secondary);
+}
+
+.onboarding-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+  outline: none;
+}
+
+.onboarding-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.onboarding-art-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border-radius: var(--r-row);
+  border: 1.5px solid var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.onboarding-art-tile.is-picked {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 10%, var(--surface));
+}
+
+.onboarding-art-tile__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.onboarding-art-tile__title {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.onboarding-art-tile__tag {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.onboarding-missing-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+}
+
+.onboarding-carousel-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border-radius: var(--r-row);
+  border: 1px solid var(--hairline);
+  background: var(--raised);
+}
+
+.onboarding-carousel-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.field-help-link {
+  font-size: 0.75rem;
+  padding: 0;
+  color: var(--ok-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.field-helper {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.hint-input::placeholder {
+  opacity: 0.65;
+  font-weight: 400;
+}
+
+.quick-limit-chips,
+.quick-card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+}
+
+.quick-chip {
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.quick-chip.is-active {
+  background: var(--pill-active-bg);
+  color: var(--pill-active-text);
+  border-color: transparent;
+}
+
+.quick-chip--suggest {
+  align-self: flex-start;
+  margin-top: var(--sp-1);
+  border-color: color-mix(in srgb, var(--signal) 40%, var(--hairline));
+  color: var(--ok-text);
+}
+
+.day-picker-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.day-picker-trigger {
+  flex: 1;
+  text-align: left;
+  cursor: pointer;
+}
+
+.day-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+}
+
+.day-chip {
+  min-height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.day-chip.is-active {
+  background: var(--pill-active-bg);
+  color: var(--pill-active-text);
+  border-color: transparent;
+}
+
+.form-section-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-row);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+}
+
+.form-section-title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+}
+
+.collapsible-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.template-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--sp-3);
+  border-radius: var(--r-row);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.template-chip strong {
+  font-size: 0.8125rem;
+}
+
+.template-chip span {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.quick-log-amount {
+  font-size: 1.5rem;
+  font-weight: 700;
+  min-height: 54px;
+}
+
+.quick-log-done {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+}
+
+.quick-log-done__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-weight: 700;
+}
+
+.quick-log-done__actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.setup-checklist-card,
+.coach-marks-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border-radius: var(--r-card);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+}
+
+.setup-checklist__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.setup-checklist__title-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.setup-checklist__title {
+  display: block;
+  font-size: 0.9375rem;
+}
+
+.setup-checklist__items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.setup-check-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--r-row);
+  border: 1px solid var(--hairline);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.setup-check-item.is-done {
+  opacity: 0.65;
+  text-decoration: line-through;
+}
+
+.coach-marks-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sync-spin {
     animation: none;

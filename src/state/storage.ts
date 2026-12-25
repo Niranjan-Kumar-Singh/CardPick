@@ -50,6 +50,10 @@ export interface PersistedState {
   lastOpenedAt?: number;
   hideGoogleTestingNotice?: boolean;
   lastSeenChangelogDate?: string;
+  lastCardByMerchant?: Record<string, string>;
+  setupChecklistDismissed?: boolean;
+  homeCoachMarksDone?: boolean;
+  dismissedTipKeys?: Record<string, number>;
   suggestions?: SuggestionsState;
   appLock?: AppLockConfig;
   sync?: SyncSettingsMeta;
@@ -166,6 +170,28 @@ export function loadState(cardIds: string[]): PersistedState {
         typeof parsed.lastSeenChangelogDate === 'string' && parsed.lastSeenChangelogDate.trim()
           ? parsed.lastSeenChangelogDate.trim()
           : undefined,
+      lastCardByMerchant:
+        parsed.lastCardByMerchant && typeof parsed.lastCardByMerchant === 'object'
+          ? Object.fromEntries(
+              Object.entries(parsed.lastCardByMerchant as Record<string, unknown>).filter(
+                (entry): entry is [string, string] =>
+                  typeof entry[0] === 'string' && typeof entry[1] === 'string' && entry[1].length > 0
+              )
+            )
+          : {},
+      setupChecklistDismissed: Boolean(parsed.setupChecklistDismissed),
+      homeCoachMarksDone: Boolean(parsed.homeCoachMarksDone),
+      dismissedTipKeys:
+        parsed.dismissedTipKeys && typeof parsed.dismissedTipKeys === 'object'
+          ? Object.fromEntries(
+              Object.entries(parsed.dismissedTipKeys as Record<string, unknown>).filter(
+                (entry): entry is [string, number] =>
+                  typeof entry[0] === 'string' &&
+                  typeof entry[1] === 'number' &&
+                  Number.isFinite(entry[1])
+              )
+            )
+          : {},
       suggestions: sanitizeSuggestionsState(parsed.suggestions),
       appLock: sanitizeAppLock(parsed.appLock),
       sync: sanitizeSyncMeta(parsed.sync),
