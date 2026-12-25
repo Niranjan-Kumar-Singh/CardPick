@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { maskLast4 } from '../engine/cardsModel';
 import { getTodayYmdIST } from '../engine/cycles';
 import { formatPaise, paiseToRupees, rupeesToPaise } from '../engine/format';
@@ -79,8 +79,16 @@ export function LogTransactionSheet({
     cardName: string;
   } | null>(null);
 
+  const wasOpenRef = useRef(false);
+  const lastInitRef = useRef<LogTransactionInitial | null>(null);
+
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    const initChangedWhileOpen = open && initial !== lastInitRef.current;
+    wasOpenRef.current = open;
+    lastInitRef.current = initial;
+    if (!justOpened && !initChangedWhileOpen) return;
+
     setErrorMsg(null);
     setSavedFeedback(null);
     if (initial?.editingTx) {

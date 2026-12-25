@@ -56,8 +56,10 @@ export function computeCapNudges(input: {
       (cat) => cat.rates[cap.card]?.cap_group === cap.id
     );
     const rate = matchingCat?.rates[cap.card]?.rate;
-    const rateText = typeof rate === 'number' && rate > 0 ? ` at ${formatRate(rate)}` : '';
     const catLabel = cap.label.toLowerCase();
+    const labelHasRate = /\bat\s+\d+(?:\.\d+)?%/.test(catLabel);
+    const rateText =
+      !labelHasRate && typeof rate === 'number' && rate > 0 ? ` at ${formatRate(rate)}` : '';
 
     const text =
       left === 0

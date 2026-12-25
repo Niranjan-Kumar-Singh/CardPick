@@ -96,6 +96,7 @@ export function DayChipPicker({
   id,
   label,
   helper,
+  placeholderHint = 'e.g. day 15 (tap to pick)',
   value,
   onChange,
   suggestedDay,
@@ -104,6 +105,7 @@ export function DayChipPicker({
   id: string;
   label: string;
   helper: string;
+  placeholderHint?: string;
   value: string;
   onChange: (day: string) => void;
   suggestedDay?: number;
@@ -121,11 +123,11 @@ export function DayChipPicker({
         <button
           id={id}
           type="button"
-          class="text-input day-picker-trigger tabular"
+          class={`text-input day-picker-trigger tabular ${selectedNum ? '' : 'is-empty'}`}
           aria-expanded={expanded}
           onClick={() => setExpanded((p) => !p)}
         >
-          {selectedNum ? `Day ${selectedNum} of month` : 'e.g. day 15 (tap to pick)'}
+          {selectedNum ? `Day ${selectedNum} of month` : placeholderHint}
         </button>
         {selectedNum && (
           <button

@@ -32,6 +32,8 @@ describe('Round 7 Part B: Cap nudges and rotating tips', () => {
     expect(overHalf.length).toBeGreaterThanOrEqual(1);
     expect(overHalf[0].text).toContain('left');
     expect(overHalf[0].text).toContain('Power+');
+    // Must not duplicate "at 5%" when the cap label already includes it
+    expect(overHalf[0].text.match(/at 5%/g)?.length ?? 0).toBeLessThanOrEqual(1);
 
     // Low usage (0%) but < 5 days from reset (billing day 1, today Dec 29) -> nudge appears, max 2
     const nearReset = computeCapNudges({

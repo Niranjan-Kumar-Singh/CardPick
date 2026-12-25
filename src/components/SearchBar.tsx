@@ -96,7 +96,7 @@ export function SearchSheet({
         </button>
       </div>
 
-      <div class="search-sheet__body" role="listbox" aria-label="Suggestions">
+      <div class="search-sheet__body">
         {hasQuery && !isPaymentApp && didYouMean.length >= 2 && (
           <div class="did-you-mean" aria-label={COPY.search.didYouMean}>
             <span class="did-you-mean__label">{COPY.search.didYouMean}</span>
@@ -223,9 +223,9 @@ export function SearchSheet({
             </div>
           </div>
         ) : (
-          <ul class="suggestion-list">
+          <ul class="suggestion-list" role="listbox" aria-label="Suggestions">
             {rows.map((hit) => (
-              <li key={hit.id}>
+              <li key={hit.id} role="none">
                 <button
                   type="button"
                   role="option"

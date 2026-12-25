@@ -87,7 +87,7 @@ const CUSTOM_TEMPLATES = [
     baseRate: '1',
     overrides: [
       { categoryId: 'dining', rate: 3, capSpendRupees: 15000 },
-      { categoryId: 'travel_flights', rate: 3 },
+      { categoryId: 'travel', rate: 3 },
     ],
   },
 ];
@@ -515,7 +515,12 @@ export function AddCardSheet({
     <>
       <BottomSheet open={open} title="Add card" onClose={handleClose}>
         <div class="add-card-sheet">
-          <div class="segmented segmented--full" role="tablist" aria-label="Add card mode">
+          <div
+            class="segmented"
+            role="tablist"
+            aria-label="Add card mode"
+            style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', width: '100%' }}
+          >
             <button
               type="button"
               role="tab"
@@ -535,6 +540,7 @@ export function AddCardSheet({
               aria-selected={tab === 'custom'}
               class={`segmented__btn ${tab === 'custom' ? 'is-active' : ''}`}
               onClick={() => {
+                if (selectedCatalog) setNickname('');
                 setTab('custom');
                 setCustomStep(1);
                 setSelectedCatalog(null);

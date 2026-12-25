@@ -480,6 +480,7 @@ export function CardDetailView({
                   id={`detail-active-${userCard.id}`}
                   type="checkbox"
                   class="toggle-switch__input"
+                  aria-label={`Include ${userCard.nickname} in ranking`}
                   checked={userCard.active}
                   onChange={(e) => {
                     triggerHaptic(8);

@@ -3,13 +3,12 @@ import { createUserCardFromCatalog } from '../engine/cardsModel';
 import { rupeesToPaise } from '../engine/format';
 import { suggestDueDayFromStatement } from '../engine/round7';
 import type { CardsData, UserCard } from '../engine/types';
-import { CardArt } from './CardArt';
 import {
   DayChipPicker,
   LimitInputField,
   WhereToFindBillingSheet,
 } from './CardFieldInputs';
-import { BrandLogo, CheckCircleIcon, SearchIcon } from './Icons';
+import { BrandLogo, CheckCircleIcon, ContactlessIcon, EmvChip, QrMatrixIcon, SearchIcon } from './Icons';
 
 interface OnboardingFlowProps {
   open: boolean;
@@ -170,6 +169,7 @@ export function OnboardingFlow({
             <div class="onboarding-card-grid" role="group" aria-label="Catalog credit cards">
               {filteredCatalog.map((card) => {
                 const picked = selectedIds.has(card.id);
+                const isVirtual = card.form === 'virtual';
                 return (
                   <button
                     key={card.id}
@@ -178,12 +178,42 @@ export function OnboardingFlow({
                     class={`onboarding-art-tile ${picked ? 'is-picked' : ''}`}
                     onClick={() => toggleCatalog(card.id)}
                   >
-                    <CardArt card={card} size="carousel" />
+                    <span
+                      class={`onboarding-mini-card ${isVirtual ? 'is-virtual' : ''}`}
+                      style={{
+                        background: `linear-gradient(135deg, ${card.theme.from}, ${card.theme.to})`,
+                        borderColor: card.theme.accent,
+                      }}
+                      aria-hidden="true"
+                    >
+                      <span class="onboarding-mini-card__top">
+                        <span class="onboarding-mini-card__net">
+                          {card.network === 'American Express' ? 'Amex' : card.network}
+                        </span>
+                      </span>
+                      <span class="onboarding-mini-card__bottom">
+                        {isVirtual ? (
+                          <QrMatrixIcon size={14} />
+                        ) : (
+                          <>
+                            <EmvChip />
+                            <ContactlessIcon size={11} />
+                          </>
+                        )}
+                      </span>
+                    </span>
                     <span class="onboarding-art-tile__meta">
                       <span class="onboarding-art-tile__title">{card.name}</span>
+                      <span class="onboarding-art-tile__role">{card.role}</span>
                       <span class="onboarding-art-tile__tag">
-                        {picked ? 'Selected' : 'Tap to add'}
+                        {card.network}{isVirtual ? ' · Virtual' : ''}
                       </span>
+                    </span>
+                    <span
+                      class={`onboarding-art-tile__check ${picked ? 'is-picked' : ''}`}
+                      aria-hidden="true"
+                    >
+                      {picked ? <CheckCircleIcon size={18} /> : <span class="onboarding-art-tile__ring" />}
                     </span>
                   </button>
                 );
@@ -272,6 +302,7 @@ export function OnboardingFlow({
                 id={`ob-due-${currentCarouselCard.id}`}
                 label="Payment due date"
                 helper="The last day to pay without a late fee. Usually 15 to 20 days after the statement."
+                placeholderHint="e.g. day 3 (tap to pick)"
                 value={dueById[currentCarouselCard.id] ?? ''}
                 suggestedDay={suggestedDue}
                 onChange={(day) =>
