@@ -35,6 +35,13 @@ import type {
 import { AnimatedMoney } from './AnimatedMoney';
 import { CardArt } from './CardArt';
 import {
+  DayChipPicker,
+  LimitInputField,
+  WhereToFindBillingSheet,
+} from './CardFieldInputs';
+import { ConfirmModal } from './ConfirmModal';
+import { parseLimitInputValue, suggestDueDayFromStatement } from '../engine/round7';
+import {
   ArrowLeftIcon,
   CalendarIcon,
   CategoryIcon,
@@ -88,6 +95,7 @@ export function CardDetailView({
   const [tab, setTab] = useState<DetailTab>('overview');
   const [flipped, setFlipped] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -101,14 +109,21 @@ export function CardDetailView({
   const [editFeeRupees, setEditFeeRupees] = useState('');
   const [editWaiverRupees, setEditWaiverRupees] = useState('');
   const [editOpeningRupees, setEditOpeningRupees] = useState('');
+  const [editLimitGroup, setEditLimitGroup] = useState(userCard.limitGroup ?? '');
 
   useEffect(() => {
     setTab('overview');
     setFlipped(false);
     setEditOpen(false);
+    setHelpOpen(false);
     setConfirmDelete(false);
     setSavedNotice(false);
     setEditLast4Truncated(false);
+  }, [userCard.id]);
+
+  // Keep form fields synced with the latest card record whenever not actively editing
+  useEffect(() => {
+    if (editOpen) return;
     setEditNickname(userCard.nickname);
     setEditLast4(userCard.last4 ?? '');
     setEditLimitRupees(userCard.limit > 0 ? String(Math.round(userCard.limit / 100)) : '');
@@ -121,7 +136,8 @@ export function CardDetailView({
     setEditOpeningRupees(
       userCard.openingBalance ? String(paiseToRupees(userCard.openingBalance)) : ''
     );
-  }, [userCard.id]);
+    setEditLimitGroup(userCard.limitGroup ?? '');
+  }, [userCard, editOpen]);
 
   const cardCaps = useMemo(
     () => caps.filter((c) => c.card === userCard.id),
@@ -175,19 +191,20 @@ export function CardDetailView({
         : getCardAccent(userCard);
 
   const handleSaveDetails = () => {
-    const limNum = Number(editLimitRupees);
+    const limNum = parseLimitInputValue(editLimitRupees);
     const bNum = Number(editBillingDay);
     const dNum = Number(editDueDay);
-    const feeNum = Number(editFeeRupees);
-    const wNum = Number(editWaiverRupees);
-    const openNum = Number(editOpeningRupees);
+    const feeNum = parseLimitInputValue(editFeeRupees);
+    const wNum = parseLimitInputValue(editWaiverRupees);
+    const openNum = Number(String(editOpeningRupees).replace(/,/g, ''));
     const cleanLast4 = extractLast4(editLast4).value;
 
     onUpdateCard({
       ...userCard,
       nickname: editNickname.trim() || userCard.nickname,
       last4: cleanLast4.length === 4 ? cleanLast4 : undefined,
-      limit: Number.isFinite(limNum) && limNum > 0 ? rupeesToPaise(limNum) : 0,
+      limit: limNum > 0 ? rupeesToPaise(limNum) : 0,
+      limitGroup: editLimitGroup.trim() || userCard.id,
       openingBalance:
         editOpeningRupees.trim() && Number.isFinite(openNum)
           ? rupeesToPaise(openNum)
@@ -200,11 +217,8 @@ export function CardDetailView({
         editDueDay.trim() && Number.isFinite(dNum)
           ? Math.max(1, Math.min(31, Math.round(dNum)))
           : undefined,
-      annualFee: Number.isFinite(feeNum) && feeNum >= 0 ? rupeesToPaise(feeNum) : 0,
-      feeWaiverSpend:
-        editWaiverRupees.trim() && Number.isFinite(wNum) && wNum > 0
-          ? rupeesToPaise(wNum)
-          : undefined,
+      annualFee: editFeeRupees.trim() ? rupeesToPaise(Math.max(0, feeNum)) : 0,
+      feeWaiverSpend: wNum > 0 ? rupeesToPaise(wNum) : undefined,
       updatedAt: Date.now(),
     });
     triggerHaptic(8);
@@ -622,89 +636,63 @@ export function CardDetailView({
                   />
                 </div>
 
-                <div class="field-grid-2">
-                  <div class="field-row">
-                    <label class="field-label" for={`detail-last4-${userCard.id}`}>
-                      {COPY.cards.last4Label}
-                    </label>
-                    <input
-                      id={`detail-last4-${userCard.id}`}
-                      class="text-input tabular"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="4417"
-                      value={editLast4}
-                      onInput={(e) => {
-                        const res = extractLast4(e.currentTarget.value);
+                <div class="field-row">
+                  <label class="field-label" for={`detail-last4-${userCard.id}`}>
+                    {COPY.cards.last4Label}
+                  </label>
+                  <input
+                    id={`detail-last4-${userCard.id}`}
+                    class="text-input tabular hint-input"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="e.g. 4417"
+                    value={editLast4}
+                    onInput={(e) => {
+                      const res = extractLast4(e.currentTarget.value);
+                      setEditLast4(res.value);
+                      setEditLast4Truncated(res.truncated);
+                    }}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData?.getData('text') ?? '';
+                      if (pasted) {
+                        e.preventDefault();
+                        const res = extractLast4(pasted);
                         setEditLast4(res.value);
                         setEditLast4Truncated(res.truncated);
-                      }}
-                      onPaste={(e) => {
-                        const pasted = e.clipboardData?.getData('text') ?? '';
-                        if (pasted) {
-                          e.preventDefault();
-                          const res = extractLast4(pasted);
-                          setEditLast4(res.value);
-                          setEditLast4Truncated(res.truncated);
-                        }
-                      }}
-                    />
-                    {editLast4Truncated && (
-                      <p class="field-hint field-hint--warn">{COPY.cards.last4Truncated}</p>
-                    )}
-                  </div>
-
-                  <div class="field-row">
-                    <label class="field-label" for={`detail-limit-${userCard.id}`}>
-                      {COPY.cards.limitLabel}
-                    </label>
-                    <input
-                      id={`detail-limit-${userCard.id}`}
-                      class="text-input tabular"
-                      type="number"
-                      min={0}
-                      inputMode="numeric"
-                      placeholder="0"
-                      value={editLimitRupees}
-                      onInput={(e) => setEditLimitRupees(e.currentTarget.value)}
-                    />
-                  </div>
+                      }
+                    }}
+                  />
+                  {editLast4Truncated && (
+                    <p class="field-hint field-hint--warn">{COPY.cards.last4Truncated}</p>
+                  )}
                 </div>
 
-                <div class="field-grid-2">
-                  <div class="field-row">
-                    <label class="field-label" for={`detail-bill-${userCard.id}`}>
-                      {COPY.cards.cycleResetLabel}
-                    </label>
-                    <input
-                      id={`detail-bill-${userCard.id}`}
-                      class="text-input tabular"
-                      type="number"
-                      min={1}
-                      max={31}
-                      inputMode="numeric"
-                      placeholder="15"
-                      value={editBillingDay}
-                      onInput={(e) => setEditBillingDay(e.currentTarget.value)}
-                    />
-                  </div>
-                  <div class="field-row">
-                    <label class="field-label" for={`detail-due-${userCard.id}`}>
-                      {COPY.cards.dueDayLabel}
-                    </label>
-                    <input
-                      id={`detail-due-${userCard.id}`}
-                      class="text-input tabular"
-                      type="number"
-                      min={1}
-                      max={31}
-                      inputMode="numeric"
-                      placeholder="4"
-                      value={editDueDay}
-                      onInput={(e) => setEditDueDay(e.currentTarget.value)}
-                    />
-                  </div>
-                </div>
+                <LimitInputField
+                  id={`detail-limit-${userCard.id}`}
+                  value={editLimitRupees}
+                  onChange={setEditLimitRupees}
+                  onOpenHelp={() => setHelpOpen(true)}
+                />
+
+                <DayChipPicker
+                  id={`detail-bill-${userCard.id}`}
+                  label="Statement date"
+                  helper="The day your bill is generated each month."
+                  value={editBillingDay}
+                  onChange={setEditBillingDay}
+                />
+
+                <DayChipPicker
+                  id={`detail-due-${userCard.id}`}
+                  label="Payment due date"
+                  helper="The last day to pay without a late fee. Usually 15 to 20 days after the statement."
+                  placeholderHint="e.g. day 3 (tap to pick)"
+                  value={editDueDay}
+                  suggestedDay={suggestDueDayFromStatement(
+                    editBillingDay ? Number(editBillingDay) : undefined
+                  )}
+                  onChange={setEditDueDay}
+                />
 
                 <div class="field-grid-2">
                   <div class="field-row">
@@ -713,12 +701,14 @@ export function CardDetailView({
                     </label>
                     <input
                       id={`detail-fee-${userCard.id}`}
-                      class="text-input tabular"
-                      type="number"
-                      min={0}
+                      class="text-input tabular hint-input"
+                      type="text"
                       inputMode="numeric"
+                      placeholder="e.g. 0"
                       value={editFeeRupees}
-                      onInput={(e) => setEditFeeRupees(e.currentTarget.value)}
+                      onInput={(e) =>
+                        setEditFeeRupees(e.currentTarget.value.replace(/[^\d,]/g, ''))
+                      }
                     />
                   </div>
                   <div class="field-row">
@@ -727,13 +717,14 @@ export function CardDetailView({
                     </label>
                     <input
                       id={`detail-waiver-${userCard.id}`}
-                      class="text-input tabular"
-                      type="number"
-                      min={0}
+                      class="text-input tabular hint-input"
+                      type="text"
                       inputMode="numeric"
-                      placeholder="Optional"
+                      placeholder="e.g. 2,00,000"
                       value={editWaiverRupees}
-                      onInput={(e) => setEditWaiverRupees(e.currentTarget.value)}
+                      onInput={(e) =>
+                        setEditWaiverRupees(e.currentTarget.value.replace(/[^\d,]/g, ''))
+                      }
                     />
                   </div>
                 </div>
@@ -744,15 +735,43 @@ export function CardDetailView({
                   </label>
                   <input
                     id={`detail-opening-${userCard.id}`}
-                    class="text-input tabular"
-                    type="number"
-                    step="0.01"
+                    class="text-input tabular hint-input"
+                    type="text"
                     inputMode="decimal"
-                    placeholder="0"
+                    placeholder="e.g. 0"
                     value={editOpeningRupees}
-                    onInput={(e) => setEditOpeningRupees(e.currentTarget.value)}
+                    onInput={(e) =>
+                      setEditOpeningRupees(e.currentTarget.value.replace(/[^\d.,]/g, ''))
+                    }
                   />
                 </div>
+
+                {allUserCards.filter((c) => !c.archivedAt && c.id !== userCard.id).length > 0 && (
+                  <div class="field-row">
+                    <label class="field-label" for={`detail-limit-group-${userCard.id}`}>
+                      Share credit limit with another card
+                    </label>
+                    <select
+                      id={`detail-limit-group-${userCard.id}`}
+                      class="text-input"
+                      value={editLimitGroup}
+                      onChange={(e) => setEditLimitGroup(e.currentTarget.value)}
+                    >
+                      <option value={userCard.id}>Own separate credit limit</option>
+                      {Array.from(
+                        new Map(
+                          allUserCards
+                            .filter((c) => !c.archivedAt && c.id !== userCard.id)
+                            .map((c) => [c.limitGroup ?? c.id, c.nickname])
+                        ).entries()
+                      ).map(([gId, label]) => (
+                        <option key={gId} value={gId}>
+                          Share with {label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <button type="button" class="btn btn--primary" onClick={handleSaveDetails}>
                   Save card details
@@ -795,31 +814,21 @@ export function CardDetailView({
               </button>
             </div>
 
-            {confirmDelete && (
-              <div class="callout callout--warn delete-confirm-box" role="alertdialog">
-                <span>{COPY.cards.deleteConfirm(cardTransactions.length)}</span>
-                <div class="archived-actions">
-                  <button
-                    type="button"
-                    class="btn btn--danger btn--compact"
-                    onClick={() => {
-                      onDeleteCardPermanent(userCard.id);
-                      setConfirmDelete(false);
-                      onClose();
-                    }}
-                  >
-                    Confirm delete
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn--surface btn--compact"
-                    onClick={() => setConfirmDelete(false)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
+            <ConfirmModal
+              open={confirmDelete}
+              title={`Delete ${userCard.short}?`}
+              message={COPY.cards.deleteConfirm(cardTransactions.length)}
+              confirmLabel="Confirm delete"
+              cancelLabel="Cancel"
+              danger
+              onConfirm={() => {
+                onDeleteCardPermanent(userCard.id);
+                setConfirmDelete(false);
+                onClose();
+              }}
+              onCancel={() => setConfirmDelete(false)}
+            />
+            <WhereToFindBillingSheet open={helpOpen} onClose={() => setHelpOpen(false)} />
           </div>
         )}
 

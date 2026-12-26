@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   ALL_NETWORKS,
   CARD_PALETTES,
@@ -115,6 +115,7 @@ export function AddCardSheet({
   const [dueDay, setDueDay] = useState('');
   const [annualFeeRupees, setAnnualFeeRupees] = useState('');
   const [feeWaiverRupees, setFeeWaiverRupees] = useState('');
+  const [openingBalanceRupees, setOpeningBalanceRupees] = useState('');
   const [limitGroup, setLimitGroup] = useState('');
 
   // Custom card builder fields
@@ -131,10 +132,15 @@ export function AddCardSheet({
   const [overrides, setOverrides] = useState<CustomCategoryOverride[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (open) {
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (justOpened) {
       setTab(initialTab);
       setCustomStep(1);
+      setErrorMsg(null);
+      setMoreOpen(false);
     }
   }, [open, initialTab]);
 
@@ -152,6 +158,7 @@ export function AddCardSheet({
     setDueDay('');
     setAnnualFeeRupees('');
     setFeeWaiverRupees('');
+    setOpeningBalanceRupees('');
     setLimitGroup('');
     setIssuer('');
     setNetwork('Visa');
@@ -272,11 +279,13 @@ export function AddCardSheet({
     const limitVal = parseLimitInputValue(limitRupees);
     const feeVal = parseRupeesNum(annualFeeRupees);
     const waiverVal = parseRupeesNum(feeWaiverRupees);
+    const openingVal = parseRupeesNum(openingBalanceRupees);
 
     const newCard = createUserCardFromCatalog(selectedCatalog, {
       nickname: nickname.trim() || selectedCatalog.name,
       last4: last4.length === 4 ? last4 : undefined,
       limitPaise: rupeesToPaise(limitVal),
+      openingBalancePaise: openingVal !== undefined ? rupeesToPaise(openingVal) : undefined,
       billingDay: bDay,
       dueDay: dDay,
       annualFeePaise: feeVal !== undefined ? rupeesToPaise(feeVal) : undefined,
@@ -304,6 +313,7 @@ export function AddCardSheet({
     const limitVal = parseLimitInputValue(limitRupees);
     const feeVal = parseRupeesNum(annualFeeRupees) ?? 0;
     const waiverVal = parseRupeesNum(feeWaiverRupees);
+    const openingVal = parseRupeesNum(openingBalanceRupees);
 
     const newCard = createCustomUserCard({
       nickname: nickname.trim(),
@@ -313,6 +323,7 @@ export function AddCardSheet({
       last4: last4.length === 4 ? last4 : undefined,
       theme: palette,
       limitPaise: rupeesToPaise(limitVal),
+      openingBalancePaise: openingVal !== undefined ? rupeesToPaise(openingVal) : undefined,
       billingDay: parseDay(billingDay),
       dueDay: parseDay(dueDay),
       limitGroup: limitGroup.trim() || undefined,
@@ -361,6 +372,140 @@ export function AddCardSheet({
     return parts.join(', ');
   };
 
+  const renderBillingSection = (idPrefix: string) => (
+    <div class="form-section-card">
+      <h3 class="form-section-title">Billing</h3>
+      <LimitInputField
+        id={`${idPrefix}-limit`}
+        value={limitRupees}
+        onChange={setLimitRupees}
+        onOpenHelp={() => setHelpOpen(true)}
+      />
+
+      <DayChipPicker
+        id={`${idPrefix}-billing-day`}
+        label="Statement date"
+        helper="The day your bill is generated each month."
+        value={billingDay}
+        error={stmtDayErr}
+        onChange={setBillingDay}
+      />
+
+      <DayChipPicker
+        id={`${idPrefix}-due-day`}
+        label="Payment due date"
+        helper="The last day to pay without a late fee. Usually 15 to 20 days after the statement."
+        placeholderHint="e.g. day 3 (tap to pick)"
+        value={dueDay}
+        suggestedDay={suggestedDue}
+        error={dueDayErr}
+        onChange={setDueDay}
+      />
+    </div>
+  );
+
+  const renderMoreDetailsSection = (idPrefix: string, showCatalogFeeHint: boolean) => (
+    <div class="form-section-card">
+      <button
+        type="button"
+        class="collapsible-toggle"
+        aria-expanded={moreOpen}
+        onClick={() => setMoreOpen((p) => !p)}
+      >
+        <span>More details (optional)</span>
+        <span>{moreOpen ? 'Hide' : 'Show'}</span>
+      </button>
+
+      {moreOpen && (
+        <div class="form-stack" style={{ marginTop: '8px' }}>
+          <div class="field-grid-2">
+            <div class="field-row">
+              <label class="field-label" for={`${idPrefix}-fee`}>
+                Annual fee (₹)
+              </label>
+              <input
+                id={`${idPrefix}-fee`}
+                class="text-input tabular hint-input"
+                type="text"
+                inputMode="numeric"
+                placeholder="e.g. 0"
+                value={annualFeeRupees}
+                onInput={(e) => {
+                  const raw = e.currentTarget.value.replace(/[^\d,]/g, '');
+                  setAnnualFeeRupees(raw);
+                }}
+              />
+              {showCatalogFeeHint && (
+                <p class="field-helper">Prefilled from catalog — change if waived.</p>
+              )}
+            </div>
+
+            <div class="field-row">
+              <label class="field-label" for={`${idPrefix}-waiver`}>
+                Fee waiver spend (₹)
+              </label>
+              <input
+                id={`${idPrefix}-waiver`}
+                class="text-input tabular hint-input"
+                type="text"
+                inputMode="numeric"
+                placeholder="e.g. 2,00,000"
+                value={feeWaiverRupees}
+                onInput={(e) => {
+                  const raw = e.currentTarget.value.replace(/[^\d,]/g, '');
+                  setFeeWaiverRupees(raw);
+                }}
+              />
+            </div>
+          </div>
+
+          <div class="field-row">
+            <label class="field-label" for={`${idPrefix}-opening`}>
+              Opening balance (₹, optional)
+            </label>
+            <input
+              id={`${idPrefix}-opening`}
+              class="text-input tabular hint-input"
+              type="text"
+              inputMode="decimal"
+              placeholder="e.g. 0"
+              value={openingBalanceRupees}
+              onInput={(e) => setOpeningBalanceRupees(e.currentTarget.value.replace(/[^\d.,]/g, ''))}
+            />
+            <p class="field-helper">Any unpaid balance already on this card today.</p>
+          </div>
+
+          {sharedLimitOptions.length > 0 && (
+            <div class="field-row">
+              <label class="field-label" for={`${idPrefix}-limit-group`}>
+                Share credit limit with another card
+              </label>
+              <select
+                id={`${idPrefix}-limit-group`}
+                class="text-input"
+                value={limitGroup}
+                onChange={(e) => setLimitGroup(e.currentTarget.value)}
+              >
+                <option value={selectedCatalog?.limit_group ?? ''}>
+                  Own separate credit limit
+                </option>
+                {sharedLimitOptions.map(([gId, label]) => (
+                  <option key={gId} value={gId}>
+                    Share with {label}
+                  </option>
+                ))}
+              </select>
+              <p class="field-helper">
+                Choose this if two cards use the same limit, for example a card and its virtual
+                version.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   const renderSharedMetadata = (showCatalogFeeHint: boolean) => (
     <div class="form-stack">
       <div class="form-section-card">
@@ -400,114 +545,8 @@ export function AddCardSheet({
         </div>
       </div>
 
-      <div class="form-section-card">
-        <h3 class="form-section-title">Billing</h3>
-        <LimitInputField
-          id="add-limit"
-          value={limitRupees}
-          onChange={setLimitRupees}
-          onOpenHelp={() => setHelpOpen(true)}
-        />
-
-        <DayChipPicker
-          id="add-billing-day"
-          label="Statement date"
-          helper="The day your bill is generated each month."
-          value={billingDay}
-          error={stmtDayErr}
-          onChange={setBillingDay}
-        />
-
-        <DayChipPicker
-          id="add-due-day"
-          label="Payment due date"
-          helper="The last day to pay without a late fee. Usually 15 to 20 days after the statement."
-          value={dueDay}
-          suggestedDay={suggestedDue}
-          error={dueDayErr}
-          onChange={setDueDay}
-        />
-      </div>
-
-      <div class="form-section-card">
-        <button
-          type="button"
-          class="collapsible-toggle"
-          aria-expanded={moreOpen}
-          onClick={() => setMoreOpen((p) => !p)}
-        >
-          <span>More details (optional)</span>
-          <span>{moreOpen ? 'Hide' : 'Show'}</span>
-        </button>
-
-        {moreOpen && (
-          <div class="form-stack" style={{ marginTop: '8px' }}>
-            <div class="field-grid-2">
-              <div class="field-row">
-                <label class="field-label" for="add-fee">
-                  Annual fee (₹)
-                </label>
-                <input
-                  id="add-fee"
-                  class="text-input tabular hint-input"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  placeholder="e.g. 0"
-                  value={annualFeeRupees}
-                  onInput={(e) => setAnnualFeeRupees(e.currentTarget.value)}
-                />
-                {showCatalogFeeHint && (
-                  <p class="field-helper">Prefilled from catalog — change if waived.</p>
-                )}
-              </div>
-
-              <div class="field-row">
-                <label class="field-label" for="add-waiver">
-                  Fee waiver spend (₹)
-                </label>
-                <input
-                  id="add-waiver"
-                  class="text-input tabular hint-input"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  placeholder="e.g. 2,00,000"
-                  value={feeWaiverRupees}
-                  onInput={(e) => setFeeWaiverRupees(e.currentTarget.value)}
-                />
-              </div>
-            </div>
-
-            {sharedLimitOptions.length > 0 && (
-              <div class="field-row">
-                <label class="field-label" for="add-limit-group">
-                  Share credit limit with another card
-                </label>
-                <select
-                  id="add-limit-group"
-                  class="text-input"
-                  value={limitGroup}
-                  onChange={(e) => setLimitGroup(e.currentTarget.value)}
-                >
-                  <option value={selectedCatalog?.limit_group ?? ''}>
-                    Own separate credit limit
-                  </option>
-                  {sharedLimitOptions.map(([gId, label]) => (
-                    <option key={gId} value={gId}>
-                      Share with {label}
-                    </option>
-                  ))}
-                </select>
-                <p class="field-helper">
-                  Choose this if two cards use the same limit, for example a card and its virtual
-                  version.
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+      {renderBillingSection('add')}
+      {renderMoreDetailsSection('add', showCatalogFeeHint)}
     </div>
   );
 
@@ -652,6 +691,26 @@ export function AddCardSheet({
                       value={issuer}
                       onInput={(e) => setIssuer(e.currentTarget.value)}
                     />
+                  </div>
+
+                  <div class="field-row">
+                    <label class="field-label" for="custom-last4">
+                      Last 4 digits (optional)
+                    </label>
+                    <input
+                      id="custom-last4"
+                      class="text-input tabular hint-input"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="e.g. 4417"
+                      value={last4}
+                      onInput={(e) => handleLast4Input(e.currentTarget.value)}
+                    />
+                    {last4Hint && (
+                      <p class="field-hint field-hint--warn">
+                        Only the last 4 digits are kept for your privacy.
+                      </p>
+                    )}
                   </div>
 
                   <div class="field-grid-2">
@@ -993,7 +1052,7 @@ export function AddCardSheet({
                 </div>
               )}
 
-              {customStep === 3 && (
+                  {customStep === 3 && (
                 <div class="form-stack">
                   <CardArt
                     card={{
@@ -1008,16 +1067,40 @@ export function AddCardSheet({
                       limit_group: 'preview',
                       reward_currency: '%',
                       acceptance: network === 'Amex' ? 'limited' : 'wide',
-                      fees: { joining: 0, annual: 0, waiver: '', conf: 'unverified' },
+                      fees: {
+                        joining: 0,
+                        annual: parseRupeesNum(annualFeeRupees) ?? 0,
+                        waiver: '',
+                        conf: 'unverified',
+                      },
                       notes: [],
                     }}
+                    last4={last4.length === 4 ? last4 : undefined}
                     size="sheet"
                   />
+                  {renderBillingSection('custom')}
+                  {renderMoreDetailsSection('custom', false)}
                   <div class="override-card">
                     <strong>{nickname.trim()}</strong>
                     <p class="settings-note" style={{ margin: '4px 0 0' }}>
                       {buildPlainSummary()}
                     </p>
+                    {(parseLimitInputValue(limitRupees) > 0 || billingDay || dueDay) && (
+                      <p class="field-helper" style={{ marginTop: '4px' }}>
+                        {[
+                          parseLimitInputValue(limitRupees) > 0
+                            ? `Limit ${formatRupees(parseLimitInputValue(limitRupees))}`
+                            : null,
+                          billingDay ? `Statement day ${billingDay}` : null,
+                          dueDay ? `Due day ${dueDay}` : null,
+                          (parseRupeesNum(annualFeeRupees) ?? 0) > 0
+                            ? `Fee ${formatRupees(parseRupeesNum(annualFeeRupees)!)}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    )}
                     <p class="field-helper" style={{ marginTop: '6px' }}>
                       Entered by you, not verified.
                     </p>

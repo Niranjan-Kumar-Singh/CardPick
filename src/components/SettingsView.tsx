@@ -35,6 +35,7 @@ import type {
 } from '../engine/types';
 import type { AppLockConfig, PersistedState, ThemeMode } from '../state/storage';
 import { BottomSheet } from './BottomSheet';
+import { ConfirmModal } from './ConfirmModal';
 import {
   AlertIcon,
   ChevronRightIcon,
@@ -604,9 +605,18 @@ export function SettingsView({
               />
             </div>
 
-            {pendingImport && pendingImport.isEncrypted && (
-              <div class="callout callout--warn delete-confirm-box" role="alertdialog">
-                <span>Enter passphrase to unlock this backup.</span>
+            <ConfirmModal
+              open={Boolean(pendingImport && pendingImport.isEncrypted)}
+              title="Unlock encrypted backup"
+              message="Enter the passphrase you used when exporting this backup."
+              cancelLabel="Cancel"
+              onCancel={() => {
+                setPendingImport(null);
+                setDecryptError(null);
+                setImportPassphrase('');
+              }}
+            >
+              <div class="field-row">
                 <input
                   id="import-passphrase-input"
                   type="password"
@@ -621,50 +631,31 @@ export function SettingsView({
                     {decryptError}
                   </p>
                 )}
-                <div class="archived-actions">
-                  <button
-                    type="button"
-                    class="btn btn--primary btn--compact"
-                    disabled={cryptoBusy || !importPassphrase}
-                    onClick={() => void handleDecryptPending()}
-                  >
-                    {cryptoBusy ? 'Decrypting...' : 'Unlock'}
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn--surface btn--compact"
-                    onClick={() => {
-                      setPendingImport(null);
-                      setDecryptError(null);
-                      setImportPassphrase('');
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  class="btn btn--primary"
+                  disabled={cryptoBusy || !importPassphrase}
+                  onClick={() => void handleDecryptPending()}
+                >
+                  {cryptoBusy ? 'Decrypting...' : 'Unlock'}
+                </button>
               </div>
-            )}
+            </ConfirmModal>
 
-            {pendingImport && !pendingImport.isEncrypted && (
-              <div class="callout callout--warn delete-confirm-box" role="alertdialog">
-                <span>
-                  Backup has {pendingImport.cardsCount} cards and {pendingImport.transactionsCount}{' '}
-                  transactions. Replace current data?
-                </span>
-                <div class="archived-actions">
-                  <button type="button" class="btn btn--primary btn--compact" onClick={confirmImport}>
-                    Replace data
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn--surface btn--compact"
-                    onClick={() => setPendingImport(null)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
+            <ConfirmModal
+              open={Boolean(pendingImport && !pendingImport.isEncrypted)}
+              title="Replace current data?"
+              message={
+                pendingImport && !pendingImport.isEncrypted
+                  ? `Backup has ${pendingImport.cardsCount} cards and ${pendingImport.transactionsCount} transactions. Replace current data?`
+                  : ''
+              }
+              confirmLabel="Replace data"
+              cancelLabel="Cancel"
+              danger
+              onConfirm={confirmImport}
+              onCancel={() => setPendingImport(null)}
+            />
 
             <label class="sr-only" for="import-backup-file">
               Import backup file

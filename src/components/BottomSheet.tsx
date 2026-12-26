@@ -18,6 +18,8 @@ export function BottomSheet({ open, title, onClose, children }: BottomSheetProps
   const sheetRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const prevFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const dragRef = useRef<{
     active: boolean;
     startY: number;
@@ -30,19 +32,21 @@ export function BottomSheet({ open, title, onClose, children }: BottomSheetProps
 
     prevFocusRef.current = document.activeElement as HTMLElement | null;
 
-    // Move initial focus inside sheet cleanly without scrolling backdrop
+    // Move initial focus to the dialog container once when opening.
+    // Never depend on `onClose` identity, or every parent re-render on keystroke
+    // would yank focus back to the close button and dismiss the mobile keyboard.
     const raf = requestAnimationFrame(() => {
       const sheet = sheetRef.current;
       if (!sheet) return;
-      const focusables = sheet.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-      const target = focusables[0] ?? sheet;
-      target.focus?.({ preventScroll: true });
+      if (!sheet.contains(document.activeElement)) {
+        sheet.focus({ preventScroll: true });
+      }
     });
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key === 'Tab') {
@@ -74,7 +78,7 @@ export function BottomSheet({ open, title, onClose, children }: BottomSheetProps
       }
       prevFocusRef.current = null;
     };
-  }, [open, onClose]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

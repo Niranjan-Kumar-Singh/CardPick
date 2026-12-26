@@ -8,6 +8,7 @@ import { getCardCycleStatus, getTodayYmdIST } from '../engine/cycles';
 import { getCardAccent, triggerHaptic } from '../engine/theme';
 import type { CapDef, CardDef, Transaction, UserCard } from '../engine/types';
 import { CardArt } from './CardArt';
+import { ConfirmModal } from './ConfirmModal';
 import { AlertIcon, PlusIcon } from './Icons';
 import { SyncStatusChip } from './SyncComponents';
 import type { SyncStatus } from '../engine/types';
@@ -408,35 +409,31 @@ export function CardsView({
                     </button>
                   </div>
                 </div>
-                {confirmDeleteId === card.id && (
-                  <div class="callout callout--warn delete-confirm-box" role="alertdialog">
-                    <span>{COPY.cards.deleteConfirm(txCountForCard(card.id))}</span>
-                    <div class="archived-actions">
-                      <button
-                        type="button"
-                        class="btn btn--danger btn--compact"
-                        onClick={() => {
-                          onDeleteCardPermanent(card.id);
-                          setConfirmDeleteId(null);
-                        }}
-                      >
-                        Confirm delete
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn--surface btn--compact"
-                        onClick={() => setConfirmDeleteId(null)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
             ))}
           </div>
         </section>
       )}
+
+      <ConfirmModal
+        open={confirmDeleteId !== null}
+        title="Delete card permanently?"
+        message={
+          confirmDeleteId
+            ? COPY.cards.deleteConfirm(txCountForCard(confirmDeleteId))
+            : ''
+        }
+        confirmLabel="Confirm delete"
+        cancelLabel="Cancel"
+        danger
+        onConfirm={() => {
+          if (confirmDeleteId) {
+            onDeleteCardPermanent(confirmDeleteId);
+          }
+          setConfirmDeleteId(null);
+        }}
+        onCancel={() => setConfirmDeleteId(null)}
+      />
     </div>
   );
 }
