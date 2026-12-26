@@ -2835,6 +2835,8 @@ export function App() {
             transactions={transactions}
             capAdjustments={capAdjustments}
             lastCardByMerchant={state.lastCardByMerchant}
+            searchIndex={searchIndex}
+            customAliases={state.customAliases}
             onClose={closeOverlayOrGoBack}
             onSave={(tx) => {
               if (demoMode) {

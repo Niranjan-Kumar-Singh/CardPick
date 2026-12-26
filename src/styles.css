@@ -4402,6 +4402,33 @@ input {
   color: var(--text-secondary);
 }
 
+.tx-draft-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: 6px 12px;
+  border-radius: var(--r-row);
+  border: 1px solid color-mix(in srgb, var(--signal) 30%, var(--hairline));
+  background: color-mix(in srgb, var(--signal) 8%, var(--surface));
+  font-size: 0.8125rem;
+  color: var(--ok-text);
+}
+
+.tx-draft-bar .text-btn {
+  min-height: 30px;
+  padding: 0 6px;
+  font-size: 0.8125rem;
+  color: var(--ok-text);
+}
+
+.tx-merchant-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: -4px;
+}
+
 .quick-log-amount {
   font-size: 1.5rem;
   font-weight: 700;

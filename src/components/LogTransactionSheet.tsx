@@ -3,7 +3,15 @@ import { maskLast4 } from '../engine/cardsModel';
 import { getTodayYmdIST } from '../engine/cycles';
 import { formatPaise, paiseToRupees, rupeesToPaise } from '../engine/format';
 import { computeTransactionRewardEstimates } from '../engine/ledger';
+import type { SearchIndex } from '../engine/search';
 import { triggerHaptic } from '../engine/theme';
+import {
+  CATEGORY_PLAIN_HINTS,
+  clearTxDraft,
+  getMerchantSuggestionsForLog,
+  loadTxDraft,
+  saveTxDraft,
+} from '../engine/txDraft';
 import type {
   CapAdjustmentEntry,
   CardsData,
@@ -32,6 +40,8 @@ interface LogTransactionSheetProps {
   transactions: Transaction[];
   capAdjustments: CapAdjustmentEntry[];
   lastCardByMerchant?: Record<string, string>;
+  searchIndex?: SearchIndex | null;
+  customAliases?: Record<string, string>;
   onClose: () => void;
   onSave: (tx: Transaction) => void;
   onDelete?: (tx: Transaction) => void;
@@ -46,6 +56,8 @@ export function LogTransactionSheet({
   transactions,
   capAdjustments,
   lastCardByMerchant = {},
+  searchIndex = null,
+  customAliases = {},
   onClose,
   onSave,
   onDelete,
@@ -73,6 +85,9 @@ export function LogTransactionSheet({
   const [categoryId, setCategoryId] = useState('shopping');
   const [channel, setChannel] = useState<Channel>('online');
   const [note, setNote] = useState('');
+  const [manualCategory, setManualCategory] = useState(false);
+  const [matchedMerchantLabel, setMatchedMerchantLabel] = useState<string | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedFeedback, setSavedFeedback] = useState<{
     tx: Transaction;
@@ -80,14 +95,23 @@ export function LogTransactionSheet({
   } | null>(null);
 
   const wasOpenRef = useRef(false);
-  const lastInitRef = useRef<LogTransactionInitial | null>(null);
+  const lastEditIdRef = useRef<string | null>(null);
+  const [draftReady, setDraftReady] = useState(false);
 
   useEffect(() => {
+    if (!open) {
+      wasOpenRef.current = false;
+      setDraftReady(false);
+      return;
+    }
     const justOpened = open && !wasOpenRef.current;
-    const initChangedWhileOpen = open && initial !== lastInitRef.current;
+    const nextEditId = initial?.editingTx?.id ?? null;
+    const switchedEditTarget = open && nextEditId !== lastEditIdRef.current;
     wasOpenRef.current = open;
-    lastInitRef.current = initial;
-    if (!justOpened && !initChangedWhileOpen) return;
+    lastEditIdRef.current = nextEditId;
+    if (!justOpened && !switchedEditTarget) return;
+
+    setDraftReady(false);
 
     setErrorMsg(null);
     setSavedFeedback(null);
@@ -101,6 +125,30 @@ export function LogTransactionSheet({
       setCategoryId(tx.categoryId);
       setChannel(tx.channel);
       setNote(tx.note);
+      setManualCategory(true);
+      setMatchedMerchantLabel(null);
+      setDraftRestored(false);
+      return;
+    }
+
+    // Restore saved draft if user minimized / switched apps / reloaded mid-entry
+    const savedDraft = !initial?.merchant && !initial?.amountRupees ? loadTxDraft() : null;
+    if (savedDraft) {
+      const validCard = activeWalletCards.some((c) => c.id === savedDraft.cardId)
+        ? savedDraft.cardId
+        : (initial?.cardId ?? orderedCards[0]?.id ?? '');
+      setType(savedDraft.type);
+      setCardId(validCard);
+      setAmountText(savedDraft.amountText);
+      setDateYmd(savedDraft.dateYmd && savedDraft.dateYmd <= todayYmd ? savedDraft.dateYmd : todayYmd);
+      setMerchant(savedDraft.merchant);
+      setCategoryId(savedDraft.categoryId || 'shopping');
+      setChannel(savedDraft.channel);
+      setNote(savedDraft.note);
+      setManualCategory(Boolean(savedDraft.manualCategory));
+      setMatchedMerchantLabel(null);
+      setDraftRestored(true);
+      setDraftReady(true);
       return;
     }
 
@@ -118,7 +166,40 @@ export function LogTransactionSheet({
     setCategoryId(initial?.categoryId ?? 'shopping');
     setChannel(initial?.channel ?? 'online');
     setNote('');
+    setManualCategory(Boolean(initial?.categoryId));
+    setMatchedMerchantLabel(null);
+    setDraftRestored(false);
+    setDraftReady(true);
   }, [open, initial, activeWalletCards, orderedCards, lastCardByMerchant, todayYmd]);
+
+  // Persist new-transaction draft on every change so switching apps or reloading never loses work
+  useEffect(() => {
+    if (!open || !draftReady || initial?.editingTx || savedFeedback) return;
+    saveTxDraft({
+      type,
+      cardId,
+      amountText,
+      dateYmd,
+      merchant,
+      categoryId,
+      channel,
+      note,
+      manualCategory,
+      updatedAt: Date.now(),
+    });
+  }, [open, draftReady, initial?.editingTx, savedFeedback, type, cardId, amountText, dateYmd, merchant, categoryId, channel, note, manualCategory]);
+
+  const merchantSuggestions = useMemo(
+    () =>
+      getMerchantSuggestionsForLog({
+        query: merchant,
+        searchIndex,
+        categories: runtimeData.categories,
+        customAliases,
+        limit: 4,
+      }),
+    [merchant, searchIndex, runtimeData.categories, customAliases]
+  );
 
   const parsedRupees = Number(String(amountText).replace(/,/g, ''));
   const amountPaise =
@@ -167,6 +248,60 @@ export function LogTransactionSheet({
         setCardId(remembered);
       }
     }
+    if (!val.trim()) {
+      setMatchedMerchantLabel(null);
+      if (!manualCategory && !initial?.categoryId) {
+        setCategoryId('shopping');
+      }
+      return;
+    }
+    if (!manualCategory && !initial?.editingTx) {
+      const matches = getMerchantSuggestionsForLog({
+        query: val,
+        searchIndex,
+        categories: runtimeData.categories,
+        customAliases,
+        limit: 1,
+      });
+      if (matches[0]) {
+        setCategoryId(matches[0].categoryId);
+        setMatchedMerchantLabel(matches[0].categoryLabel);
+      } else {
+        setMatchedMerchantLabel(null);
+      }
+    }
+  };
+
+  const applyMerchantSuggestion = (sug: {
+    label: string;
+    categoryId: string;
+    categoryLabel: string;
+    defaultChannel: Channel;
+  }) => {
+    setMerchant(sug.label);
+    setCategoryId(sug.categoryId);
+    setManualCategory(true);
+    setMatchedMerchantLabel(sug.categoryLabel);
+    if (!initial?.editingTx && !initial?.cardId) {
+      const remembered = lastCardByMerchant[sug.label.trim().toLowerCase()];
+      if (remembered && activeWalletCards.some((c) => c.id === remembered)) {
+        setCardId(remembered);
+      }
+    }
+    triggerHaptic(5);
+  };
+
+  const handleClearDraft = () => {
+    clearTxDraft();
+    setAmountText('');
+    setMerchant('');
+    setNote('');
+    setCategoryId('shopping');
+    setChannel('online');
+    setDateYmd(todayYmd);
+    setManualCategory(false);
+    setMatchedMerchantLabel(null);
+    setDraftRestored(false);
   };
 
   const handleSubmit = (e: Event) => {
@@ -210,6 +345,8 @@ export function LogTransactionSheet({
       'card';
 
     onSave(tx);
+    clearTxDraft();
+    setDraftRestored(false);
     triggerHaptic(8);
     if (initial?.editingTx) {
       onClose();
@@ -252,9 +389,7 @@ export function LogTransactionSheet({
               class="btn btn--surface"
               onClick={() => {
                 setSavedFeedback(null);
-                setAmountText('');
-                setMerchant('');
-                setNote('');
+                handleClearDraft();
               }}
             >
               Add another
@@ -266,6 +401,14 @@ export function LogTransactionSheet({
         </div>
       ) : (
         <form class="form-stack" onSubmit={handleSubmit}>
+          {draftRestored && !isEditing && (
+            <div class="tx-draft-bar" role="status">
+              <span>Draft restored from where you left off.</span>
+              <button type="button" class="text-btn" onClick={handleClearDraft}>
+                Clear
+              </button>
+            </div>
+          )}
           <div class="segmented segmented--full" role="group" aria-label="Transaction type">
             {(['spend', 'payment', 'refund'] as const).map((t) => (
               <button
@@ -325,7 +468,7 @@ export function LogTransactionSheet({
                 id="tx-merchant"
                 class="text-input hint-input"
                 type="text"
-                placeholder="e.g. Blinkit"
+                placeholder="e.g. Domino's, Blinkit"
                 value={merchant}
                 onInput={(e) => handleMerchantChange(e.currentTarget.value)}
               />
@@ -346,42 +489,76 @@ export function LogTransactionSheet({
             </div>
           </div>
 
-          {type !== 'payment' && (
-            <div class="field-grid-2">
-              <div class="field-row">
-                <label class="field-label" for="tx-category">
-                  Category
-                </label>
-                <select
-                  id="tx-category"
-                  class="text-input"
-                  value={categoryId}
-                  onChange={(e) => setCategoryId(e.currentTarget.value)}
+          {merchantSuggestions.length > 0 && type !== 'payment' && (
+            <div class="tx-merchant-suggest" role="group" aria-label="Matching merchants">
+              {merchantSuggestions.map((sug) => (
+                <button
+                  key={`${sug.label}:${sug.categoryId}`}
+                  type="button"
+                  class={`quick-chip ${
+                    merchant.toLowerCase() === sug.label.toLowerCase() &&
+                    categoryId === sug.categoryId
+                      ? 'is-active'
+                      : ''
+                  }`}
+                  onClick={() => applyMerchantSuggestion(sug)}
                 >
-                  {runtimeData.categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div class="field-row">
-                <label class="field-label" for="tx-channel">
-                  Paid by
-                </label>
-                <select
-                  id="tx-channel"
-                  class="text-input"
-                  value={channel}
-                  onChange={(e) => setChannel(e.currentTarget.value as Channel)}
-                >
-                  <option value="online">Online</option>
-                  <option value="swipe">Swipe / Tap</option>
-                  <option value="upi">UPI QR</option>
-                </select>
-              </div>
+                  {sug.label} · {sug.categoryLabel}
+                </button>
+              ))}
             </div>
+          )}
+
+          {type !== 'payment' && (
+            <>
+              <div class="field-grid-2">
+                <div class="field-row">
+                  <label class="field-label" for="tx-category">
+                    Category
+                  </label>
+                  <select
+                    id="tx-category"
+                    class="text-input"
+                    value={categoryId}
+                    onChange={(e) => {
+                      setCategoryId(e.currentTarget.value);
+                      setManualCategory(true);
+                      setMatchedMerchantLabel(null);
+                    }}
+                  >
+                    {runtimeData.categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div class="field-row">
+                  <label class="field-label" for="tx-channel">
+                    Paid by
+                  </label>
+                  <select
+                    id="tx-channel"
+                    class="text-input"
+                    value={channel}
+                    onChange={(e) => setChannel(e.currentTarget.value as Channel)}
+                  >
+                    <option value="online">Online / App</option>
+                    <option value="swipe">Swipe / Tap</option>
+                    <option value="upi">UPI QR</option>
+                  </select>
+                </div>
+              </div>
+              {(matchedMerchantLabel || CATEGORY_PLAIN_HINTS[categoryId]) && (
+                <p class="field-helper" style={{ marginTop: '-4px' }}>
+                  {matchedMerchantLabel
+                    ? `Auto-picked: ${matchedMerchantLabel}. `
+                    : ''}
+                  {CATEGORY_PLAIN_HINTS[categoryId] ?? ''}
+                </p>
+              )}
+            </>
           )}
 
           <div class="field-row">
