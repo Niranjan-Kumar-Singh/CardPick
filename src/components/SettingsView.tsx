@@ -505,6 +505,13 @@ export function SettingsView({
                     </button>
                   </div>
 
+                  {syncStatus === 'idle' && !syncError && (
+                    <p class="field-helper" style={{ margin: 0 }}>
+                      For security, CardPick keeps your Google sign-in in memory only. Tap Sync now
+                      whenever you want to back up or sync after reopening the app.
+                    </p>
+                  )}
+
                   {syncError && (
                     <div class="callout callout--warn" role="alert">
                       <AlertIcon size={16} class="callout__icon" />

@@ -139,6 +139,19 @@ export function SyncStatusChip({
     );
   }
 
+  if (status === 'idle') {
+    const label = lastSyncedAt ? `Synced ${formatSyncTimestamp(lastSyncedAt)}` : 'Ready to sync';
+    return (
+      <span
+        class={`sync-chip sync-chip--muted ${compact ? 'sync-chip--compact' : ''}`}
+        role="status"
+      >
+        <CheckIcon size={13} />
+        <span>{label}</span>
+      </span>
+    );
+  }
+
   const label =
     status === 'synced' || (lastSyncedAt && Date.now() - lastSyncedAt < 120_000)
       ? 'Synced just now'

@@ -452,8 +452,9 @@ export function App() {
           ) {
             void performSync({ interactive: false });
           } else if (isRegisteredGoogleOrigin() && getGoogleClientId()) {
-            // Never trigger a Google sign-in popup automatically on app open.
-            setSyncStatus('needs_signin');
+            // Never trigger a Google sign-in popup or alarming error on reload;
+            // the access token lives in memory only for security.
+            setSyncStatus('idle');
           } else if (normalizedState.sync.lastSyncedAt) {
             setSyncStatus('synced');
           }
@@ -669,7 +670,7 @@ export function App() {
       ) {
         void performSync({ interactive: false });
       } else if (stateRef.current?.sync?.enabled) {
-        setSyncStatus('needs_signin');
+        setSyncStatus('idle');
       }
       if (
         stateRef.current?.suggestions?.enabled &&
@@ -761,7 +762,7 @@ export function App() {
       return;
     }
     if (!getInMemoryAuthSession()) {
-      setSyncStatus('needs_signin');
+      setSyncStatus('idle');
       return;
     }
     pushTimerRef.current = window.setTimeout(() => {
@@ -797,7 +798,7 @@ export function App() {
       if (!session) {
         if (!options.interactive) {
           // Never open Google's sign-in popup automatically.
-          setSyncStatus('needs_signin');
+          setSyncStatus('idle');
           setSyncError(null);
           return;
         }
