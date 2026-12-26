@@ -1036,6 +1036,15 @@ export function App() {
   );
 
   const searchFocused = route.overlay === 'search';
+  const prevSearchFocusedRef = useRef(false);
+
+  // Clear query whenever search overlay closes (Done, tab tap, or browser/hardware Back)
+  useEffect(() => {
+    if (prevSearchFocusedRef.current && !searchFocused && query) {
+      setQuery('');
+    }
+    prevSearchFocusedRef.current = searchFocused;
+  }, [searchFocused]);
 
   const searchResponse = useMemo(() => {
     if (!searchIndex || !state || !query.trim()) {
@@ -1142,6 +1151,7 @@ export function App() {
     categoryId: string;
     merchantName?: string;
     channel: Channel;
+    skipRecent?: boolean;
   }) => {
     triggerHaptic(8);
     const nextRoute: AppRouteState = {
@@ -1164,6 +1174,8 @@ export function App() {
       pushRoute(nextRoute);
     }
 
+    if (dest.skipRecent) return;
+
     const recentItem: SavedDestination = {
       label: dest.label,
       categoryId: dest.categoryId,
@@ -1182,6 +1194,7 @@ export function App() {
     const trimmed = raw.trim();
     const norm = normalizeText(trimmed);
     if (norm.length < 2) return;
+    setQuery('');
     updateState((prev) => {
       const existing = prev.unmatchedSearches ?? [];
       const filtered = existing.filter((s) => normalizeText(s) !== norm);
@@ -1281,6 +1294,7 @@ export function App() {
       label: toTitleLabel(rawQuery),
       categoryId: cat.id,
       channel: 'online',
+      skipRecent: true,
     });
   };
 
@@ -1341,7 +1355,13 @@ export function App() {
     pushRoute(HOME_ROUTE);
   };
 
+  const closeSearch = () => {
+    setQuery('');
+    closeOverlayOrGoBack();
+  };
+
   const navigateTab = (nextView: Exclude<RouteView, 'result'>) => {
+    setQuery('');
     if (routeRef.current.view === nextView) {
       if (routeRef.current.overlay) {
         closeOverlayOrGoBack();
@@ -2637,10 +2657,46 @@ export function App() {
               onInstallClick={handleInstallClick}
               onDeleteAlias={(word) =>
                 updateState((prev) => {
+                  const norm = normalizeText(word);
                   const nextAliases = { ...(prev.customAliases ?? {}) };
                   delete nextAliases[word];
-                  return { ...prev, customAliases: nextAliases };
+                  const nextRecents = prev.recents.filter(
+                    (r) => normalizeText(r.label) !== norm
+                  );
+                  const nextPins = prev.pins.filter(
+                    (p) => normalizeText(p.label) !== norm
+                  );
+                  const nextUnmatched = (prev.unmatchedSearches ?? []).filter(
+                    (s) => normalizeText(s) !== norm
+                  );
+                  return {
+                    ...prev,
+                    customAliases: nextAliases,
+                    recents: nextRecents,
+                    pins: nextPins,
+                    unmatchedSearches: nextUnmatched,
+                  };
                 })
+              }
+              onDeleteUnmatched={(word) =>
+                updateState((prev) => {
+                  const norm = normalizeText(word);
+                  return {
+                    ...prev,
+                    unmatchedSearches: (prev.unmatchedSearches ?? []).filter(
+                      (s) => normalizeText(s) !== norm
+                    ),
+                    recents: prev.recents.filter(
+                      (r) => normalizeText(r.label) !== norm
+                    ),
+                    pins: prev.pins.filter(
+                      (p) => normalizeText(p.label) !== norm
+                    ),
+                  };
+                })
+              }
+              onClearUnmatched={() =>
+                updateState((prev) => ({ ...prev, unmatchedSearches: [] }))
               }
               onImportState={(next) => {
                 const rolled = rolloverCaps(data.caps, next.capUsage, next.resetDays);
@@ -2702,7 +2758,7 @@ export function App() {
           setQuery('');
           pushRoute({ view: 'browse', overlay: null });
         }}
-        onClose={closeOverlayOrGoBack}
+        onClose={closeSearch}
       />
 
       {selectedDetailCard && (
@@ -3024,7 +3080,7 @@ export function App() {
               isPaymentApp={Boolean(searchResponse.paymentApp)}
               onQueryChange={setQuery}
               onOpenSearch={() => openOverlay('search')}
-              onCloseSearch={closeOverlayOrGoBack}
+              onCloseSearch={closeSearch}
               onSubmitTop={() => {
                 if (suggestions[0]) handleSelectHit(suggestions[0]);
               }}

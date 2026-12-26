@@ -85,6 +85,8 @@ interface SettingsViewProps {
   onImportFullBackup: (payload: CardPickBackupPayload) => void;
   onBackupCompleted: () => void;
   onDeleteAlias: (word: string) => void;
+  onDeleteUnmatched: (word: string) => void;
+  onClearUnmatched: () => void;
   syncStatus: SyncStatus;
   syncError: string | null;
   syncNotice: string | null;
@@ -146,6 +148,8 @@ export function SettingsView({
   onImportFullBackup,
   onBackupCompleted,
   onDeleteAlias,
+  onDeleteUnmatched,
+  onClearUnmatched,
   syncStatus,
   syncError,
   syncNotice,
@@ -177,6 +181,7 @@ export function SettingsView({
   // Only the first section (Backup and sync) is open by default to keep Settings calm (~1.3 screens)
   const [openSection, setOpenSection] = useState<SettingsSectionId | null>('backup');
   const [pinFormOpen, setPinFormOpen] = useState(false);
+  const [confirmClearUnmatched, setConfirmClearUnmatched] = useState(false);
 
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<BackupPreview | null>(null);
@@ -1003,6 +1008,61 @@ export function SettingsView({
                 {diagStatus}
               </p>
             )}
+
+            {/* Unmatched searches */}
+            <div class="security-card">
+              <div class="list-row list-row--static" style={{ padding: 0, border: 0, background: 'transparent' }}>
+                <strong>
+                  Unmatched searches
+                  {(state.unmatchedSearches?.length ?? 0) > 0
+                    ? ` (${state.unmatchedSearches.length})`
+                    : ''}
+                </strong>
+                {(state.unmatchedSearches?.length ?? 0) > 1 && (
+                  <button
+                    type="button"
+                    class="text-btn"
+                    style={{ minHeight: '32px', padding: '0 4px', fontSize: '0.8125rem' }}
+                    onClick={() => setConfirmClearUnmatched(true)}
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
+              {(state.unmatchedSearches?.length ?? 0) === 0 ? (
+                <p class="field-helper">Words CardPick didn&apos;t recognise appear here.</p>
+              ) : (
+                <div class="list-group" role="list" aria-label="Unmatched searches">
+                  {state.unmatchedSearches.map((word) => (
+                    <div key={word} class="list-row list-row--static" role="listitem">
+                      <span class="list-row__label">{word}</span>
+                      <button
+                        type="button"
+                        class="icon-btn icon-btn--ghost"
+                        aria-label={`Delete unmatched search ${word}`}
+                        onClick={() => onDeleteUnmatched(word)}
+                      >
+                        <ClearIcon size={16} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <ConfirmModal
+              open={confirmClearUnmatched}
+              title="Clear unmatched searches?"
+              message="Remove all saved unmatched search words permanently?"
+              confirmLabel="Clear all"
+              cancelLabel="Cancel"
+              danger
+              onConfirm={() => {
+                onClearUnmatched();
+                setConfirmClearUnmatched(false);
+              }}
+              onCancel={() => setConfirmClearUnmatched(false)}
+            />
 
             {/* Words I taught CardPick */}
             <div class="security-card">
