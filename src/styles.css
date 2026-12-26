@@ -2507,17 +2507,14 @@ input {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding-bottom: var(--sp-2);
+  padding-bottom: var(--sp-4);
 }
 
-.onboarding-body > .result-actions {
-  position: sticky;
-  bottom: -8px;
-  z-index: 2;
-  background: var(--surface);
-  padding: var(--sp-2) 0 var(--sp-1);
-  margin-top: auto;
+.onboarding-footer {
+  flex: none;
+  padding-top: var(--sp-3);
   border-top: 1px solid var(--hairline);
+  background: var(--surface);
 }
 
 .onboarding-title {
@@ -4386,6 +4383,7 @@ input {
   flex-direction: column;
   gap: var(--sp-3);
   padding: var(--sp-4);
+  margin-bottom: var(--sp-3);
   border-radius: var(--r-card);
   border: 1px solid var(--hairline);
   background: var(--surface);

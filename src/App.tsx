@@ -78,10 +78,16 @@ import {
   isRegisteredGoogleOrigin,
   requestGoogleAccessToken,
   revokeGoogleToken,
+  shouldAutoAttemptSync,
 } from './engine/googleAuth';
 import { computeInsightsSummary, deriveLedgerCapUsage } from './engine/ledger';
 import { computeCapNudges, pickRotatingTip } from './engine/engagement';
-import { computeHomePersonalization, shouldShowBackupReminder } from './engine/personalize';
+import {
+  applyUpdateDefaultsForExistingUser,
+  computeHomePersonalization,
+  resolveHomeHelperBlock,
+  shouldShowBackupReminder,
+} from './engine/personalize';
 import { rankCards } from './engine/rank';
 import {
   type AppRouteState,
@@ -392,9 +398,26 @@ export function App() {
           showOnboarding = !initial.onboardingDone;
         }
 
+        const earliestRecordAt = (() => {
+          const ts: number[] = [];
+          for (const c of resolvedCards) {
+            if (typeof c.createdAt === 'number' && Number.isFinite(c.createdAt)) ts.push(c.createdAt);
+          }
+          for (const tx of resolvedTx) {
+            if (typeof tx.createdAt === 'number' && Number.isFinite(tx.createdAt)) ts.push(tx.createdAt);
+          }
+          return ts.length > 0 ? Math.min(...ts) : undefined;
+        })();
+        const normalizedState = applyUpdateDefaultsForExistingUser(
+          nextState,
+          resolvedCards,
+          legacyExists,
+          Date.now(),
+          earliestRecordAt
+        );
         const existingPreSync = await loadPreSyncSnapshot();
         if (cancelled) return;
-        saveState(nextState);
+        saveState(normalizedState);
         setCatalogData(loaded);
         userCardsRef.current = resolvedCards;
         transactionsRef.current = resolvedTx;
@@ -409,18 +432,29 @@ export function App() {
         }
         setSearchData(loadedSearchData);
         setChangelogEntries(Array.isArray(loadedChangelog) ? loadedChangelog : []);
-        if (nextState.appLock?.enabled) {
+        if (normalizedState.appLock?.enabled) {
           setIsLocked(true);
         }
-        stateRef.current = nextState;
-        setState(nextState);
+        stateRef.current = normalizedState;
+        setState(normalizedState);
 
-        if (nextState.sync?.enabled) {
+        if (normalizedState.sync?.enabled) {
           if (typeof navigator !== 'undefined' && navigator.onLine === false) {
             setSyncStatus('offline');
-          } else if (isRegisteredGoogleOrigin() && getGoogleClientId()) {
+          } else if (
+            shouldAutoAttemptSync({
+              syncEnabled: true,
+              isOnline: true,
+              hasInMemoryToken: Boolean(getInMemoryAuthSession()),
+              isRegisteredOrigin: isRegisteredGoogleOrigin(),
+              hasClientId: Boolean(getGoogleClientId()),
+            })
+          ) {
             void performSync({ interactive: false });
-          } else if (nextState.sync.lastSyncedAt) {
+          } else if (isRegisteredGoogleOrigin() && getGoogleClientId()) {
+            // Never trigger a Google sign-in popup automatically on app open.
+            setSyncStatus('needs_signin');
+          } else if (normalizedState.sync.lastSyncedAt) {
             setSyncStatus('synced');
           }
         }
@@ -549,11 +583,13 @@ export function App() {
         }
         hiddenAtRef.current = null;
         if (
-          stateRef.current?.sync?.enabled &&
-          typeof navigator !== 'undefined' &&
-          navigator.onLine !== false &&
-          isRegisteredGoogleOrigin() &&
-          getGoogleClientId() &&
+          shouldAutoAttemptSync({
+            syncEnabled: Boolean(stateRef.current?.sync?.enabled),
+            isOnline: typeof navigator === 'undefined' || navigator.onLine !== false,
+            hasInMemoryToken: Boolean(getInMemoryAuthSession()),
+            isRegisteredOrigin: isRegisteredGoogleOrigin(),
+            hasClientId: Boolean(getGoogleClientId()),
+          }) &&
           Date.now() - lastPullAttemptRef.current > 15_000
         ) {
           void performSync({ interactive: false });
@@ -622,8 +658,18 @@ export function App() {
   useEffect(() => {
     const onOnline = () => {
       setIsOffline(false);
-      if (stateRef.current?.sync?.enabled && isRegisteredGoogleOrigin() && getGoogleClientId()) {
+      if (
+        shouldAutoAttemptSync({
+          syncEnabled: Boolean(stateRef.current?.sync?.enabled),
+          isOnline: true,
+          hasInMemoryToken: Boolean(getInMemoryAuthSession()),
+          isRegisteredOrigin: isRegisteredGoogleOrigin(),
+          hasClientId: Boolean(getGoogleClientId()),
+        })
+      ) {
         void performSync({ interactive: false });
+      } else if (stateRef.current?.sync?.enabled) {
+        setSyncStatus('needs_signin');
       }
       if (
         stateRef.current?.suggestions?.enabled &&
@@ -714,6 +760,10 @@ export function App() {
       setSyncStatus('offline');
       return;
     }
+    if (!getInMemoryAuthSession()) {
+      setSyncStatus('needs_signin');
+      return;
+    }
     pushTimerRef.current = window.setTimeout(() => {
       pushTimerRef.current = null;
       void performSync({ interactive: false });
@@ -745,8 +795,14 @@ export function App() {
     try {
       let session = getInMemoryAuthSession();
       if (!session) {
+        if (!options.interactive) {
+          // Never open Google's sign-in popup automatically.
+          setSyncStatus('needs_signin');
+          setSyncError(null);
+          return;
+        }
         try {
-          session = await requestGoogleAccessToken({ silent: !options.interactive });
+          session = await requestGoogleAccessToken({ silent: false });
         } catch (authErr) {
           const mapped = mapSyncErrorMessage(authErr);
           if (mapped.kind === 'offline') {
@@ -2093,7 +2149,20 @@ export function App() {
             </div>
           )}
 
-          {route.view === 'home' && (
+          {route.view === 'home' && (() => {
+            const checklistComplete =
+              activeCards.filter((c) => !c.archivedAt).length > 0 &&
+              activeCards.some((c) => !c.archivedAt && c.limit > 0 && Boolean(c.billingDay)) &&
+              activeTransactions.length > 0;
+            const helperBlock = resolveHomeHelperBlock({
+              demoMode,
+              onboardingOpen,
+              checklistComplete,
+              setupChecklistDismissed: Boolean(state.setupChecklistDismissed),
+              homeCoachMarksDone: Boolean(state.homeCoachMarksDone),
+              hasTip: Boolean(rotatingTip),
+            });
+            return (
             <HomeView
               data={data}
               userCards={activeCards}
@@ -2104,23 +2173,15 @@ export function App() {
                 shouldShowBackupReminder(
                   activeTransactions.length,
                   activeCards,
-                  state.lastBackupAt
+                  state.lastBackupAt,
+                  Date.now(),
+                  state.firstUsedAt
                 )
               }
-              showSetupChecklist={
-                !demoMode &&
-                !state.setupChecklistDismissed &&
-                !(
-                  activeCards.filter((c) => !c.archivedAt).length > 0 &&
-                  activeCards.some((c) => !c.archivedAt && c.limit > 0 && Boolean(c.billingDay)) &&
-                  activeTransactions.length > 0
-                )
-              }
-              showCoachMarks={
-                !demoMode && !onboardingOpen && !state.homeCoachMarksDone
-              }
+              showSetupChecklist={helperBlock === 'checklist'}
+              showCoachMarks={helperBlock === 'coach'}
               capNudges={capNudges}
-              rotatingTip={rotatingTip}
+              rotatingTip={helperBlock === 'tip' ? rotatingTip : null}
               onDismissTip={(tipKey) =>
                 updateStateRaw((prev) => ({
                   ...prev,
@@ -2196,7 +2257,8 @@ export function App() {
                 updateState((prev) => ({ ...prev, installHintDismissed: true }))
               }
             />
-          )}
+            );
+          })()}
 
           {route.view === 'result' && !route.categoryId && route.paymentApp && (
             <div class="result-view">

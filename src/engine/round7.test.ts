@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { shouldAutoAttemptSync } from './googleAuth';
+import {
+  applyUpdateDefaultsForExistingUser,
+  resolveHomeHelperBlock,
+  shouldShowBackupReminder,
+} from './personalize';
 import {
   formatLimitInputValue,
   parseLimitInputValue,
@@ -155,5 +161,150 @@ describe('Round 7 Part C & helpers: storage warning, icon-only button names, pla
     expect(suggestDueDayFromStatement(1)).toBe(19);
     expect(suggestDueDayFromStatement(15)).toBe(3);
     expect(suggestDueDayFromStatement(undefined)).toBeUndefined();
+  });
+
+  it('shows only one Home helper block in priority order: checklist, then coach, then tip (after checklist finishes)', () => {
+    // New user: checklist beats coach and tip
+    expect(
+      resolveHomeHelperBlock({
+        demoMode: false,
+        onboardingOpen: false,
+        checklistComplete: false,
+        setupChecklistDismissed: false,
+        homeCoachMarksDone: false,
+        hasTip: true,
+      })
+    ).toBe('checklist');
+
+    // Checklist finished -> Quick tour shown next (no tip yet)
+    expect(
+      resolveHomeHelperBlock({
+        demoMode: false,
+        onboardingOpen: false,
+        checklistComplete: true,
+        setupChecklistDismissed: false,
+        homeCoachMarksDone: false,
+        hasTip: true,
+      })
+    ).toBe('coach');
+
+    // Checklist dismissed (not finished) & coach done -> no tip yet
+    expect(
+      resolveHomeHelperBlock({
+        demoMode: false,
+        onboardingOpen: false,
+        checklistComplete: false,
+        setupChecklistDismissed: true,
+        homeCoachMarksDone: true,
+        hasTip: true,
+      })
+    ).toBe('none');
+
+    // Checklist finished & coach done -> rotating tip appears
+    expect(
+      resolveHomeHelperBlock({
+        demoMode: false,
+        onboardingOpen: false,
+        checklistComplete: true,
+        setupChecklistDismissed: false,
+        homeCoachMarksDone: true,
+        hasTip: true,
+      })
+    ).toBe('tip');
+
+    // Demo mode shows none
+    expect(
+      resolveHomeHelperBlock({
+        demoMode: true,
+        onboardingOpen: false,
+        checklistComplete: true,
+        setupChecklistDismissed: false,
+        homeCoachMarksDone: true,
+        hasTip: true,
+      })
+    ).toBe('none');
+  });
+
+  it('gates backup reminder banner to tx >= 1 and 3+ days of use (never on first Home view)', () => {
+    const day = 86_400_000;
+    const t0 = Date.parse('2026-12-20T09:00:00Z');
+    const cardWithLimit = makeCard(10000000);
+
+    expect(shouldShowBackupReminder(0, [cardWithLimit], undefined, t0, t0)).toBe(false);
+    expect(shouldShowBackupReminder(1, [cardWithLimit], undefined, t0, t0)).toBe(false);
+    expect(shouldShowBackupReminder(1, [cardWithLimit], undefined, t0 + 2 * day, t0)).toBe(false);
+    expect(shouldShowBackupReminder(0, [cardWithLimit], undefined, t0 + 5 * day, t0)).toBe(false);
+    expect(shouldShowBackupReminder(1, [cardWithLimit], undefined, t0 + 3 * day, t0)).toBe(true);
+    expect(shouldShowBackupReminder(1, [cardWithLimit], undefined, t0 + 3 * day, undefined)).toBe(
+      false
+    );
+  });
+
+  it('suppresses Quick tour for existing users updating with cards and preserves brand-new users', () => {
+    const now = Date.parse('2026-12-26T10:00:00Z');
+    const older = now - 10 * 86_400_000;
+
+    // Existing user with cards updating from older version
+    const updated = applyUpdateDefaultsForExistingUser(
+      { homeCoachMarksDone: false, firstUsedAt: undefined },
+      [makeCard(10000000)],
+      false,
+      now,
+      older
+    );
+    expect(updated.homeCoachMarksDone).toBe(true);
+    expect(updated.firstUsedAt).toBe(older);
+
+    // Existing user with legacy state
+    const legacy = applyUpdateDefaultsForExistingUser(
+      { homeCoachMarksDone: false, firstUsedAt: undefined },
+      [],
+      true,
+      now
+    );
+    expect(legacy.homeCoachMarksDone).toBe(true);
+    expect(legacy.firstUsedAt).toBe(now);
+
+    // Brand-new user keeps Quick tour enabled and starts firstUsedAt now
+    const fresh = applyUpdateDefaultsForExistingUser(
+      { homeCoachMarksDone: false, firstUsedAt: undefined },
+      [],
+      false,
+      now
+    );
+    expect(fresh.homeCoachMarksDone).toBe(false);
+    expect(fresh.firstUsedAt).toBe(now);
+  });
+
+  it('never attempts automatic background Google sign-in without an in-memory token', () => {
+    expect(
+      shouldAutoAttemptSync({
+        syncEnabled: true,
+        isOnline: true,
+        hasInMemoryToken: false,
+        isRegisteredOrigin: true,
+        hasClientId: true,
+      })
+    ).toBe(false);
+
+    expect(
+      shouldAutoAttemptSync({
+        syncEnabled: true,
+        isOnline: true,
+        hasInMemoryToken: true,
+        isRegisteredOrigin: true,
+        hasClientId: true,
+      })
+    ).toBe(true);
+
+    expect(
+      shouldAutoAttemptSync({
+        syncEnabled: true,
+        isOnline: false,
+        hasInMemoryToken: true,
+        isRegisteredOrigin: true,
+        hasClientId: true,
+      })
+    ).toBe(false);
   });
 });

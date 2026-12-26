@@ -48,6 +48,7 @@ export interface PersistedState {
   privacyMode?: boolean;
   lastBackupAt?: number;
   lastOpenedAt?: number;
+  firstUsedAt?: number;
   hideGoogleTestingNotice?: boolean;
   lastSeenChangelogDate?: string;
   lastCardByMerchant?: Record<string, string>;
@@ -164,6 +165,10 @@ export function loadState(cardIds: string[]): PersistedState {
       lastOpenedAt:
         typeof parsed.lastOpenedAt === 'number' && Number.isFinite(parsed.lastOpenedAt)
           ? parsed.lastOpenedAt
+          : undefined,
+      firstUsedAt:
+        typeof parsed.firstUsedAt === 'number' && Number.isFinite(parsed.firstUsedAt)
+          ? parsed.firstUsedAt
           : undefined,
       hideGoogleTestingNotice: Boolean(parsed.hideGoogleTestingNotice),
       lastSeenChangelogDate:

@@ -148,202 +148,210 @@ export function OnboardingFlow({
         )}
 
         {step === 2 && (
-          <div class="onboarding-body">
-            <div class="onboarding-step2-head">
-              <h1 class="onboarding-title">What cards do you have?</h1>
-              <span class="sync-chip sync-chip--muted tabular">{selectedIds.size} selected</span>
-            </div>
+          <>
+            <div class="onboarding-body">
+              <div class="onboarding-step2-head">
+                <h1 class="onboarding-title">What cards do you have?</h1>
+                <span class="sync-chip sync-chip--muted tabular">{selectedIds.size} selected</span>
+              </div>
 
-            <div class="onboarding-search-wrap">
-              <SearchIcon size={16} />
-              <input
-                type="search"
-                class="onboarding-search-input"
-                placeholder="Search cards (e.g. RuPay, Visa, Axis)"
-                aria-label="Search catalog cards"
-                value={searchText}
-                onInput={(e) => setSearchText(e.currentTarget.value)}
-              />
-            </div>
+              <div class="onboarding-search-wrap">
+                <SearchIcon size={16} />
+                <input
+                  type="search"
+                  class="onboarding-search-input"
+                  placeholder="Search cards (e.g. RuPay, Visa, Axis)"
+                  aria-label="Search catalog cards"
+                  value={searchText}
+                  onInput={(e) => setSearchText(e.currentTarget.value)}
+                />
+              </div>
 
-            <div class="onboarding-card-grid" role="group" aria-label="Catalog credit cards">
-              {filteredCatalog.map((card) => {
-                const picked = selectedIds.has(card.id);
-                const isVirtual = card.form === 'virtual';
-                return (
-                  <button
-                    key={card.id}
-                    type="button"
-                    aria-pressed={picked}
-                    class={`onboarding-art-tile ${picked ? 'is-picked' : ''}`}
-                    onClick={() => toggleCatalog(card.id)}
-                  >
-                    <span
-                      class={`onboarding-mini-card ${isVirtual ? 'is-virtual' : ''}`}
-                      style={{
-                        background: `linear-gradient(135deg, ${card.theme.from}, ${card.theme.to})`,
-                        borderColor: card.theme.accent,
-                      }}
-                      aria-hidden="true"
+              <div class="onboarding-card-grid" role="group" aria-label="Catalog credit cards">
+                {filteredCatalog.map((card) => {
+                  const picked = selectedIds.has(card.id);
+                  const isVirtual = card.form === 'virtual';
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      aria-pressed={picked}
+                      class={`onboarding-art-tile ${picked ? 'is-picked' : ''}`}
+                      onClick={() => toggleCatalog(card.id)}
                     >
-                      <span class="onboarding-mini-card__top">
-                        <span class="onboarding-mini-card__net">
-                          {card.network === 'American Express' ? 'Amex' : card.network}
+                      <span
+                        class={`onboarding-mini-card ${isVirtual ? 'is-virtual' : ''}`}
+                        style={{
+                          background: `linear-gradient(135deg, ${card.theme.from}, ${card.theme.to})`,
+                          borderColor: card.theme.accent,
+                        }}
+                        aria-hidden="true"
+                      >
+                        <span class="onboarding-mini-card__top">
+                          <span class="onboarding-mini-card__net">
+                            {card.network === 'American Express' ? 'Amex' : card.network}
+                          </span>
+                        </span>
+                        <span class="onboarding-mini-card__bottom">
+                          {isVirtual ? (
+                            <QrMatrixIcon size={14} />
+                          ) : (
+                            <>
+                              <EmvChip />
+                              <ContactlessIcon size={11} />
+                            </>
+                          )}
                         </span>
                       </span>
-                      <span class="onboarding-mini-card__bottom">
-                        {isVirtual ? (
-                          <QrMatrixIcon size={14} />
-                        ) : (
-                          <>
-                            <EmvChip />
-                            <ContactlessIcon size={11} />
-                          </>
-                        )}
+                      <span class="onboarding-art-tile__meta">
+                        <span class="onboarding-art-tile__title">{card.name}</span>
+                        <span class="onboarding-art-tile__role">{card.role}</span>
+                        <span class="onboarding-art-tile__tag">
+                          {card.network}{isVirtual ? ' · Virtual' : ''}
+                        </span>
                       </span>
-                    </span>
-                    <span class="onboarding-art-tile__meta">
-                      <span class="onboarding-art-tile__title">{card.name}</span>
-                      <span class="onboarding-art-tile__role">{card.role}</span>
-                      <span class="onboarding-art-tile__tag">
-                        {card.network}{isVirtual ? ' · Virtual' : ''}
+                      <span
+                        class={`onboarding-art-tile__check ${picked ? 'is-picked' : ''}`}
+                        aria-hidden="true"
+                      >
+                        {picked ? <CheckCircleIcon size={18} /> : <span class="onboarding-art-tile__ring" />}
                       </span>
-                    </span>
-                    <span
-                      class={`onboarding-art-tile__check ${picked ? 'is-picked' : ''}`}
-                      aria-hidden="true"
-                    >
-                      {picked ? <CheckCircleIcon size={18} /> : <span class="onboarding-art-tile__ring" />}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                    </button>
+                  );
+                })}
+              </div>
 
-            <div class="onboarding-missing-links">
-              <button type="button" class="text-btn" onClick={onOpenCustomBuilder}>
-                Don&apos;t see your card? Add it yourself in about a minute
-              </button>
-              {onRequestAddCard && (
-                <button type="button" class="text-btn" onClick={onRequestAddCard}>
-                  Ask us to add it
+              <div class="onboarding-missing-links">
+                <button type="button" class="text-btn" onClick={onOpenCustomBuilder}>
+                  Don&apos;t see your card? Add it yourself in about a minute
                 </button>
-              )}
+                {onRequestAddCard && (
+                  <button type="button" class="text-btn" onClick={onRequestAddCard}>
+                    Ask us to add it
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div class="result-actions">
-              <button type="button" class="btn btn--surface" onClick={() => setStep(1)}>
-                Back
-              </button>
-              <button
-                type="button"
-                class="btn btn--primary"
-                onClick={() => {
-                  if (selectedIds.size === 0) {
-                    onComplete([]);
-                  } else {
-                    setCardIndex(0);
-                    setStep(3);
-                  }
-                }}
-              >
-                {selectedIds.size > 0 ? `Next (${selectedIds.size})` : 'Skip & finish'}
-              </button>
+            <div class="onboarding-footer">
+              <div class="result-actions">
+                <button type="button" class="btn btn--surface" onClick={() => setStep(1)}>
+                  Back
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--primary"
+                  onClick={() => {
+                    if (selectedIds.size === 0) {
+                      onComplete([]);
+                    } else {
+                      setCardIndex(0);
+                      setStep(3);
+                    }
+                  }}
+                >
+                  {selectedIds.size > 0 ? `Next (${selectedIds.size})` : 'Skip & finish'}
+                </button>
+              </div>
             </div>
-          </div>
+          </>
         )}
 
         {step === 3 && currentCarouselCard && (
-          <div class="onboarding-body">
-            <div class="onboarding-step2-head">
-              <h1 class="onboarding-title">Quick details</h1>
-              <span class="sync-chip sync-chip--muted tabular">
-                Card {Math.min(cardIndex, selectedCardsList.length - 1) + 1} of{' '}
-                {selectedCardsList.length}
-              </span>
-            </div>
-            <p class="onboarding-copy">
-              Optional — skip anything and finish later in My cards.
-            </p>
-
-            <div class="onboarding-carousel-card">
-              <div class="onboarding-carousel-head">
-                <span
-                  class="card-row__swatch"
-                  style={{
-                    background: `linear-gradient(135deg, ${currentCarouselCard.theme.from}, ${currentCarouselCard.theme.to})`,
-                    borderColor: currentCarouselCard.theme.accent,
-                  }}
-                  aria-hidden="true"
-                />
-                <strong>{currentCarouselCard.name}</strong>
+          <>
+            <div class="onboarding-body">
+              <div class="onboarding-step2-head">
+                <h1 class="onboarding-title">Quick details</h1>
+                <span class="sync-chip sync-chip--muted tabular">
+                  Card {Math.min(cardIndex, selectedCardsList.length - 1) + 1} of{' '}
+                  {selectedCardsList.length}
+                </span>
               </div>
+              <p class="onboarding-copy">
+                Optional — skip anything and finish later in My cards.
+              </p>
 
-              <LimitInputField
-                id={`ob-lim-${currentCarouselCard.id}`}
-                value={limitsById[currentCarouselCard.id] ?? ''}
-                onChange={(val) =>
-                  setLimitsById((p) => ({ ...p, [currentCarouselCard.id]: val }))
-                }
-                onOpenHelp={() => setHelpOpen(true)}
-              />
+              <div class="onboarding-carousel-card">
+                <div class="onboarding-carousel-head">
+                  <span
+                    class="card-row__swatch"
+                    style={{
+                      background: `linear-gradient(135deg, ${currentCarouselCard.theme.from}, ${currentCarouselCard.theme.to})`,
+                      borderColor: currentCarouselCard.theme.accent,
+                    }}
+                    aria-hidden="true"
+                  />
+                  <strong>{currentCarouselCard.name}</strong>
+                </div>
 
-              <DayChipPicker
-                id={`ob-stmt-${currentCarouselCard.id}`}
-                label="Statement date"
-                helper="The day your bill is generated each month."
-                value={billingById[currentCarouselCard.id] ?? ''}
-                onChange={(day) =>
-                  setBillingById((p) => ({ ...p, [currentCarouselCard.id]: day }))
-                }
-              />
-
-              <DayChipPicker
-                id={`ob-due-${currentCarouselCard.id}`}
-                label="Payment due date"
-                helper="The last day to pay without a late fee. Usually 15 to 20 days after the statement."
-                placeholderHint="e.g. day 3 (tap to pick)"
-                value={dueById[currentCarouselCard.id] ?? ''}
-                suggestedDay={suggestedDue}
-                onChange={(day) =>
-                  setDueById((p) => ({ ...p, [currentCarouselCard.id]: day }))
-                }
-              />
-            </div>
-
-            <div class="result-actions">
-              <button
-                type="button"
-                class="btn btn--surface"
-                onClick={() => {
-                  if (cardIndex > 0) setCardIndex((i) => i - 1);
-                  else setStep(2);
-                }}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                class="btn btn--surface"
-                onClick={() => onComplete(buildSelectedCards())}
-              >
-                Skip
-              </button>
-              <button
-                type="button"
-                class="btn btn--primary"
-                onClick={() => {
-                  if (cardIndex + 1 < selectedCardsList.length) {
-                    setCardIndex((i) => i + 1);
-                  } else {
-                    onComplete(buildSelectedCards());
+                <LimitInputField
+                  id={`ob-lim-${currentCarouselCard.id}`}
+                  value={limitsById[currentCarouselCard.id] ?? ''}
+                  onChange={(val) =>
+                    setLimitsById((p) => ({ ...p, [currentCarouselCard.id]: val }))
                   }
-                }}
-              >
-                {cardIndex + 1 < selectedCardsList.length ? 'Next card' : 'Finish'}
-              </button>
+                  onOpenHelp={() => setHelpOpen(true)}
+                />
+
+                <DayChipPicker
+                  id={`ob-stmt-${currentCarouselCard.id}`}
+                  label="Statement date"
+                  helper="The day your bill is generated each month."
+                  value={billingById[currentCarouselCard.id] ?? ''}
+                  onChange={(day) =>
+                    setBillingById((p) => ({ ...p, [currentCarouselCard.id]: day }))
+                  }
+                />
+
+                <DayChipPicker
+                  id={`ob-due-${currentCarouselCard.id}`}
+                  label="Payment due date"
+                  helper="The last day to pay without a late fee. Usually 15 to 20 days after the statement."
+                  placeholderHint="e.g. day 3 (tap to pick)"
+                  value={dueById[currentCarouselCard.id] ?? ''}
+                  suggestedDay={suggestedDue}
+                  onChange={(day) =>
+                    setDueById((p) => ({ ...p, [currentCarouselCard.id]: day }))
+                  }
+                />
+              </div>
             </div>
-          </div>
+
+            <div class="onboarding-footer">
+              <div class="result-actions">
+                <button
+                  type="button"
+                  class="btn btn--surface"
+                  onClick={() => {
+                    if (cardIndex > 0) setCardIndex((i) => i - 1);
+                    else setStep(2);
+                  }}
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--surface"
+                  onClick={() => onComplete(buildSelectedCards())}
+                >
+                  Skip
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--primary"
+                  onClick={() => {
+                    if (cardIndex + 1 < selectedCardsList.length) {
+                      setCardIndex((i) => i + 1);
+                    } else {
+                      onComplete(buildSelectedCards());
+                    }
+                  }}
+                >
+                  {cardIndex + 1 < selectedCardsList.length ? 'Next card' : 'Finish'}
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
 

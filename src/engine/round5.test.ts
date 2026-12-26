@@ -170,20 +170,26 @@ describe('Round 5: Multi-user defaults, zero-card UX, personalization & catalog 
     expect(catalogData.cards.find((c) => c.id === 'axis')?.fees.annual).toBe(1000);
   });
 
-  it('gates backup reminder banner until tx > 0 or limit > 0 and checks missing-meta count helper', () => {
+  it('gates backup reminder banner until tx >= 1 and 3+ days of use, respecting 30-day cooldown', () => {
+    const day = 86400 * 1000;
+    const t0 = 1_000_000;
     const noLimitCard = createUserCardFromCatalog(catalogData.cards[0]!, { limitPaise: 0 });
     expect(needsLimitOrBillingPrompt(noLimitCard)).toBe(true);
-    expect(shouldShowBackupReminder(0, [noLimitCard], undefined, 1_000_000)).toBe(false);
+    expect(shouldShowBackupReminder(0, [noLimitCard], undefined, t0 + 5 * day, t0)).toBe(false);
 
     const withLimitCard = createUserCardFromCatalog(catalogData.cards[0]!, {
       limitPaise: 5000000,
       billingDay: 15,
     });
     expect(needsLimitOrBillingPrompt(withLimitCard)).toBe(false);
-    expect(shouldShowBackupReminder(0, [withLimitCard], undefined, 1_000_000)).toBe(true);
-    expect(shouldShowBackupReminder(1, [noLimitCard], 1_000_000, 1_000_000 + 86400 * 1000)).toBe(false);
-    expect(
-      shouldShowBackupReminder(1, [noLimitCard], 1_000_000, 1_000_000 + 31 * 86400 * 1000)
-    ).toBe(true);
+    // Limit alone without a transaction never shows the banner
+    expect(shouldShowBackupReminder(0, [withLimitCard], undefined, t0 + 5 * day, t0)).toBe(false);
+    // Logged transaction but under 3 days of use never shows the banner
+    expect(shouldShowBackupReminder(1, [withLimitCard], undefined, t0 + 2 * day, t0)).toBe(false);
+    // Logged transaction and 3+ days of use shows the banner
+    expect(shouldShowBackupReminder(1, [withLimitCard], undefined, t0 + 3 * day, t0)).toBe(true);
+    // Respects 30-day cooldown after backup/dismiss
+    expect(shouldShowBackupReminder(1, [noLimitCard], t0 + 3 * day, t0 + 10 * day, t0)).toBe(false);
+    expect(shouldShowBackupReminder(1, [noLimitCard], t0 + 3 * day, t0 + 34 * day, t0)).toBe(true);
   });
 });
