@@ -24,17 +24,77 @@ export function getHomeSummaryState(
   return { mode: 'has-spend', text: '' };
 }
 
+export const BACKUP_REMINDER_MIN_AGE_MS = 3 * 86400 * 1000;
+export const BACKUP_REMINDER_COOLDOWN_MS = 30 * 86400 * 1000;
+
 export function shouldShowBackupReminder(
   transactionsCount: number,
-  activeUserCards: UserCard[],
+  _activeUserCards: UserCard[],
   lastBackupAt?: number,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  firstUsedAt?: number
 ): boolean {
-  const hasUserData =
-    transactionsCount > 0 || activeUserCards.some((c) => !c.archivedAt && c.limit > 0);
-  if (!hasUserData) return false;
-  if (!lastBackupAt) return true;
-  return nowMs - lastBackupAt > 30 * 86400 * 1000;
+  // Never show without at least one logged transaction and 3+ days of use
+  if (transactionsCount < 1) return false;
+  if (!firstUsedAt || nowMs - firstUsedAt < BACKUP_REMINDER_MIN_AGE_MS) return false;
+  if (lastBackupAt && nowMs - lastBackupAt <= BACKUP_REMINDER_COOLDOWN_MS) return false;
+  return true;
+}
+
+export type HomeHelperBlock = 'checklist' | 'coach' | 'tip' | 'none';
+
+/**
+ * Show only one helper block on Home at a time, in strict priority order:
+ * 1. Setup checklist (when incomplete and not dismissed)
+ * 2. Quick tour (when onboarding is closed and tour not dismissed)
+ * 3. Rotating tip (only after the setup checklist is finished)
+ */
+export function resolveHomeHelperBlock(input: {
+  demoMode: boolean;
+  onboardingOpen: boolean;
+  checklistComplete: boolean;
+  setupChecklistDismissed: boolean;
+  homeCoachMarksDone: boolean;
+  hasTip: boolean;
+}): HomeHelperBlock {
+  if (input.demoMode) return 'none';
+  if (!input.setupChecklistDismissed && !input.checklistComplete) {
+    return 'checklist';
+  }
+  if (!input.onboardingOpen && !input.homeCoachMarksDone) {
+    return 'coach';
+  }
+  if (input.checklistComplete && input.hasTip) {
+    return 'tip';
+  }
+  return 'none';
+}
+
+/**
+ * Suppress the Quick tour for users who already have cards when updating from an older version,
+ * and initialize firstUsedAt without resetting history for existing users.
+ */
+export function applyUpdateDefaultsForExistingUser<
+  T extends { homeCoachMarksDone?: boolean; firstUsedAt?: number },
+>(
+  state: T,
+  existingCards: UserCard[],
+  legacyExists: boolean,
+  nowMs: number = Date.now(),
+  earliestRecordAt?: number
+): T {
+  const hasExistingData = existingCards.length > 0 || legacyExists;
+  const next: T = { ...state };
+  if (hasExistingData && !next.homeCoachMarksDone) {
+    next.homeCoachMarksDone = true;
+  }
+  if (!next.firstUsedAt) {
+    next.firstUsedAt =
+      hasExistingData && earliestRecordAt && earliestRecordAt < nowMs
+        ? earliestRecordAt
+        : nowMs;
+  }
+  return next;
 }
 
 export interface HomeCardDot {

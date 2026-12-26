@@ -1,13 +1,20 @@
-import { useState } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import { createUserCardFromCatalog } from '../engine/cardsModel';
 import { rupeesToPaise } from '../engine/format';
+import { suggestDueDayFromStatement } from '../engine/round7';
 import type { CardsData, UserCard } from '../engine/types';
-import { BrandLogo, CheckCircleIcon } from './Icons';
+import {
+  DayChipPicker,
+  LimitInputField,
+  WhereToFindBillingSheet,
+} from './CardFieldInputs';
+import { BrandLogo, CheckCircleIcon, ContactlessIcon, EmvChip, QrMatrixIcon, SearchIcon } from './Icons';
 
 interface OnboardingFlowProps {
   open: boolean;
   catalogData: CardsData;
   onOpenCustomBuilder: () => void;
+  onRequestAddCard?: () => void;
   onComplete: (initialCards: UserCard[]) => void;
   onSkip: () => void;
   onTryDemo?: () => void;
@@ -17,17 +24,36 @@ export function OnboardingFlow({
   open,
   catalogData,
   onOpenCustomBuilder,
+  onRequestAddCard,
   onComplete,
   onSkip,
   onTryDemo,
 }: OnboardingFlowProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(
-    () => new Set(catalogData.cards.map((c) => c.id))
-  );
+  const [searchText, setSearchText] = useState('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [cardIndex, setCardIndex] = useState(0);
   const [limitsById, setLimitsById] = useState<Record<string, string>>({});
   const [billingById, setBillingById] = useState<Record<string, string>>({});
   const [dueById, setDueById] = useState<Record<string, string>>({});
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  const selectedCardsList = useMemo(
+    () => catalogData.cards.filter((c) => selectedIds.has(c.id)),
+    [catalogData.cards, selectedIds]
+  );
+
+  const filteredCatalog = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    if (!q) return catalogData.cards;
+    return catalogData.cards.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.short.toLowerCase().includes(q) ||
+        c.network.toLowerCase().includes(q) ||
+        c.role.toLowerCase().includes(q)
+    );
+  }, [catalogData.cards, searchText]);
 
   if (!open) return null;
 
@@ -41,8 +67,7 @@ export function OnboardingFlow({
   };
 
   const buildSelectedCards = (): UserCard[] => {
-    const picked = catalogData.cards.filter((c) => selectedIds.has(c.id));
-    return picked.map((catCard, idx) => {
+    return selectedCardsList.map((catCard, idx) => {
       const lim = Number(limitsById[catCard.id] ?? '');
       const bDay = Number(billingById[catCard.id] ?? '');
       const dDay = Number(dueById[catCard.id] ?? '');
@@ -60,6 +85,12 @@ export function OnboardingFlow({
     });
   };
 
+  const currentCarouselCard = selectedCardsList[Math.min(cardIndex, Math.max(0, selectedCardsList.length - 1))];
+  const currentStmtNum = currentCarouselCard ? Number(billingById[currentCarouselCard.id] ?? '') : 0;
+  const suggestedDue = suggestDueDayFromStatement(
+    Number.isFinite(currentStmtNum) && currentStmtNum >= 1 ? currentStmtNum : undefined
+  );
+
   return (
     <div class="onboarding-backdrop" role="dialog" aria-modal="true" aria-label="Welcome to CardPick">
       <div class="onboarding-card">
@@ -75,20 +106,24 @@ export function OnboardingFlow({
 
         <div class="onboarding-steps" aria-label={`Step ${step} of 3`}>
           {[1, 2, 3].map((n) => (
-            <span key={n} class={`step-dot ${step === n ? 'is-active' : step > n ? 'is-done' : ''}`} />
+            <span
+              key={n}
+              class={`step-dot ${step === n ? 'is-active' : step > n ? 'is-done' : ''}`}
+            />
           ))}
         </div>
 
         {step === 1 && (
           <div class="onboarding-body">
-            <h1 class="onboarding-title">Right card at checkout. Completely private.</h1>
+            <h1 class="onboarding-title">Pick the best card at every checkout.</h1>
             <p class="onboarding-copy">
-              Your cards, limits, and expenses stay on this phone in local storage. Zero analytics, no bank logins, and we never ask for full card numbers, expiry dates, or CVVs.
+              Type where you pay to see your highest-reward card and caps instantly. Your data stays
+              on your phone.
             </p>
             <ul class="onboarding-promises">
               <li>
                 <CheckCircleIcon size={16} />
-                <span>Works 100% offline in shops and basements</span>
+                <span>Works offline in shops and basements</span>
               </li>
               <li>
                 <CheckCircleIcon size={16} />
@@ -96,152 +131,231 @@ export function OnboardingFlow({
               </li>
               <li>
                 <CheckCircleIcon size={16} />
-                <span>Add catalog cards or any custom card</span>
+                <span>No bank logins or tracking</span>
               </li>
             </ul>
             <div class="result-actions">
-              {onTryDemo && (
-                <button type="button" class="btn btn--surface" onClick={onTryDemo}>
-                  Try with sample cards
-                </button>
-              )}
               <button type="button" class="btn btn--primary" onClick={() => setStep(2)}>
-                Continue
+                Get started
               </button>
             </div>
+            {onTryDemo && (
+              <button type="button" class="text-btn onboarding-link-center" onClick={onTryDemo}>
+                Try with sample cards
+              </button>
+            )}
           </div>
         )}
 
         {step === 2 && (
-          <div class="onboarding-body">
-            <h1 class="onboarding-title">Pick your cards</h1>
-            <p class="onboarding-copy">
-              Choose starter cards from our catalog or skip ahead and add your own custom cards anytime.
-            </p>
-            <div class="catalog-pick-list">
-              {catalogData.cards.map((card) => {
-                const picked = selectedIds.has(card.id);
-                return (
-                  <button
-                    key={card.id}
-                    type="button"
-                    class={`catalog-pick-row ${picked ? 'is-picked' : ''}`}
-                    onClick={() => toggleCatalog(card.id)}
-                  >
-                    <span
-                      class="card-row__swatch"
-                      style={{
-                        background: `linear-gradient(135deg, ${card.theme.from}, ${card.theme.to})`,
-                        borderColor: card.theme.accent,
-                      }}
-                      aria-hidden="true"
-                    />
-                    <span class="catalog-pick-row__body">
-                      <span class="catalog-pick-row__title">{card.name}</span>
-                      <span class="catalog-pick-row__sub">{card.role}</span>
-                    </span>
-                    <span class="card-row__tag">{picked ? 'Selected' : 'Add'}</span>
+          <>
+            <div class="onboarding-body">
+              <div class="onboarding-step2-head">
+                <h1 class="onboarding-title">What cards do you have?</h1>
+                <span class="sync-chip sync-chip--muted tabular">{selectedIds.size} selected</span>
+              </div>
+
+              <div class="onboarding-search-wrap">
+                <SearchIcon size={16} />
+                <input
+                  type="search"
+                  class="onboarding-search-input"
+                  placeholder="Search cards (e.g. RuPay, Visa, Axis)"
+                  aria-label="Search catalog cards"
+                  value={searchText}
+                  onInput={(e) => setSearchText(e.currentTarget.value)}
+                />
+              </div>
+
+              <div class="onboarding-card-grid" role="group" aria-label="Catalog credit cards">
+                {filteredCatalog.map((card) => {
+                  const picked = selectedIds.has(card.id);
+                  const isVirtual = card.form === 'virtual';
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      aria-pressed={picked}
+                      class={`onboarding-art-tile ${picked ? 'is-picked' : ''}`}
+                      onClick={() => toggleCatalog(card.id)}
+                    >
+                      <span
+                        class={`onboarding-mini-card ${isVirtual ? 'is-virtual' : ''}`}
+                        style={{
+                          background: `linear-gradient(135deg, ${card.theme.from}, ${card.theme.to})`,
+                          borderColor: card.theme.accent,
+                        }}
+                        aria-hidden="true"
+                      >
+                        <span class="onboarding-mini-card__top">
+                          <span class="onboarding-mini-card__net">
+                            {card.network === 'American Express' ? 'Amex' : card.network}
+                          </span>
+                        </span>
+                        <span class="onboarding-mini-card__bottom">
+                          {isVirtual ? (
+                            <QrMatrixIcon size={14} />
+                          ) : (
+                            <>
+                              <EmvChip />
+                              <ContactlessIcon size={11} />
+                            </>
+                          )}
+                        </span>
+                      </span>
+                      <span class="onboarding-art-tile__meta">
+                        <span class="onboarding-art-tile__title">{card.name}</span>
+                        <span class="onboarding-art-tile__role">{card.role}</span>
+                        <span class="onboarding-art-tile__tag">
+                          {card.network}{isVirtual ? ' · Virtual' : ''}
+                        </span>
+                      </span>
+                      <span
+                        class={`onboarding-art-tile__check ${picked ? 'is-picked' : ''}`}
+                        aria-hidden="true"
+                      >
+                        {picked ? <CheckCircleIcon size={18} /> : <span class="onboarding-art-tile__ring" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div class="onboarding-missing-links">
+                <button type="button" class="text-btn" onClick={onOpenCustomBuilder}>
+                  Don&apos;t see your card? Add it yourself in about a minute
+                </button>
+                {onRequestAddCard && (
+                  <button type="button" class="text-btn" onClick={onRequestAddCard}>
+                    Ask us to add it
                   </button>
-                );
-              })}
+                )}
+              </div>
             </div>
-            <div class="result-actions">
-              <button type="button" class="btn btn--surface" onClick={onOpenCustomBuilder}>
-                Add custom card
-              </button>
-              <button
-                type="button"
-                class="btn btn--primary"
-                onClick={() => (selectedIds.size > 0 ? setStep(3) : onComplete([]))}
-              >
-                {selectedIds.size > 0 ? 'Next: limits' : 'Finish'}
-              </button>
+
+            <div class="onboarding-footer">
+              <div class="result-actions">
+                <button type="button" class="btn btn--surface" onClick={() => setStep(1)}>
+                  Back
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--primary"
+                  onClick={() => {
+                    if (selectedIds.size === 0) {
+                      onComplete([]);
+                    } else {
+                      setCardIndex(0);
+                      setStep(3);
+                    }
+                  }}
+                >
+                  {selectedIds.size > 0 ? `Next (${selectedIds.size})` : 'Skip & finish'}
+                </button>
+              </div>
             </div>
-          </div>
+          </>
         )}
 
-        {step === 3 && (
-          <div class="onboarding-body">
-            <h1 class="onboarding-title">Optional limits &amp; dates</h1>
-            <p class="onboarding-copy">
-              Add your credit limit and statement dates now, or leave blank and add them later in My cards.
-            </p>
-            <div class="form-stack">
-              {catalogData.cards
-                .filter((c) => selectedIds.has(c.id))
-                .map((card) => (
-                  <div key={card.id} class="override-card">
-                    <strong>{card.name}</strong>
-                    <div class="field-grid-3">
-                      <div class="field-row">
-                        <label class="field-label" for={`ob-lim-${card.id}`}>
-                          Limit (₹)
-                        </label>
-                        <input
-                          id={`ob-lim-${card.id}`}
-                          class="text-input tabular"
-                          type="number"
-                          min={0}
-                          placeholder="Optional"
-                          value={limitsById[card.id] ?? ''}
-                          onInput={(e) =>
-                            setLimitsById((p) => ({ ...p, [card.id]: e.currentTarget.value }))
-                          }
-                        />
-                      </div>
-                      <div class="field-row">
-                        <label class="field-label" for={`ob-bill-${card.id}`}>
-                          Stmt day
-                        </label>
-                        <input
-                          id={`ob-bill-${card.id}`}
-                          class="text-input tabular"
-                          type="number"
-                          min={1}
-                          max={31}
-                          placeholder="1-31"
-                          value={billingById[card.id] ?? ''}
-                          onInput={(e) =>
-                            setBillingById((p) => ({ ...p, [card.id]: e.currentTarget.value }))
-                          }
-                        />
-                      </div>
-                      <div class="field-row">
-                        <label class="field-label" for={`ob-due-${card.id}`}>
-                          Due day
-                        </label>
-                        <input
-                          id={`ob-due-${card.id}`}
-                          class="text-input tabular"
-                          type="number"
-                          min={1}
-                          max={31}
-                          placeholder="1-31"
-                          value={dueById[card.id] ?? ''}
-                          onInput={(e) =>
-                            setDueById((p) => ({ ...p, [card.id]: e.currentTarget.value }))
-                          }
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
+        {step === 3 && currentCarouselCard && (
+          <>
+            <div class="onboarding-body">
+              <div class="onboarding-step2-head">
+                <h1 class="onboarding-title">Quick details</h1>
+                <span class="sync-chip sync-chip--muted tabular">
+                  Card {Math.min(cardIndex, selectedCardsList.length - 1) + 1} of{' '}
+                  {selectedCardsList.length}
+                </span>
+              </div>
+              <p class="onboarding-copy">
+                Optional — skip anything and finish later in My cards.
+              </p>
+
+              <div class="onboarding-carousel-card">
+                <div class="onboarding-carousel-head">
+                  <span
+                    class="card-row__swatch"
+                    style={{
+                      background: `linear-gradient(135deg, ${currentCarouselCard.theme.from}, ${currentCarouselCard.theme.to})`,
+                      borderColor: currentCarouselCard.theme.accent,
+                    }}
+                    aria-hidden="true"
+                  />
+                  <strong>{currentCarouselCard.name}</strong>
+                </div>
+
+                <LimitInputField
+                  id={`ob-lim-${currentCarouselCard.id}`}
+                  value={limitsById[currentCarouselCard.id] ?? ''}
+                  onChange={(val) =>
+                    setLimitsById((p) => ({ ...p, [currentCarouselCard.id]: val }))
+                  }
+                  onOpenHelp={() => setHelpOpen(true)}
+                />
+
+                <DayChipPicker
+                  id={`ob-stmt-${currentCarouselCard.id}`}
+                  label="Statement date"
+                  helper="The day your bill is generated each month."
+                  value={billingById[currentCarouselCard.id] ?? ''}
+                  onChange={(day) =>
+                    setBillingById((p) => ({ ...p, [currentCarouselCard.id]: day }))
+                  }
+                />
+
+                <DayChipPicker
+                  id={`ob-due-${currentCarouselCard.id}`}
+                  label="Payment due date"
+                  helper="The last day to pay without a late fee. Usually 15 to 20 days after the statement."
+                  placeholderHint="e.g. day 3 (tap to pick)"
+                  value={dueById[currentCarouselCard.id] ?? ''}
+                  suggestedDay={suggestedDue}
+                  onChange={(day) =>
+                    setDueById((p) => ({ ...p, [currentCarouselCard.id]: day }))
+                  }
+                />
+              </div>
             </div>
-            <div class="result-actions">
-              <button type="button" class="btn btn--surface" onClick={() => setStep(2)}>
-                Back
-              </button>
-              <button
-                type="button"
-                class="btn btn--primary"
-                onClick={() => onComplete(buildSelectedCards())}
-              >
-                Finish setup
-              </button>
+
+            <div class="onboarding-footer">
+              <div class="result-actions">
+                <button
+                  type="button"
+                  class="btn btn--surface"
+                  onClick={() => {
+                    if (cardIndex > 0) setCardIndex((i) => i - 1);
+                    else setStep(2);
+                  }}
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--surface"
+                  onClick={() => onComplete(buildSelectedCards())}
+                >
+                  Skip
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--primary"
+                  onClick={() => {
+                    if (cardIndex + 1 < selectedCardsList.length) {
+                      setCardIndex((i) => i + 1);
+                    } else {
+                      onComplete(buildSelectedCards());
+                    }
+                  }}
+                >
+                  {cardIndex + 1 < selectedCardsList.length ? 'Next card' : 'Finish'}
+                </button>
+              </div>
             </div>
-          </div>
+          </>
         )}
       </div>
+
+      <WhereToFindBillingSheet open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }

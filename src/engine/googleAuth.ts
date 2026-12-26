@@ -121,6 +121,27 @@ export function getInMemoryAuthSession(nowMs: number = Date.now()): MemoryAuthSe
   return inMemorySession;
 }
 
+/**
+ * Only auto-sync in the background (app open, resume, online, debounced edit)
+ * when a valid in-memory access token already exists. Never open a surprise
+ * Google sign-in popup automatically.
+ */
+export function shouldAutoAttemptSync(input: {
+  syncEnabled: boolean;
+  isOnline: boolean;
+  hasInMemoryToken: boolean;
+  isRegisteredOrigin: boolean;
+  hasClientId: boolean;
+}): boolean {
+  return (
+    input.syncEnabled &&
+    input.isOnline &&
+    input.hasInMemoryToken &&
+    input.isRegisteredOrigin &&
+    input.hasClientId
+  );
+}
+
 export function setInMemoryAuthSession(session: MemoryAuthSession | null): void {
   inMemorySession = session;
 }
