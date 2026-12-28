@@ -430,7 +430,16 @@ export function LogTransactionSheet({
 
   // Auto-select best or remembered card only when the user has not manually chosen one
   useEffect(() => {
-    if (!open || initial?.editingTx || initial?.cardId || type !== 'spend') return;
+    if (
+      !open ||
+      initial?.editingTx ||
+      initial?.cardId ||
+      initial?.sharedBankMessage ||
+      smsCardPrompt ||
+      type !== 'spend'
+    ) {
+      return;
+    }
     if (manualCard) return;
     const merchantKey = merchant.trim().toLowerCase();
     const rememberedRaw = merchantKey ? lastCardByMerchant[merchantKey] : undefined;
@@ -449,6 +458,8 @@ export function LogTransactionSheet({
     open,
     initial?.editingTx,
     initial?.cardId,
+    initial?.sharedBankMessage,
+    smsCardPrompt,
     type,
     manualCard,
     merchant,

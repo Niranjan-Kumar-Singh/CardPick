@@ -4343,6 +4343,13 @@ input {
 
 .sms-paste-trigger {
   align-self: flex-start;
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+}
+
+.form-stack .segmented--full .segmented__btn {
+  white-space: nowrap;
+  padding-inline: 8px;
 }
 
 .sms-paste-box {
