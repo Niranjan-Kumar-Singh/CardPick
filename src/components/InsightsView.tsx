@@ -1,6 +1,6 @@
 import { maskLast4 } from '../engine/cardsModel';
 import { formatShortDate } from '../engine/cycles';
-import { formatPaise } from '../engine/format';
+import { formatDisplayPaise } from '../engine/format';
 import { computeInsightsSummary } from '../engine/ledger';
 import { getCardAccent } from '../engine/theme';
 import type { CategoryDef, Transaction, UserCard } from '../engine/types';
@@ -55,7 +55,7 @@ export function InsightsView({
       <div
         class="kpi-grid"
         role="region"
-        aria-label={`This cycle spend ${formatPaise(insights.totalCycleSpendPaise)}, rewards earned ${formatPaise(insights.totalRewardEarnedPaise)}, rewards missed ${formatPaise(insights.totalRewardMissedPaise)}`}
+        aria-label={`This cycle spend ${formatDisplayPaise(insights.totalCycleSpendPaise)}, rewards earned ${formatDisplayPaise(insights.totalRewardEarnedPaise)}, rewards missed ${formatDisplayPaise(insights.totalRewardMissedPaise)}`}
       >
         <div class="kpi-tile">
           <span class="kpi-tile__label">This cycle</span>
@@ -119,7 +119,7 @@ export function InsightsView({
                     <div class="cap-meter__head">
                       <span>{g.label}</span>
                       <span class={`tabular ${maskedClass}`}>
-                        {formatPaise(g.outstandingPaise)} of {formatPaise(g.limitPaise)} ({pct}%)
+                        {formatDisplayPaise(g.outstandingPaise)} of {formatDisplayPaise(g.limitPaise)} ({pct}%)
                       </span>
                     </div>
                     <div
@@ -163,12 +163,12 @@ export function InsightsView({
                       {row.card.nickname}
                       {row.card.last4 ? ` (${maskLast4(row.card.last4)})` : ''}
                     </span>
-                    <span class={`tabular ${maskedClass}`}>{formatPaise(row.cycleSpendPaise)}</span>
+                    <span class={`tabular ${maskedClass}`}>{formatDisplayPaise(row.cycleSpendPaise)}</span>
                   </div>
                   <div
                     class="cap-meter__bar"
                     role="img"
-                    aria-label={`${row.card.nickname} spend ${formatPaise(row.cycleSpendPaise)}`}
+                    aria-label={`${row.card.nickname} spend ${formatDisplayPaise(row.cycleSpendPaise)}`}
                   >
                     <div
                       class="cap-meter__fill"
@@ -194,12 +194,12 @@ export function InsightsView({
                 <div key={item.category.id} class="cap-meter">
                   <div class="cap-meter__head">
                     <span>{item.category.label}</span>
-                    <span class={`tabular ${maskedClass}`}>{formatPaise(item.spendPaise)}</span>
+                    <span class={`tabular ${maskedClass}`}>{formatDisplayPaise(item.spendPaise)}</span>
                   </div>
                   <div
                     class="cap-meter__bar"
                     role="img"
-                    aria-label={`${item.category.label} spend ${formatPaise(item.spendPaise)}`}
+                    aria-label={`${item.category.label} spend ${formatDisplayPaise(item.spendPaise)}`}
                   >
                     <div
                       class="cap-meter__fill"
@@ -219,7 +219,7 @@ export function InsightsView({
         <div
           class="cycle-bars-card"
           role="img"
-          aria-label={`Rewards summary: ${insights.recentCycles.map((b) => `${b.label} earned ${formatPaise(b.rewardEarnedPaise)} missed ${formatPaise(b.rewardMissedPaise)}`).join(', ')}`}
+          aria-label={`Rewards summary: ${insights.recentCycles.map((b) => `${b.label} earned ${formatDisplayPaise(b.rewardEarnedPaise)} missed ${formatDisplayPaise(b.rewardMissedPaise)}`).join(', ')}`}
         >
           {insights.recentCycles.map((bucket) => (
             <div key={bucket.cycleKey} class="cycle-bucket-row">
@@ -239,8 +239,8 @@ export function InsightsView({
                 />
               </div>
               <span class={`cycle-bucket-row__nums tabular ${maskedClass}`}>
-                +{formatPaise(bucket.rewardEarnedPaise)}
-                {bucket.rewardMissedPaise > 0 ? ` / -${formatPaise(bucket.rewardMissedPaise)}` : ''}
+                +{formatDisplayPaise(bucket.rewardEarnedPaise)}
+                {bucket.rewardMissedPaise > 0 ? ` / -${formatDisplayPaise(bucket.rewardMissedPaise)}` : ''}
               </span>
             </div>
           ))}
@@ -270,7 +270,7 @@ export function InsightsView({
                   </span>
                 </div>
                 <span class={`tabular ${maskedClass}`} style={{ fontWeight: 700 }}>
-                  {formatPaise(row.outstandingPaise)}
+                  {formatDisplayPaise(row.outstandingPaise)}
                 </span>
               </button>
             ))}

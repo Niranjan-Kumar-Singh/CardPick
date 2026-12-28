@@ -222,6 +222,7 @@ export interface SyncSettingsMeta {
   enabled: boolean;
   email?: string;
   lastSyncedAt?: number;
+  hasUnsyncedChanges?: boolean;
   encrypted?: boolean;
   remoteFileId?: string;
   remoteModifiedTime?: string;

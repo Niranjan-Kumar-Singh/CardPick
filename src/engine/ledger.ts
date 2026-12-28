@@ -5,7 +5,7 @@ import {
   getTodayYmdIST,
   parseYmd,
 } from './cycles';
-import { formatPaise, paiseToRupees, rupeesToPaise } from './format';
+import { formatDisplayPaise, paiseToRupees, rupeesToPaise } from './format';
 import { rankCards } from './rank';
 import type {
   CapAdjustmentEntry,
@@ -352,8 +352,8 @@ export function computeInsightsSummary(
       feeWaiverLeftPaise = Math.max(0, card.feeWaiverSpend - ytdSpendPaise);
       feeWaiverText =
         feeWaiverLeftPaise === 0
-          ? 'Annual fee waiver spend met'
-          : `${formatPaise(feeWaiverLeftPaise)} more to waive the annual fee`;
+          ? 'Fee waived'
+          : `${formatDisplayPaise(ytdSpendPaise)} of ${formatDisplayPaise(card.feeWaiverSpend)} toward fee waiver`;
     }
 
     perCard.push({

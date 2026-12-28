@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
 import { maskLast4, needsLimitOrBillingPrompt } from '../engine/cardsModel';
-import { formatPaise, formatRupees } from '../engine/format';
+import { formatDisplayPaise, formatDisplayRupees } from '../engine/format';
 import { getFeeWaiverProgress } from '../engine/engagement';
 import { getCardOutstandingPaise, computeLimitGroupUtilisation } from '../engine/ledger';
 import { getCardCycleStatus, getTodayYmdIST } from '../engine/cycles';
@@ -10,7 +10,7 @@ import type { CapDef, CardDef, Transaction, UserCard } from '../engine/types';
 import { CardArt } from './CardArt';
 import { ConfirmModal } from './ConfirmModal';
 import { AlertIcon, PlusIcon } from './Icons';
-import { SyncStatusChip } from './SyncComponents';
+import { NotBackedUpChip, SyncStatusChip } from './SyncComponents';
 import type { SyncStatus } from '../engine/types';
 
 interface CardsViewProps {
@@ -23,6 +23,8 @@ interface CardsViewProps {
   syncEnabled?: boolean;
   syncStatus?: SyncStatus;
   lastSyncedAt?: number;
+  hasUnsyncedChanges?: boolean;
+  syncBusy?: boolean;
   onSyncRetry?: () => void;
   onSyncReconnect?: () => void;
   onOpenCard: (cardId: string) => void;
@@ -43,6 +45,8 @@ export function CardsView({
   syncEnabled = false,
   syncStatus = 'idle',
   lastSyncedAt,
+  hasUnsyncedChanges = false,
+  syncBusy = false,
   onSyncRetry,
   onSyncReconnect,
   onOpenCard,
@@ -76,13 +80,17 @@ export function CardsView({
 
       {syncEnabled && (
         <div class="cards-sync-bar">
-          <SyncStatusChip
-            status={syncStatus}
-            lastSyncedAt={lastSyncedAt}
-            compact
-            onRetry={onSyncRetry}
-            onReconnect={onSyncReconnect}
-          />
+          {hasUnsyncedChanges && onSyncReconnect ? (
+            <NotBackedUpChip onBackupNow={onSyncReconnect} busy={syncBusy} compact />
+          ) : (
+            <SyncStatusChip
+              status={syncStatus}
+              lastSyncedAt={lastSyncedAt}
+              compact
+              onRetry={onSyncRetry}
+              onReconnect={onSyncReconnect}
+            />
+          )}
         </div>
       )}
 
@@ -197,7 +205,7 @@ export function CardsView({
                       )}
                       {util && util.limitPaise > 0 && (
                         <span class={`wallet-stack__pill tabular ${privacyMode ? 'is-masked' : ''}`}>
-                          {Math.round(util.utilisation * 100)}% used · {formatPaise(util.outstandingPaise)}
+                          {Math.round(util.utilisation * 100)}% used · {formatDisplayPaise(util.outstandingPaise)}
                         </span>
                       )}
                       {isDueSoon && cycleStatus && (
@@ -323,7 +331,7 @@ export function CardsView({
                       {card?.short} · {cap.label}
                     </span>
                     <span class={`tabular ${privacyMode ? 'is-masked' : ''}`}>
-                      {formatRupees(used)} {COPY.cards.ofLabel} {formatRupees(cap.limit_spend)}
+                      {formatDisplayRupees(used)} {COPY.cards.ofLabel} {formatDisplayRupees(cap.limit_spend)}
                     </span>
                   </div>
                   <div class="cap-meter__bar" aria-hidden="true">

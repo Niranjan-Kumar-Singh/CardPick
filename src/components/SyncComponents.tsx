@@ -170,6 +170,34 @@ export function SyncStatusChip({
   );
 }
 
+export function NotBackedUpChip({
+  onBackupNow,
+  busy = false,
+  compact = false,
+}: {
+  onBackupNow: () => void;
+  busy?: boolean;
+  compact?: boolean;
+}) {
+  return (
+    <span
+      class={`sync-chip sync-chip--warn ${compact ? 'sync-chip--compact' : ''}`}
+      role="status"
+    >
+      <AlertIcon size={13} />
+      <span>Not backed up</span>
+      <button
+        type="button"
+        class="sync-chip__action"
+        disabled={busy}
+        onClick={onBackupNow}
+      >
+        {busy ? 'Backing up...' : 'Back up now'}
+      </button>
+    </span>
+  );
+}
+
 export function GoogleSignInButton({
   onClick,
   disabled = false,

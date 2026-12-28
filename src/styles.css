@@ -4690,6 +4690,12 @@ input {
   cursor: pointer;
 }
 
+.home-sync-bar {
+  display: flex;
+  justify-content: flex-start;
+  margin-bottom: var(--sp-2);
+}
+
 .home-nudges-list {
   display: flex;
   flex-direction: column;
@@ -4699,6 +4705,24 @@ input {
 .home-nudge-row {
   padding: 10px 12px;
   font-size: 0.8125rem;
+}
+
+.home-missing-stmt-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--r-row);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
 }
 
 .home-tip-card {

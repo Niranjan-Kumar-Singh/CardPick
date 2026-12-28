@@ -85,6 +85,7 @@ function sanitizeSyncMeta(raw: unknown): SyncSettingsMeta | undefined {
       typeof r.lastSyncedAt === 'number' && Number.isFinite(r.lastSyncedAt)
         ? r.lastSyncedAt
         : undefined,
+    hasUnsyncedChanges: Boolean(r.hasUnsyncedChanges),
     encrypted: Boolean(r.encrypted),
     remoteFileId:
       typeof r.remoteFileId === 'string' && r.remoteFileId.trim().length > 0

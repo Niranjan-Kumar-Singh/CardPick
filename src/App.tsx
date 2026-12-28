@@ -81,7 +81,12 @@ import {
   shouldAutoAttemptSync,
 } from './engine/googleAuth';
 import { computeInsightsSummary, deriveLedgerCapUsage } from './engine/ledger';
-import { computeCapNudges, pickRotatingTip } from './engine/engagement';
+import {
+  computeCapNudges,
+  getCapCardMissingStatementDate,
+  hasUnsyncedSyncChanges,
+  pickRotatingTip,
+} from './engine/engagement';
 import {
   applyUpdateDefaultsForExistingUser,
   computeHomePersonalization,
@@ -763,9 +768,21 @@ export function App() {
     }));
   };
 
+  const markSyncDirty = () => {
+    if (demoMode) return;
+    const cur = stateRef.current;
+    if (!cur?.sync?.enabled || cur.sync.hasUnsyncedChanges) return;
+    updateStateRaw((prev) =>
+      prev.sync?.enabled
+        ? { ...prev, sync: { ...prev.sync, hasUnsyncedChanges: true } }
+        : prev
+    );
+  };
+
   const scheduleDebouncedSyncPush = () => {
     if (demoMode) return;
     if (!stateRef.current?.sync?.enabled) return;
+    markSyncDirty();
     if (pushTimerRef.current !== null) {
       window.clearTimeout(pushTimerRef.current);
     }
@@ -879,6 +896,7 @@ export function App() {
           enabled: true,
           email,
           lastSyncedAt: Date.now(),
+          hasUnsyncedChanges: false,
           encrypted: res.remoteWasEncrypted,
           remoteFileId: res.meta.id,
           remoteModifiedTime: res.meta.modifiedTime,
@@ -891,6 +909,7 @@ export function App() {
             deviceId: prev.sync?.deviceId ?? defaultDeviceId(),
             email: email ?? prev.sync?.email,
             lastSyncedAt: Date.now(),
+            hasUnsyncedChanges: false,
             encrypted: res.remoteWasEncrypted,
             remoteFileId: res.meta.id,
             remoteModifiedTime: res.meta.modifiedTime,
@@ -990,6 +1009,16 @@ export function App() {
     [data, activeCards, enabledCardsMap, activeCapUsage]
   );
 
+  const cardsWithStatementDate = useMemo(
+    () =>
+      new Set(
+        activeCards
+          .filter((c) => !c.archivedAt && Boolean(c.billingDay))
+          .map((c) => c.id)
+      ),
+    [activeCards]
+  );
+
   const capNudges = useMemo(() => {
     if (!data || !enabledCardIds) return [];
     return computeCapNudges({
@@ -999,8 +1028,34 @@ export function App() {
       activeCapUsage,
       resetDaysMap,
       todayYmd: getTodayYmdIST(),
+      cardsWithStatementDate,
     });
-  }, [data, enabledCardIds, activeCapUsage, resetDaysMap]);
+  }, [data, enabledCardIds, activeCapUsage, resetDaysMap, cardsWithStatementDate]);
+
+  const capCardMissingStatement = useMemo(() => {
+    if (!data || !enabledCardIds) return null;
+    const missingUserCard = getCapCardMissingStatementDate(
+      data.caps,
+      enabledCardIds,
+      activeCards
+    );
+    if (!missingUserCard) return null;
+    return data.cards.find((c) => c.id === missingUserCard.id) ?? null;
+  }, [data, enabledCardIds, activeCards]);
+
+  const hasUnsyncedChanges = useMemo(
+    () =>
+      !demoMode &&
+      hasUnsyncedSyncChanges({
+        syncEnabled: Boolean(state?.sync?.enabled),
+        hasUnsyncedFlag: state?.sync?.hasUnsyncedChanges,
+        lastSyncedAt: state?.sync?.lastSyncedAt,
+        cards: userCards,
+        transactions,
+        capAdjustments,
+      }),
+    [demoMode, state?.sync, userCards, transactions, capAdjustments]
+  );
 
   const rotatingTip = useMemo(() => {
     if (!data) return null;
@@ -2214,6 +2269,10 @@ export function App() {
               showSetupChecklist={helperBlock === 'checklist'}
               showCoachMarks={helperBlock === 'coach'}
               capNudges={capNudges}
+              capCardMissingStatement={capCardMissingStatement}
+              showNotBackedUp={hasUnsyncedChanges}
+              syncBusy={syncBusy}
+              onBackupNow={() => void performSync({ interactive: true })}
               rotatingTip={helperBlock === 'tip' ? rotatingTip : null}
               onDismissTip={(tipKey) =>
                 updateStateRaw((prev) => ({
@@ -2518,6 +2577,8 @@ export function App() {
               syncEnabled={Boolean(state.sync?.enabled)}
               syncStatus={syncStatus}
               lastSyncedAt={state.sync?.lastSyncedAt}
+              hasUnsyncedChanges={hasUnsyncedChanges}
+              syncBusy={syncBusy}
               onSyncRetry={() => void performSync({ interactive: true })}
               onSyncReconnect={() => void performSync({ interactive: true })}
               onOpenCard={(cardId) => openOverlay('card-detail', cardId)}

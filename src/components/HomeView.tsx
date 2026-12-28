@@ -2,7 +2,7 @@ import { COPY } from '../copy/en';
 import { getChannelsForMerchant, type MerchantChannelMap } from '../engine/channel';
 import { formatShortDate } from '../engine/cycles';
 import type { CapNudge, HomeTip } from '../engine/engagement';
-import { formatPaise, formatRate } from '../engine/format';
+import { formatDisplayPaise, formatRate } from '../engine/format';
 import type { InsightsSummary } from '../engine/ledger';
 import { computeHomePersonalization, getHomeSummaryState } from '../engine/personalize';
 import { rankCards } from '../engine/rank';
@@ -20,6 +20,7 @@ import {
   ClearIcon,
   DownloadIcon,
 } from './Icons';
+import { NotBackedUpChip } from './SyncComponents';
 
 export interface QuickPick {
   label: string;
@@ -46,6 +47,10 @@ interface HomeViewProps {
   showSetupChecklist?: boolean;
   showCoachMarks?: boolean;
   capNudges?: CapNudge[];
+  capCardMissingStatement?: CardDef | null;
+  showNotBackedUp?: boolean;
+  syncBusy?: boolean;
+  onBackupNow?: () => void;
   rotatingTip?: HomeTip | null;
   onDismissTip?: (tipKey: string) => void;
   privacyMode?: boolean;
@@ -81,6 +86,10 @@ export function HomeView({
   showSetupChecklist = false,
   showCoachMarks = false,
   capNudges = [],
+  capCardMissingStatement = null,
+  showNotBackedUp = false,
+  syncBusy = false,
+  onBackupNow,
   rotatingTip = null,
   onDismissTip,
   privacyMode = false,
@@ -145,7 +154,7 @@ export function HomeView({
             {insightsSummary.dueSoonAlerts
               .map(
                 (a) =>
-                  `${a.card.short} (${formatPaise(a.outstandingPaise)}) on ${formatShortDate(a.dueDate)}`
+                  `${a.card.short} (${formatDisplayPaise(a.outstandingPaise)}) on ${formatShortDate(a.dueDate)}`
               )
               .join(', ')}
           </span>
@@ -383,6 +392,12 @@ export function HomeView({
         </button>
       )}
 
+      {showNotBackedUp && onBackupNow && (
+        <div class="home-sync-bar">
+          <NotBackedUpChip onBackupNow={onBackupNow} busy={syncBusy} />
+        </div>
+      )}
+
       {capNudges.length > 0 && (
         <div class="home-nudges-list" role="region" aria-label="Cap nudges">
           {capNudges.map((nudge) => (
@@ -392,6 +407,17 @@ export function HomeView({
             </div>
           ))}
         </div>
+      )}
+
+      {capCardMissingStatement && (
+        <button
+          type="button"
+          class="home-missing-stmt-line"
+          onClick={() => onOpenCardDetails(capCardMissingStatement)}
+        >
+          <span>Set your statement date to track your caps</span>
+          <ChevronRightIcon size={15} />
+        </button>
       )}
 
       {rotatingTip && (
