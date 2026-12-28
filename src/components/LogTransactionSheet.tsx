@@ -4,6 +4,7 @@ import { getTodayYmdIST } from '../engine/cycles';
 import { formatDisplayPaise, paiseToRupees, rupeesToPaise } from '../engine/format';
 import { computeTransactionRewardEstimates } from '../engine/ledger';
 import type { SearchIndex } from '../engine/search';
+import { matchCardByLast4, parseBankMessage } from '../engine/smsParse';
 import { triggerHaptic } from '../engine/theme';
 import {
   CATEGORY_PLAIN_HINTS,
@@ -33,6 +34,7 @@ export interface LogTransactionInitial {
   merchant?: string;
   categoryId?: string;
   channel?: Channel;
+  sharedBankMessage?: string;
 }
 
 interface LogTransactionSheetProps {
@@ -96,6 +98,13 @@ export function LogTransactionSheet({
   const [matchedMerchantLabel, setMatchedMerchantLabel] = useState<string | null>(null);
   const [matchedCategoryId, setMatchedCategoryId] = useState<string | undefined>(undefined);
   const [draftRestored, setDraftRestored] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [smsNotice, setSmsNotice] = useState<{
+    tone: 'info' | 'warn';
+    text: string;
+  } | null>(null);
+  const [smsCardPrompt, setSmsCardPrompt] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedFeedback, setSavedFeedback] = useState<{
     tx: Transaction;
@@ -106,10 +115,105 @@ export function LogTransactionSheet({
   const lastEditIdRef = useRef<string | null>(null);
   const [draftReady, setDraftReady] = useState(false);
 
+  const applyParsedMessage = (rawMessage: string) => {
+    const parsed = parseBankMessage(rawMessage);
+    // Clear raw pasted/shared message immediately after processing (never persisted)
+    setPasteText('');
+    setPasteOpen(false);
+    setErrorMsg(null);
+    if (!parsed.ok) {
+      setSmsCardPrompt(null);
+      setSmsNotice({ tone: 'warn', text: parsed.message });
+      return false;
+    }
+
+    setType(parsed.type);
+    setAmountText(String(paiseToRupees(parsed.amountPaise)));
+    if (parsed.dateYmd && parsed.dateYmd <= todayYmd) {
+      setDateYmd(parsed.dateYmd);
+    } else {
+      setDateYmd(todayYmd);
+    }
+
+    const rawMerchant = parsed.merchant ?? '';
+    setMerchant(rawMerchant);
+    if (rawMerchant) {
+      const mMatch = resolveMerchantForLog({
+        query: rawMerchant,
+        searchIndex,
+        categories: runtimeData.categories,
+        customAliases,
+      });
+      if (mMatch) {
+        setMerchant(mMatch.label);
+        setCategoryId(mMatch.categoryId);
+        setMatchedMerchantLabel(mMatch.categoryLabel);
+        setMatchedCategoryId(mMatch.categoryId);
+        setManualCategory(false);
+        setChannel(mMatch.defaultChannel);
+        setManualChannel(false);
+      } else {
+        setCategoryId('');
+        setMatchedMerchantLabel(null);
+        setMatchedCategoryId(undefined);
+        setManualCategory(false);
+      }
+    } else {
+      setCategoryId('');
+      setMatchedMerchantLabel(null);
+      setMatchedCategoryId(undefined);
+      setManualCategory(false);
+    }
+
+    const cardMatch = matchCardByLast4(parsed.last4, activeWalletCards);
+    if (cardMatch.status === 'matched') {
+      setCardId(cardMatch.cardId);
+      setManualCard(true);
+      setSmsCardPrompt(null);
+      setSmsNotice({
+        tone: 'info',
+        text: 'Filled from bank message. Check details before saving.',
+      });
+    } else if (cardMatch.status === 'ambiguous') {
+      setCardId('');
+      setManualCard(true);
+      setSmsCardPrompt(
+        `More than one card ends in ${cardMatch.last4}. Choose the right card below.`
+      );
+      setSmsNotice({
+        tone: 'info',
+        text: 'Filled from bank message. Pick the matching card below.',
+      });
+    } else if (cardMatch.status === 'none') {
+      setCardId('');
+      setManualCard(true);
+      setSmsCardPrompt(
+        `No card in your wallet ends in ${cardMatch.last4}. Choose a card below.`
+      );
+      setSmsNotice({
+        tone: 'info',
+        text: 'Filled from bank message. Pick which card this was.',
+      });
+    } else {
+      setSmsCardPrompt(null);
+      setSmsNotice({
+        tone: 'info',
+        text: 'Filled from bank message. Check details before saving.',
+      });
+    }
+
+    triggerHaptic(6);
+    return true;
+  };
+
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
       setDraftReady(false);
+      setPasteOpen(false);
+      setPasteText('');
+      setSmsNotice(null);
+      setSmsCardPrompt(null);
       return;
     }
     const justOpened = open && !wasOpenRef.current;
@@ -121,6 +225,10 @@ export function LogTransactionSheet({
 
     setDraftReady(false);
     setShowMoreCategories(false);
+    setPasteOpen(false);
+    setPasteText('');
+    setSmsNotice(null);
+    setSmsCardPrompt(null);
     setErrorMsg(null);
     setSavedFeedback(null);
     if (initial?.editingTx) {
@@ -139,6 +247,26 @@ export function LogTransactionSheet({
       setMatchedMerchantLabel(null);
       setMatchedCategoryId(undefined);
       setDraftRestored(false);
+      return;
+    }
+
+    if (initial?.sharedBankMessage) {
+      // Do NOT restore or overwrite with draft — apply in-memory shared message directly
+      setType('spend');
+      setCardId('');
+      setAmountText('');
+      setDateYmd(todayYmd);
+      setMerchant('');
+      setCategoryId('');
+      setChannel('online');
+      setNote('');
+      setManualCategory(false);
+      setManualCard(false);
+      setManualChannel(false);
+      setDraftRestored(false);
+      applyParsedMessage(initial.sharedBankMessage);
+      // Keep draft saving off for shared SMS previews so SMS-derived details stay transient until saved
+      setDraftReady(false);
       return;
     }
 
@@ -504,6 +632,10 @@ export function LogTransactionSheet({
 
     onSave(tx);
     clearTxDraft();
+    setPasteText('');
+    setPasteOpen(false);
+    setSmsNotice(null);
+    setSmsCardPrompt(null);
     setDraftRestored(false);
     triggerHaptic(8);
     if (initial?.editingTx) {
@@ -513,13 +645,21 @@ export function LogTransactionSheet({
     }
   };
 
+  const handleCloseSheet = () => {
+    setPasteText('');
+    setPasteOpen(false);
+    setSmsNotice(null);
+    setSmsCardPrompt(null);
+    onClose();
+  };
+
   const isEditing = Boolean(initial?.editingTx);
 
   return (
     <BottomSheet
       open={open}
       title={isEditing ? 'Edit transaction' : savedFeedback ? 'Logged' : 'Quick log'}
-      onClose={onClose}
+      onClose={handleCloseSheet}
     >
       {savedFeedback ? (
         <div class="quick-log-done">
@@ -565,6 +705,68 @@ export function LogTransactionSheet({
               <button type="button" class="text-btn" onClick={handleClearDraft}>
                 Clear
               </button>
+            </div>
+          )}
+
+          {!isEditing && (
+            <div class="sms-paste-wrap">
+              {!pasteOpen ? (
+                <button
+                  type="button"
+                  class="btn btn--surface btn--small sms-paste-trigger"
+                  onClick={() => {
+                    setPasteOpen(true);
+                    setSmsNotice(null);
+                    setErrorMsg(null);
+                  }}
+                >
+                  Paste bank message
+                </button>
+              ) : (
+                <div class="sms-paste-box">
+                  <label class="field-label" for="sms-paste-input">
+                    Bank message (stays on this device)
+                  </label>
+                  <textarea
+                    id="sms-paste-input"
+                    class="text-input sms-paste-textarea"
+                    rows={3}
+                    placeholder="e.g. Rs.1,200.00 spent on Card x4417 at BLINKIT on 28-12-26."
+                    value={pasteText}
+                    onInput={(e) => setPasteText(e.currentTarget.value)}
+                  />
+                  <div class="sms-paste-actions">
+                    <button
+                      type="button"
+                      class="btn btn--primary btn--small"
+                      disabled={!pasteText.trim()}
+                      onClick={() => applyParsedMessage(pasteText)}
+                    >
+                      Read message
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn--surface btn--small"
+                      onClick={() => {
+                        setPasteText('');
+                        setPasteOpen(false);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+              {smsNotice && (
+                <p
+                  class={`sms-notice ${
+                    smsNotice.tone === 'warn' ? 'sms-notice--warn' : 'sms-notice--info'
+                  }`}
+                  role="status"
+                >
+                  {smsNotice.text}
+                </p>
+              )}
             </div>
           )}
           <div class="segmented segmented--full" role="group" aria-label="Transaction type">
@@ -618,6 +820,7 @@ export function LogTransactionSheet({
                     onClick={() => {
                       setCardId(c.id);
                       setManualCard(true);
+                      setSmsCardPrompt(null);
                     }}
                   >
                     <span>
@@ -629,6 +832,11 @@ export function LogTransactionSheet({
                 );
               })}
             </div>
+            {smsCardPrompt && (
+              <p class="field-hint field-hint--warn" role="status">
+                {smsCardPrompt}
+              </p>
+            )}
             {type === 'spend' && quickRanking?.previewText && (
               <p class="tx-reward-preview tabular" role="status">
                 {quickRanking.previewText}

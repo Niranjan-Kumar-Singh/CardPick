@@ -473,16 +473,28 @@ export function App() {
 
         const { runtimeData } = buildRuntimeCardsData(loaded, resolvedCards);
         const initialIndex = buildSearchIndex(runtimeData, loadedSearchData);
-        const initialRoute = parseInitialRoute(
-          window.location.search,
-          window.location.hash,
-          runtimeData,
-          nextState.channelByMerchant,
-          initialIndex,
-          nextState.customAliases
-        );
+        const startParams = new URLSearchParams(window.location.search);
+        const sharedText = startParams.get('text') ?? '';
+        const sharedTitle = startParams.get('title') ?? '';
+        const hasSharedText = Boolean(sharedText.trim() || sharedTitle.trim());
+        const combinedShared = [sharedTitle, sharedText].filter((s) => s.trim()).join(' ').trim();
 
-        if (initialRoute.view !== 'home') {
+        const initialRoute = hasSharedText
+          ? { view: 'home' as const, overlay: 'log-tx' as const }
+          : parseInitialRoute(
+              window.location.search,
+              window.location.hash,
+              runtimeData,
+              nextState.channelByMerchant,
+              initialIndex,
+              nextState.customAliases
+            );
+
+        if (hasSharedText) {
+          // Immediately clear shared SMS text from URL/history for privacy
+          setLogInitial({ sharedBankMessage: combinedShared });
+          showOnboarding = false;
+        } else if (initialRoute.view !== 'home') {
           showOnboarding = false;
         }
         setOnboardingOpen(showOnboarding);
@@ -492,17 +504,17 @@ export function App() {
           window.history.replaceState({ ...HOME_ROUTE, exitGuard: true }, '', '/');
           window.history.pushState(HOME_ROUTE, '', '/');
           historyDepthRef.current = 1;
-          if (initialRoute.view !== 'home') {
-            window.history.pushState(initialRoute, '', buildRouteUrl(initialRoute));
+          if (initialRoute.view !== 'home' || initialRoute.overlay) {
+            window.history.pushState(initialRoute, '', hasSharedText ? '/' : buildRouteUrl(initialRoute));
             historyDepthRef.current = 2;
             applyRouteState(initialRoute);
           } else {
             applyRouteState(HOME_ROUTE);
           }
-        } else if (initialRoute.view !== 'home') {
-          // Cold start from deep link: first replaceState Home, then pushState destination
+        } else if (initialRoute.view !== 'home' || initialRoute.overlay) {
+          // Cold start from deep link or Web Share Target: first replaceState Home, then pushState destination
           window.history.replaceState(HOME_ROUTE, '', '/');
-          window.history.pushState(initialRoute, '', buildRouteUrl(initialRoute));
+          window.history.pushState(initialRoute, '', hasSharedText ? '/' : buildRouteUrl(initialRoute));
           historyDepthRef.current = 1;
           applyRouteState(initialRoute);
         } else {
@@ -2837,7 +2849,10 @@ export function App() {
             lastCardByMerchant={state.lastCardByMerchant}
             searchIndex={searchIndex}
             customAliases={state.customAliases}
-            onClose={closeOverlayOrGoBack}
+            onClose={() => {
+              setLogInitial(null);
+              closeOverlayOrGoBack();
+            }}
             onSave={(tx) => {
               if (demoMode) {
                 setDemoTransactions((prev) => {
