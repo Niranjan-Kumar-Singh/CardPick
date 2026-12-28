@@ -569,7 +569,6 @@ export function HomeView({
                   key={card.id}
                   type="button"
                   class={`wallet-carousel__slide ${isOff ? 'is-off' : ''}`}
-                  aria-label={`${card.name}, ${card.role}`}
                   onClick={() => onOpenCardDetails(card)}
                 >
                   <CardArt

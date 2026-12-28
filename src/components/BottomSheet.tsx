@@ -186,7 +186,7 @@ export function BottomSheet({ open, title, onClose, children }: BottomSheetProps
         onPointerCancel={finishDrag}
       >
         <div class="sheet__handle" aria-hidden="true" />
-        <header class="sheet__header">
+        <div class="sheet__header">
           <h2 class="sheet__title">{title}</h2>
           <button
             type="button"
@@ -196,7 +196,7 @@ export function BottomSheet({ open, title, onClose, children }: BottomSheetProps
           >
             <ClearIcon size={18} />
           </button>
-        </header>
+        </div>
         <div ref={bodyRef} class="sheet__body">
           {children}
         </div>

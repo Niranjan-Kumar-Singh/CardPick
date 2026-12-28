@@ -176,11 +176,6 @@ export function CardsView({
                   <button
                     type="button"
                     class="wallet-stack__card-btn"
-                    aria-label={`${card.nickname}${card.last4 ? ` ending ${card.last4}` : ''}${
-                      util && util.limitPaise > 0
-                        ? `, ${Math.round(util.utilisation * 100)} percent used`
-                        : ''
-                    }`}
                     onPointerDown={() => setRisingCardId(card.id)}
                     onPointerUp={() => setRisingCardId(null)}
                     onPointerLeave={() => setRisingCardId(null)}
