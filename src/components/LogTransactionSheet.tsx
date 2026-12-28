@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { maskLast4 } from '../engine/cardsModel';
 import { getTodayYmdIST } from '../engine/cycles';
-import { formatPaise, paiseToRupees, rupeesToPaise } from '../engine/format';
+import { formatDisplayPaise, paiseToRupees, rupeesToPaise } from '../engine/format';
 import { computeTransactionRewardEstimates } from '../engine/ledger';
 import type { SearchIndex } from '../engine/search';
 import { triggerHaptic } from '../engine/theme';
@@ -9,7 +9,11 @@ import {
   CATEGORY_PLAIN_HINTS,
   clearTxDraft,
   getMerchantSuggestionsForLog,
+  getQuickCategoryChips,
   loadTxDraft,
+  rankCardsForQuickLog,
+  resolveAutoSelectedCardId,
+  resolveMerchantForLog,
   saveTxDraft,
 } from '../engine/txDraft';
 import type {
@@ -82,11 +86,15 @@ export function LogTransactionSheet({
   const [amountText, setAmountText] = useState('');
   const [dateYmd, setDateYmd] = useState(todayYmd);
   const [merchant, setMerchant] = useState('');
-  const [categoryId, setCategoryId] = useState('shopping');
+  const [categoryId, setCategoryId] = useState('');
   const [channel, setChannel] = useState<Channel>('online');
   const [note, setNote] = useState('');
   const [manualCategory, setManualCategory] = useState(false);
+  const [manualCard, setManualCard] = useState(false);
+  const [manualChannel, setManualChannel] = useState(false);
+  const [showMoreCategories, setShowMoreCategories] = useState(false);
   const [matchedMerchantLabel, setMatchedMerchantLabel] = useState<string | null>(null);
+  const [matchedCategoryId, setMatchedCategoryId] = useState<string | undefined>(undefined);
   const [draftRestored, setDraftRestored] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedFeedback, setSavedFeedback] = useState<{
@@ -112,7 +120,7 @@ export function LogTransactionSheet({
     if (!justOpened && !switchedEditTarget) return;
 
     setDraftReady(false);
-
+    setShowMoreCategories(false);
     setErrorMsg(null);
     setSavedFeedback(null);
     if (initial?.editingTx) {
@@ -126,13 +134,17 @@ export function LogTransactionSheet({
       setChannel(tx.channel);
       setNote(tx.note);
       setManualCategory(true);
+      setManualCard(true);
+      setManualChannel(true);
       setMatchedMerchantLabel(null);
+      setMatchedCategoryId(undefined);
       setDraftRestored(false);
       return;
     }
 
     // Restore saved draft if user minimized / switched apps / reloaded mid-entry
-    const savedDraft = !initial?.merchant && !initial?.amountRupees ? loadTxDraft() : null;
+    const savedDraft =
+      !initial?.merchant && !initial?.amountRupees && !initial?.cardId ? loadTxDraft() : null;
     if (savedDraft) {
       const validCard = activeWalletCards.some((c) => c.id === savedDraft.cardId)
         ? savedDraft.cardId
@@ -142,11 +154,22 @@ export function LogTransactionSheet({
       setAmountText(savedDraft.amountText);
       setDateYmd(savedDraft.dateYmd && savedDraft.dateYmd <= todayYmd ? savedDraft.dateYmd : todayYmd);
       setMerchant(savedDraft.merchant);
-      setCategoryId(savedDraft.categoryId || 'shopping');
+      setCategoryId(savedDraft.categoryId || '');
       setChannel(savedDraft.channel);
       setNote(savedDraft.note);
       setManualCategory(Boolean(savedDraft.manualCategory));
-      setMatchedMerchantLabel(null);
+      setManualCard(Boolean(savedDraft.manualCard));
+      setManualChannel(false);
+      const draftMatch = savedDraft.merchant
+        ? resolveMerchantForLog({
+            query: savedDraft.merchant,
+            searchIndex,
+            categories: runtimeData.categories,
+            customAliases,
+          })
+        : null;
+      setMatchedMerchantLabel(draftMatch ? draftMatch.categoryLabel : null);
+      setMatchedCategoryId(draftMatch?.categoryId);
       setDraftRestored(true);
       setDraftReady(true);
       return;
@@ -157,20 +180,42 @@ export function LogTransactionSheet({
       initialMerchantKey && lastCardByMerchant[initialMerchantKey]
         ? activeWalletCards.find((c) => c.id === lastCardByMerchant[initialMerchantKey])?.id
         : undefined;
+    const initialMatch =
+      !initial?.categoryId && initial?.merchant
+        ? resolveMerchantForLog({
+            query: initial.merchant,
+            searchIndex,
+            categories: runtimeData.categories,
+            customAliases,
+          })
+        : null;
 
     setType('spend');
     setCardId(initial?.cardId ?? rememberedCard ?? orderedCards[0]?.id ?? '');
     setAmountText(initial?.amountRupees ?? '');
     setDateYmd(todayYmd);
     setMerchant(initial?.merchant ?? '');
-    setCategoryId(initial?.categoryId ?? 'shopping');
-    setChannel(initial?.channel ?? 'online');
+    setCategoryId(initial?.categoryId ?? initialMatch?.categoryId ?? '');
+    setChannel(initial?.channel ?? initialMatch?.defaultChannel ?? 'online');
     setNote('');
     setManualCategory(Boolean(initial?.categoryId));
-    setMatchedMerchantLabel(null);
+    setManualCard(Boolean(initial?.cardId));
+    setManualChannel(Boolean(initial?.channel));
+    setMatchedMerchantLabel(initialMatch?.categoryLabel ?? null);
+    setMatchedCategoryId(initialMatch?.categoryId);
     setDraftRestored(false);
     setDraftReady(true);
-  }, [open, initial, activeWalletCards, orderedCards, lastCardByMerchant, todayYmd]);
+  }, [
+    open,
+    initial,
+    activeWalletCards,
+    orderedCards,
+    lastCardByMerchant,
+    todayYmd,
+    searchIndex,
+    runtimeData.categories,
+    customAliases,
+  ]);
 
   // Persist new-transaction draft on every change so switching apps or reloading never loses work
   useEffect(() => {
@@ -185,9 +230,25 @@ export function LogTransactionSheet({
       channel,
       note,
       manualCategory,
+      manualCard,
       updatedAt: Date.now(),
     });
-  }, [open, draftReady, initial?.editingTx, savedFeedback, type, cardId, amountText, dateYmd, merchant, categoryId, channel, note, manualCategory]);
+  }, [
+    open,
+    draftReady,
+    initial?.editingTx,
+    savedFeedback,
+    type,
+    cardId,
+    amountText,
+    dateYmd,
+    merchant,
+    categoryId,
+    channel,
+    note,
+    manualCategory,
+    manualCard,
+  ]);
 
   const merchantSuggestions = useMemo(
     () =>
@@ -205,8 +266,83 @@ export function LogTransactionSheet({
   const amountPaise =
     Number.isFinite(parsedRupees) && parsedRupees > 0 ? rupeesToPaise(parsedRupees) : 0;
 
+  const quickRanking = useMemo(() => {
+    if (!open || type !== 'spend' || !categoryId) return null;
+    return rankCardsForQuickLog({
+      runtimeData,
+      enabledCardIds,
+      userCards,
+      existingTransactions: transactions,
+      capAdjustments,
+      categoryId,
+      channel,
+      amountPaise,
+      dateYmd: dateYmd || todayYmd,
+      merchant,
+      selectedCardId: cardId,
+      excludeTxId: initial?.editingTx?.id,
+    });
+  }, [
+    open,
+    type,
+    runtimeData,
+    enabledCardIds,
+    userCards,
+    transactions,
+    capAdjustments,
+    categoryId,
+    channel,
+    amountPaise,
+    dateYmd,
+    todayYmd,
+    merchant,
+    cardId,
+    initial?.editingTx?.id,
+  ]);
+
+  // Auto-select best or remembered card only when the user has not manually chosen one
+  useEffect(() => {
+    if (!open || initial?.editingTx || initial?.cardId || type !== 'spend') return;
+    if (manualCard) return;
+    const merchantKey = merchant.trim().toLowerCase();
+    const rememberedRaw = merchantKey ? lastCardByMerchant[merchantKey] : undefined;
+    const nextCardId = resolveAutoSelectedCardId({
+      manualCard,
+      currentCardId: cardId,
+      activeCardIds: orderedCards.map((c) => c.id),
+      rememberedCardId: rememberedRaw,
+      winnerCardId: quickRanking?.winnerCardId,
+      fallbackCardId: orderedCards[0]?.id,
+    });
+    if (nextCardId && nextCardId !== cardId) {
+      setCardId(nextCardId);
+    }
+  }, [
+    open,
+    initial?.editingTx,
+    initial?.cardId,
+    type,
+    manualCard,
+    merchant,
+    lastCardByMerchant,
+    quickRanking?.winnerCardId,
+    orderedCards,
+    cardId,
+  ]);
+
+  const categoryChips = useMemo(
+    () =>
+      getQuickCategoryChips({
+        categories: runtimeData.categories,
+        matchedCategoryId,
+        selectedCategoryId: categoryId || undefined,
+        limit: 6,
+      }),
+    [runtimeData.categories, matchedCategoryId, categoryId]
+  );
+
   const liveEstimate = useMemo(() => {
-    if (!open || !cardId || amountPaise <= 0) return null;
+    if (!open || !cardId || amountPaise <= 0 || !categoryId) return null;
     return computeTransactionRewardEstimates({
       runtimeData,
       enabledCardIds,
@@ -242,32 +378,42 @@ export function LogTransactionSheet({
 
   const handleMerchantChange = (val: string) => {
     setMerchant(val);
-    if (!initial?.editingTx && !initial?.cardId) {
-      const remembered = lastCardByMerchant[val.trim().toLowerCase()];
-      if (remembered && activeWalletCards.some((c) => c.id === remembered)) {
-        setCardId(remembered);
-      }
-    }
     if (!val.trim()) {
       setMatchedMerchantLabel(null);
+      setMatchedCategoryId(undefined);
       if (!manualCategory && !initial?.categoryId) {
-        setCategoryId('shopping');
+        setCategoryId('');
       }
       return;
     }
-    if (!manualCategory && !initial?.editingTx) {
-      const matches = getMerchantSuggestionsForLog({
+    if (!initial?.editingTx) {
+      const match = resolveMerchantForLog({
         query: val,
         searchIndex,
         categories: runtimeData.categories,
         customAliases,
-        limit: 1,
       });
-      if (matches[0]) {
-        setCategoryId(matches[0].categoryId);
-        setMatchedMerchantLabel(matches[0].categoryLabel);
+      if (match) {
+        if (!manualCategory) {
+          setCategoryId(match.categoryId);
+          setMatchedMerchantLabel(match.categoryLabel);
+          setMatchedCategoryId(match.categoryId);
+        }
+        if (!manualChannel) {
+          setChannel(match.defaultChannel);
+        }
+        if (!manualCard && !initial?.cardId) {
+          const remembered = lastCardByMerchant[val.trim().toLowerCase()];
+          if (remembered && activeWalletCards.some((c) => c.id === remembered)) {
+            setCardId(remembered);
+          }
+        }
       } else {
         setMatchedMerchantLabel(null);
+        setMatchedCategoryId(undefined);
+        if (!manualCategory && !initial?.categoryId) {
+          setCategoryId('');
+        }
       }
     }
   };
@@ -280,9 +426,13 @@ export function LogTransactionSheet({
   }) => {
     setMerchant(sug.label);
     setCategoryId(sug.categoryId);
-    setManualCategory(true);
+    setManualCategory(false);
     setMatchedMerchantLabel(sug.categoryLabel);
-    if (!initial?.editingTx && !initial?.cardId) {
+    setMatchedCategoryId(sug.categoryId);
+    if (!manualChannel) {
+      setChannel(sug.defaultChannel);
+    }
+    if (!manualCard && !initial?.editingTx && !initial?.cardId) {
       const remembered = lastCardByMerchant[sug.label.trim().toLowerCase()];
       if (remembered && activeWalletCards.some((c) => c.id === remembered)) {
         setCardId(remembered);
@@ -296,11 +446,15 @@ export function LogTransactionSheet({
     setAmountText('');
     setMerchant('');
     setNote('');
-    setCategoryId('shopping');
+    setCategoryId('');
     setChannel('online');
     setDateYmd(todayYmd);
     setManualCategory(false);
+    setManualCard(false);
+    setManualChannel(false);
+    setShowMoreCategories(false);
     setMatchedMerchantLabel(null);
+    setMatchedCategoryId(undefined);
     setDraftRestored(false);
   };
 
@@ -312,6 +466,10 @@ export function LogTransactionSheet({
     }
     if (amountPaise <= 0) {
       setErrorMsg('Enter an amount greater than ₹0.');
+      return;
+    }
+    if (type !== 'payment' && !categoryId) {
+      setErrorMsg('Pick a category first.');
       return;
     }
     if (!dateYmd || dateYmd > todayYmd) {
@@ -329,7 +487,7 @@ export function LogTransactionSheet({
       amount: amountPaise,
       date: dateYmd,
       merchant: merchant.trim() || (type === 'payment' ? 'Bill payment' : 'Quick spend'),
-      categoryId,
+      categoryId: type === 'payment' ? 'utilities' : categoryId,
       note: note.trim(),
       channel,
       rewardEstimate: liveEstimate?.rewardEstimate ?? 0,
@@ -366,7 +524,7 @@ export function LogTransactionSheet({
       {savedFeedback ? (
         <div class="quick-log-done">
           <p class="quick-log-done__title tabular">
-            Logged {formatPaise(savedFeedback.tx.amount)} on {savedFeedback.cardName}
+            Logged {formatDisplayPaise(savedFeedback.tx.amount)} on {savedFeedback.cardName}
           </p>
           <p class="settings-note" style={{ margin: 0 }}>
             {savedFeedback.tx.merchant} · {savedFeedback.tx.date}
@@ -443,20 +601,39 @@ export function LogTransactionSheet({
           <div class="field-row">
             <span class="field-label">Card</span>
             <div class="quick-card-chips" role="radiogroup" aria-label="Choose card">
-              {orderedCards.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={cardId === c.id}
-                  class={`quick-chip ${cardId === c.id ? 'is-active' : ''}`}
-                  onClick={() => setCardId(c.id)}
-                >
-                  {c.short || c.nickname}
-                  {c.last4 ? ` ${maskLast4(c.last4)}` : ''}
-                </button>
-              ))}
+              {orderedCards.map((c) => {
+                const isBest =
+                  type === 'spend' &&
+                  quickRanking?.status === 'ok' &&
+                  quickRanking.winnerCardId === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={cardId === c.id}
+                    class={`quick-chip ${cardId === c.id ? 'is-active' : ''} ${
+                      isBest ? 'is-best' : ''
+                    }`}
+                    onClick={() => {
+                      setCardId(c.id);
+                      setManualCard(true);
+                    }}
+                  >
+                    <span>
+                      {c.short || c.nickname}
+                      {c.last4 ? ` ${maskLast4(c.last4)}` : ''}
+                    </span>
+                    {isBest && <span class="quick-chip__best">Best</span>}
+                  </button>
+                );
+              })}
             </div>
+            {type === 'spend' && quickRanking?.previewText && (
+              <p class="tx-reward-preview tabular" role="status">
+                {quickRanking.previewText}
+              </p>
+            )}
           </div>
 
           <div class="field-grid-2">
@@ -511,53 +688,85 @@ export function LogTransactionSheet({
 
           {type !== 'payment' && (
             <>
-              <div class="field-grid-2">
-                <div class="field-row">
-                  <label class="field-label" for="tx-category">
-                    Category
-                  </label>
-                  <select
-                    id="tx-category"
-                    class="text-input"
-                    value={categoryId}
-                    onChange={(e) => {
-                      setCategoryId(e.currentTarget.value);
-                      setManualCategory(true);
-                      setMatchedMerchantLabel(null);
-                    }}
-                  >
-                    {runtimeData.categories.map((cat) => (
-                      <option key={cat.id} value={cat.id}>
+              <div class="field-row">
+                <div class="field-label-row">
+                  <span class="field-label">Category</span>
+                  {matchedMerchantLabel && (
+                    <span class="tx-matched-label">Matched: {matchedMerchantLabel}</span>
+                  )}
+                </div>
+                <div class="quick-category-chips" role="radiogroup" aria-label="Choose category">
+                  {categoryChips.primary.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={categoryId === cat.id}
+                      class={`quick-chip ${categoryId === cat.id ? 'is-active' : ''}`}
+                      onClick={() => {
+                        setCategoryId(cat.id);
+                        setManualCategory(true);
+                        if (cat.id !== matchedCategoryId) {
+                          setMatchedMerchantLabel(null);
+                        }
+                        triggerHaptic(5);
+                      }}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                  {showMoreCategories &&
+                    categoryChips.extra.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={categoryId === cat.id}
+                        class={`quick-chip ${categoryId === cat.id ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setCategoryId(cat.id);
+                          setManualCategory(true);
+                          setMatchedMerchantLabel(null);
+                          triggerHaptic(5);
+                        }}
+                      >
                         {cat.label}
-                      </option>
+                      </button>
                     ))}
-                  </select>
+                  {categoryChips.extra.length > 0 && (
+                    <button
+                      type="button"
+                      class="quick-chip quick-chip--more"
+                      aria-expanded={showMoreCategories}
+                      onClick={() => setShowMoreCategories((v) => !v)}
+                    >
+                      {showMoreCategories ? 'Fewer categories' : 'More categories'}
+                    </button>
+                  )}
                 </div>
-
-                <div class="field-row">
-                  <label class="field-label" for="tx-channel">
-                    Paid by
-                  </label>
-                  <select
-                    id="tx-channel"
-                    class="text-input"
-                    value={channel}
-                    onChange={(e) => setChannel(e.currentTarget.value as Channel)}
-                  >
-                    <option value="online">Online / App</option>
-                    <option value="swipe">Swipe / Tap</option>
-                    <option value="upi">UPI QR</option>
-                  </select>
-                </div>
+                {categoryId && CATEGORY_PLAIN_HINTS[categoryId] && (
+                  <p class="field-helper">{CATEGORY_PLAIN_HINTS[categoryId]}</p>
+                )}
               </div>
-              {(matchedMerchantLabel || CATEGORY_PLAIN_HINTS[categoryId]) && (
-                <p class="field-helper" style={{ marginTop: '-4px' }}>
-                  {matchedMerchantLabel
-                    ? `Auto-picked: ${matchedMerchantLabel}. `
-                    : ''}
-                  {CATEGORY_PLAIN_HINTS[categoryId] ?? ''}
-                </p>
-              )}
+
+              <div class="field-row">
+                <label class="field-label" for="tx-channel">
+                  Paid by
+                </label>
+                <select
+                  id="tx-channel"
+                  class="text-input"
+                  value={channel}
+                  onChange={(e) => {
+                    setChannel(e.currentTarget.value as Channel);
+                    setManualChannel(true);
+                  }}
+                >
+                  <option value="online">Online / App</option>
+                  <option value="swipe">Swipe / Tap</option>
+                  <option value="upi">UPI QR</option>
+                </select>
+              </div>
             </>
           )}
 
@@ -574,21 +783,6 @@ export function LogTransactionSheet({
               onInput={(e) => setNote(e.currentTarget.value)}
             />
           </div>
-
-          {type === 'spend' && liveEstimate && (
-            <div class="callout callout--info tabular">
-              <span>
-                Est. reward: <strong>{formatPaise(liveEstimate.rewardEstimate)}</strong>
-                {liveEstimate.bestCardId !== cardId &&
-                  liveEstimate.bestReward > liveEstimate.rewardEstimate && (
-                    <>
-                      {' · '}Best card would earn{' '}
-                      <strong>{formatPaise(liveEstimate.bestReward)}</strong>
-                    </>
-                  )}
-              </span>
-            </div>
-          )}
 
           {errorMsg && (
             <p class="util-warning util-warning--strong" role="alert">
