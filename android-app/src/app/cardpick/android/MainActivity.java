@@ -41,7 +41,11 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
-        webView.addJavascriptInterface(new SmsBridge(this), "CardPickNative");
+        webView.addJavascriptInterface(new SmsBridge(this, () -> {
+            if (webView != null) {
+                webView.clearCache(true);
+            }
+        }), "CardPickNative");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override

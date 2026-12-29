@@ -1,12 +1,19 @@
 import { useRef, useState } from 'preact/hooks';
 import { COPY } from '../copy/en';
 import {
+  applyAppUpdate,
+  checkForAppUpdate,
+  getCurrentAppBuildId,
+  type UpdateCheckResult,
+} from '../engine/appUpdate';
+import {
   type BackupPreview,
   type CardPickBackupPayload,
   buildBackupPayload,
   exportTransactionsCsv,
   parseBackupText,
 } from '../engine/backup';
+import { downloadTextFile } from '../engine/download';
 import { getAffectedUserCards, type ChangelogEntry } from '../engine/changelog';
 import { copyTextWithFallback } from '../engine/clipboard';
 import {
@@ -206,6 +213,9 @@ export function SettingsView({
   const [copySuggestStatus, setCopySuggestStatus] = useState<string | null>(null);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [diagStatus, setDiagStatus] = useState<string | null>(null);
+  const [updateState, setUpdateState] = useState<UpdateCheckResult | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateApplying, setUpdateApplying] = useState(false);
 
   const [pinInput, setPinInput] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
@@ -265,46 +275,51 @@ export function SettingsView({
   };
 
   const handleExportJson = async () => {
-    const payload = buildBackupPayload({
-      cards: userCards,
-      transactions,
-      capAdjustments,
-      settings: state,
-    });
-    const pass = exportPassphrase.trim();
-    let jsonText: string;
-    if (pass) {
-      setCryptoBusy(true);
-      try {
-        const encrypted = await encryptBackupJson(payload, pass);
-        jsonText = JSON.stringify(encrypted, null, 2);
-      } finally {
-        setCryptoBusy(false);
+    try {
+      const payload = buildBackupPayload({
+        cards: userCards,
+        transactions,
+        capAdjustments,
+        settings: state,
+      });
+      const pass = exportPassphrase.trim();
+      let jsonText: string;
+      if (pass) {
+        setCryptoBusy(true);
+        try {
+          const encrypted = await encryptBackupJson(payload, pass);
+          jsonText = JSON.stringify(encrypted, null, 2);
+        } finally {
+          setCryptoBusy(false);
+        }
+      } else {
+        jsonText = JSON.stringify(payload, null, 2);
       }
-    } else {
-      jsonText = JSON.stringify(payload, null, 2);
-    }
 
-    const blob = new Blob([jsonText], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `cardpick-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    onBackupCompleted();
-    setImportStatus(pass ? 'Encrypted backup downloaded.' : 'Backup downloaded.');
+      const filename = `cardpick-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      const res = downloadTextFile(filename, 'application/json', jsonText);
+      if (!res.ok) {
+        setImportStatus(res.error ?? 'Could not save backup file.');
+        return;
+      }
+      onBackupCompleted();
+      setImportStatus(
+        pass
+          ? `Encrypted backup saved (${res.location}).`
+          : `Backup saved (${res.location}).`
+      );
+    } catch {
+      setImportStatus('Could not export backup file. Try again.');
+    }
   };
 
   const handleExportCsv = () => {
     const csv = exportTransactionsCsv(transactions, userCards, categories);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `cardpick-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const filename = `cardpick-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+    const res = downloadTextFile(filename, 'text/csv;charset=utf-8', csv);
+    setImportStatus(
+      res.ok ? `Spreadsheet saved (${res.location}).` : (res.error ?? 'Could not save CSV file.')
+    );
   };
 
   const handleFileChange = async (e: Event) => {
@@ -963,6 +978,62 @@ export function SettingsView({
         {openSection === 'help' && (
           <div class="settings-accordion__body">
             <div class="list-group">
+              <button
+                type="button"
+                class="list-row"
+                disabled={updateChecking || updateApplying}
+                onClick={() => {
+                  setUpdateChecking(true);
+                  void checkForAppUpdate()
+                    .then((res) => setUpdateState(res))
+                    .finally(() => setUpdateChecking(false));
+                }}
+              >
+                <span class="list-row__left">
+                  <RefreshIcon size={17} class={updateChecking ? 'sync-spin' : undefined} />
+                  <span>
+                    {updateChecking ? 'Checking for updates...' : 'Check for update'}
+                    <span class="field-helper" style={{ display: 'block', margin: 0 }}>
+                      Build: {getCurrentAppBuildId()}
+                    </span>
+                  </span>
+                </span>
+                <ChevronRightIcon size={17} class="list-row__trailing" />
+              </button>
+              {updateState && (
+                <div
+                  class={`callout ${
+                    updateState.status === 'update_available'
+                      ? 'callout--perk'
+                      : updateState.status === 'offline' || updateState.status === 'error'
+                        ? 'callout--warn'
+                        : 'callout--info'
+                  }`}
+                  role="status"
+                  style={{
+                    margin: '8px 12px',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '10px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span>{updateState.message}</span>
+                  {updateState.status === 'update_available' && (
+                    <button
+                      type="button"
+                      class="btn btn--primary btn--compact"
+                      disabled={updateApplying}
+                      onClick={() => {
+                        setUpdateApplying(true);
+                        void applyAppUpdate();
+                      }}
+                    >
+                      {updateApplying ? 'Updating...' : 'Update now'}
+                    </button>
+                  )}
+                </div>
+              )}
               <button
                 type="button"
                 class="list-row"

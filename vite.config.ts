@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import preact from '@preact/preset-vite';
 
+const BUILD_VERSION = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 12);
+
 function swPrecachePlugin(): Plugin {
   return {
     name: 'cardpick-sw-precache',
@@ -45,14 +47,20 @@ function swPrecachePlugin(): Plugin {
         writeFileSync(indexPath, html.replace('</head>', `    ${fontPreloads}\n  </head>`), 'utf8');
       }
 
+      // Emit version.json so the in-app "Check for update" button can detect new deploys
+      writeFileSync(
+        resolve(distDir, 'version.json'),
+        JSON.stringify({ version: BUILD_VERSION, builtAt: new Date().toISOString() }, null, 2),
+        'utf8'
+      );
+
       const swPath = resolve(distDir, 'sw.js');
       const swSource = readFileSync(swPath, 'utf8');
-      const version = Date.now().toString(36);
       const updated = swSource
         .replace('__REQUIRED_URLS__', JSON.stringify(requiredUrls))
         .replace('__ICON_URLS__', JSON.stringify(iconUrls))
-        .replace('cardpick-shell-v3', `cardpick-shell-v4-${version}`)
-        .replace('cardpick-data-v3', `cardpick-data-v4-${version}`);
+        .replace('cardpick-shell-v3', `cardpick-shell-v4-${BUILD_VERSION}`)
+        .replace('cardpick-data-v3', `cardpick-data-v4-${BUILD_VERSION}`);
       writeFileSync(swPath, updated, 'utf8');
     },
   };
@@ -60,6 +68,9 @@ function swPrecachePlugin(): Plugin {
 
 export default defineConfig({
   plugins: [preact(), swPrecachePlugin()],
+  define: {
+    __APP_BUILD_ID__: JSON.stringify(BUILD_VERSION),
+  },
   build: {
     target: 'es2022',
     assetsInlineLimit: 0,

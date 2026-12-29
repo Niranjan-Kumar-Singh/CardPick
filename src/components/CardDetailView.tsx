@@ -21,6 +21,7 @@ import {
   paiseToRupees,
   rupeesToPaise,
 } from '../engine/format';
+import { downloadTextFile } from '../engine/download';
 import { generateCardRemindersIcs } from '../engine/ics';
 import { getCardOutstandingPaise, getUtilisationForCard } from '../engine/ledger';
 import { getCardAccent, triggerHaptic } from '../engine/theme';
@@ -229,13 +230,8 @@ export function CardDetailView({
 
   const handleDownloadIcs = () => {
     const ics = generateCardRemindersIcs(userCard);
-    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${userCard.nickname.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-reminders.ics`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const filename = `${userCard.nickname.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-reminders.ics`;
+    downloadTextFile(filename, 'text/calendar;charset=utf-8', ics);
   };
 
   const cardPerks = perks.filter((p) => p.card === userCard.id);

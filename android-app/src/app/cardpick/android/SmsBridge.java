@@ -3,13 +3,20 @@ package app.cardpick.android;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -20,9 +27,11 @@ import org.json.JSONObject;
 public class SmsBridge {
     public static final int REQ_SMS_PERMS = 1001;
     private final Activity activity;
+    private final Runnable clearCacheAction;
 
-    public SmsBridge(Activity activity) {
+    public SmsBridge(Activity activity, Runnable clearCacheAction) {
         this.activity = activity;
+        this.clearCacheAction = clearCacheAction;
     }
 
     @JavascriptInterface
@@ -96,6 +105,51 @@ public class SmsBridge {
             activity.startActivity(intent);
         } catch (Exception ignored) {
             // Ignore missing browser
+        }
+    }
+
+    @JavascriptInterface
+    public void clearWebCache() {
+        if (clearCacheAction != null) {
+            activity.runOnUiThread(clearCacheAction);
+        }
+    }
+
+    @JavascriptInterface
+    public String saveFile(String filename, String mimeType, String content) {
+        String safeName = (filename == null || filename.trim().isEmpty())
+            ? "cardpick-backup.json"
+            : filename.replaceAll("[^A-Za-z0-9._-]", "_");
+        String mime = (mimeType == null || mimeType.trim().isEmpty())
+            ? "application/octet-stream"
+            : mimeType;
+        byte[] bytes = (content == null ? "" : content).getBytes(StandardCharsets.UTF_8);
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentResolver cr = activity.getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                values.put(MediaStore.Downloads.MIME_TYPE, mime);
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/CardPick");
+                Uri item = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (item == null) return "ERR:Could not create file in Downloads.";
+                try (OutputStream os = cr.openOutputStream(item)) {
+                    if (os == null) return "ERR:Could not write to Downloads.";
+                    os.write(bytes);
+                }
+                return "OK:Downloads/CardPick/" + safeName;
+            }
+            File dir = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (dir == null) return "ERR:Storage unavailable.";
+            if (!dir.exists()) dir.mkdirs();
+            File target = new File(dir, safeName);
+            try (FileOutputStream fos = new FileOutputStream(target)) {
+                fos.write(bytes);
+            }
+            return "OK:" + target.getName();
+        } catch (Exception e) {
+            return "ERR:Could not save file on this phone.";
         }
     }
 

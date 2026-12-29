@@ -25,6 +25,8 @@ interface CardPickNativeBridge {
   scanPastSms?: (limit: number) => string;
   consumePendingSms?: () => string;
   openExternal?: (url: string) => void;
+  saveFile?: (name: string, mime: string, content: string) => string;
+  clearWebCache?: () => void;
 }
 
 declare global {
