@@ -123,8 +123,9 @@ function extractAmountPaise(text: string): number | null {
 
 function extractLast4(text: string): string | undefined {
   const patterns = [
-    /\b(?:credit\s+)?card\s+(?:no\.?\s*)?(?:ending\s*(?:with|in)?\.?\s*)?(?:[xX*]{1,6}\s*)?(\d{4})\b/i,
-    /\bending\s+(?:with|in)?\.?\s*(?:[xX*]{1,6}\s*)?(\d{4})\b/i,
+    /\b(?:credit\s+)?card\s+(?:no\.?\s*)?(?:ending\s*(?:with|in)?\.?\s*)?(?:[:#xX*-]{1,8}\s*)?(\d{4})\b/i,
+    /\bending\s+(?:with|in)?\.?\s*(?:[:#xX*-]{1,8}\s*)?(\d{4})\b/i,
+    /\b(?:a\/c|acct?|account)\s+(?:no\.?\s*)?(?:ending\s*(?:with|in)?\.?\s*)?(?:[xX*]{1,8}\s*)(\d{4})\b/i,
     /[xX*]{1,6}\s*(\d{4})\b/,
   ];
   for (const pat of patterns) {
@@ -273,6 +274,67 @@ export function parseBankMessage(rawText: string): SmsParseResult {
     last4,
     confidence,
   };
+}
+
+export type SmartCardMatchResult =
+  | { status: 'matched'; cardId: string; card: UserCard; reason: 'last4' | 'issuer' }
+  | { status: 'ambiguous'; last4: string; matches: UserCard[] }
+  | { status: 'none'; last4: string }
+  | { status: 'missing' };
+
+const ISSUER_PATTERNS: Array<{ match: RegExp; keys: string[] }> = [
+  { match: /\bhdfc(?:\s+bank)?\b/i, keys: ['hdfc'] },
+  { match: /\bicici(?:\s+bank)?\b/i, keys: ['icici'] },
+  { match: /\baxis(?:\s+bank)?\b/i, keys: ['axis'] },
+  { match: /\bidfc(?:\s+first)?(?:\s+bank)?\b/i, keys: ['idfc'] },
+  { match: /\bsbi(?:\s+card)?\b|\bstate\s+bank\b/i, keys: ['sbi'] },
+  { match: /\bkotak(?:\s+mahindra)?\b/i, keys: ['kotak'] },
+  { match: /\bau(?:\s+small\s+finance|\s+bank)\b/i, keys: ['au'] },
+  { match: /\bamex\b|\bamerican\s+express\b/i, keys: ['amex', 'american express'] },
+  { match: /\bindusind\b/i, keys: ['indusind'] },
+  { match: /\brbl(?:\s+bank)?\b/i, keys: ['rbl'] },
+  { match: /\byes\s+bank\b/i, keys: ['yes'] },
+  { match: /\bonecard\b|\bone\s+card\b/i, keys: ['onecard', 'one card'] },
+  { match: /\bfederal(?:\s+bank)?\b/i, keys: ['federal'] },
+  { match: /\bhsbc\b/i, keys: ['hsbc'] },
+  { match: /\bstandard\s+chartered\b|\bsc\s+bank\b/i, keys: ['standard chartered'] },
+  { match: /\bkiwi\b/i, keys: ['kiwi'] },
+  { match: /\bsuper\.?money\b/i, keys: ['super.money', 'supermoney'] },
+  { match: /\bslice\b/i, keys: ['slice'] },
+];
+
+/**
+ * Smart card matching:
+ * 1. Exact last-4 digits match when present (strictly refuses guessing on conflicting last-4).
+ * 2. When last-4 is missing, matches bank/issuer name ONLY if the user owns exactly one card from that bank.
+ */
+export function matchCardFromSms(
+  last4: string | undefined,
+  rawText: string,
+  cards: UserCard[]
+): SmartCardMatchResult {
+  const byLast4 = matchCardByLast4(last4, cards);
+  if (byLast4.status === 'matched') {
+    return { status: 'matched', cardId: byLast4.cardId, card: byLast4.card, reason: 'last4' };
+  }
+  if (byLast4.status === 'ambiguous' || byLast4.status === 'none') {
+    return byLast4;
+  }
+
+  const active = cards.filter((c) => !c.archivedAt);
+  const text = rawText ?? '';
+  for (const entry of ISSUER_PATTERNS) {
+    if (!entry.match.test(text)) continue;
+    const matches = active.filter((c) => {
+      const hay = `${c.issuer ?? ''} ${c.nickname ?? ''} ${c.short ?? ''}`.toLowerCase();
+      return entry.keys.some((k) => hay.includes(k));
+    });
+    if (matches.length === 1) {
+      return { status: 'matched', cardId: matches[0].id, card: matches[0], reason: 'issuer' };
+    }
+  }
+
+  return { status: 'missing' };
 }
 
 /**

@@ -1,7 +1,7 @@
 import { getTodayYmdIST } from './cycles';
 import type { SearchIndex } from './search';
 import {
-  matchCardByLast4,
+  matchCardFromSms,
   parseBankMessage,
   type ParsedBankMessage,
 } from './smsParse';
@@ -22,6 +22,7 @@ export interface SmsBatchCandidate {
   last4?: string;
   matchedCardId?: string;
   matchStatus: 'matched' | 'ambiguous' | 'none' | 'missing';
+  matchReason?: 'last4' | 'issuer' | 'manual';
   categoryId: string;
   categoryLabel: string;
   channel: Channel;
@@ -35,6 +36,8 @@ export interface SmsBatchSummary {
   skippedNonSpend: number;
   skippedNoAmount: number;
   duplicatesCount: number;
+  matchedNewCount: number;
+  unmatchedNewCount: number;
   candidates: SmsBatchCandidate[];
 }
 
@@ -163,8 +166,9 @@ export function buildSmsImportPreview(input: {
     }
 
     const p: ParsedBankMessage = parsed;
-    const matchRes = matchCardByLast4(p.last4, activeCards);
+    const matchRes = matchCardFromSms(p.last4, rec.body, activeCards);
     const matchedCardId = matchRes.status === 'matched' ? matchRes.cardId : undefined;
+    const matchReason = matchRes.status === 'matched' ? matchRes.reason : undefined;
     const dateYmd = p.dateYmd && p.dateYmd <= today ? p.dateYmd : rec.dateYmd && rec.dateYmd <= today ? rec.dateYmd : today;
     const merchant = p.merchant || (p.type === 'refund' ? 'Refund' : 'Bank spend');
 
@@ -198,6 +202,7 @@ export function buildSmsImportPreview(input: {
       last4: p.last4,
       matchedCardId,
       matchStatus: matchRes.status,
+      matchReason,
       categoryId,
       categoryLabel,
       channel,
@@ -206,12 +211,17 @@ export function buildSmsImportPreview(input: {
     });
   }
 
+  const matchedNewCount = candidates.filter((c) => !c.isDuplicate && Boolean(c.matchedCardId)).length;
+  const unmatchedNewCount = candidates.filter((c) => !c.isDuplicate && !c.matchedCardId).length;
+
   return {
     totalScanned: input.records.length,
     skippedOtp,
     skippedNonSpend,
     skippedNoAmount,
     duplicatesCount,
+    matchedNewCount,
+    unmatchedNewCount,
     candidates,
   };
 }

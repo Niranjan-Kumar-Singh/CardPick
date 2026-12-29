@@ -3,6 +3,7 @@ import {
   DEFAULT_GEMINI_MODEL,
   loadGeminiSettings,
   runGeminiAssistant,
+  type GeminiSourceLink,
   type ProposedTransactionAction,
 } from '../engine/gemini';
 import { rupeesToPaise } from '../engine/format';
@@ -28,9 +29,9 @@ interface GeminiAssistantSheetProps {
 }
 
 const QUICK_PROMPTS = [
-  "Spent ₹450 on Domino's takeaway",
-  'Best card for ₹2,000 on Blinkit?',
-  'How much did I spend this cycle?',
+  { text: "Spent ₹450 at Domino's on 4417", web: false },
+  { text: 'Best offer on iPhone 16 with my cards?', web: true },
+  { text: 'How much did I spend this cycle?', web: false },
 ];
 
 export function GeminiAssistantSheet({
@@ -46,19 +47,62 @@ export function GeminiAssistantSheet({
 }: GeminiAssistantSheetProps) {
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
+  const [searchWeb, setSearchWeb] = useState(false);
+  const [autoLogExact, setAutoLogExact] = useState(false);
   const [replyText, setReplyText] = useState<string | null>(null);
+  const [sources, setSources] = useState<GeminiSourceLink[]>([]);
   const [proposedTx, setProposedTx] = useState<ProposedTransactionAction | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const settings = loadGeminiSettings();
   const hasKey = Boolean(settings.apiKey);
 
-  const handleAsk = async (textToSend?: string) => {
+  const commitProposedTx = (txToSave: ProposedTransactionAction) => {
+    const now = Date.now();
+    const amountPaise = rupeesToPaise(txToSave.amountRupees);
+    const est = computeTransactionRewardEstimates({
+      runtimeData,
+      enabledCardIds,
+      userCards,
+      existingTransactions: transactions,
+      capAdjustments,
+      cardId: txToSave.cardId,
+      type: txToSave.type,
+      amountPaise,
+      dateYmd: txToSave.dateYmd,
+      merchant: txToSave.merchant,
+      categoryId: txToSave.categoryId,
+      channel: txToSave.channel,
+    });
+    const tx: Transaction = {
+      id: `tx_ai_${now.toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      cardId: txToSave.cardId,
+      type: txToSave.type,
+      amount: amountPaise,
+      date: txToSave.dateYmd,
+      merchant: txToSave.merchant,
+      categoryId: txToSave.categoryId,
+      note: txToSave.note || 'Added via Gemini assistant',
+      channel: txToSave.channel,
+      rewardEstimate: est.rewardEstimate,
+      bestCardId: est.bestCardId,
+      bestReward: est.bestReward,
+      createdAt: now,
+      updatedAt: now,
+    };
+    onConfirmTransaction(tx);
+    setProposedTx(null);
+    setPrompt('');
+    setReplyText(`Logged ₹${txToSave.amountRupees.toLocaleString('en-IN')} at ${txToSave.merchant} on ${txToSave.cardName}.`);
+  };
+
+  const handleAsk = async (textToSend?: string, forceWeb?: boolean) => {
     const q = (textToSend ?? prompt).trim();
     if (!q) return;
     setBusy(true);
     setErrorMsg(null);
     setReplyText(null);
+    setSources([]);
     setProposedTx(null);
     try {
       const res = await runGeminiAssistant({
@@ -70,7 +114,13 @@ export function GeminiAssistantSheet({
         userCards,
         transactions,
         capAdjustments,
+        forceWebSearch: forceWeb ?? searchWeb,
       });
+      setSources(res.sources ?? []);
+      if (autoLogExact && res.exactCardMatched && res.proposedTx) {
+        commitProposedTx(res.proposedTx);
+        return;
+      }
       setReplyText(res.text);
       setProposedTx(res.proposedTx ?? null);
     } catch (err) {
@@ -82,42 +132,7 @@ export function GeminiAssistantSheet({
 
   const handleConfirmTx = () => {
     if (!proposedTx) return;
-    const now = Date.now();
-    const amountPaise = rupeesToPaise(proposedTx.amountRupees);
-    const est = computeTransactionRewardEstimates({
-      runtimeData,
-      enabledCardIds,
-      userCards,
-      existingTransactions: transactions,
-      capAdjustments,
-      cardId: proposedTx.cardId,
-      type: proposedTx.type,
-      amountPaise,
-      dateYmd: proposedTx.dateYmd,
-      merchant: proposedTx.merchant,
-      categoryId: proposedTx.categoryId,
-      channel: proposedTx.channel,
-    });
-    const tx: Transaction = {
-      id: `tx_ai_${now.toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-      cardId: proposedTx.cardId,
-      type: proposedTx.type,
-      amount: amountPaise,
-      date: proposedTx.dateYmd,
-      merchant: proposedTx.merchant,
-      categoryId: proposedTx.categoryId,
-      note: proposedTx.note || 'Added via Gemini assistant',
-      channel: proposedTx.channel,
-      rewardEstimate: est.rewardEstimate,
-      bestCardId: est.bestCardId,
-      bestReward: est.bestReward,
-      createdAt: now,
-      updatedAt: now,
-    };
-    onConfirmTransaction(tx);
-    setProposedTx(null);
-    setPrompt('');
-    setReplyText(`Logged ₹${proposedTx.amountRupees.toLocaleString('en-IN')} at ${proposedTx.merchant} on ${proposedTx.cardName}.`);
+    commitProposedTx(proposedTx);
   };
 
   return (
@@ -167,28 +182,47 @@ export function GeminiAssistantSheet({
                 id="gemini-prompt"
                 rows={3}
                 class="text-input hint-input"
-                placeholder="e.g. Spent ₹450 on Domino's takeaway on GoldX"
+                placeholder="e.g. Spent ₹450 at Domino's on 4417, or Best offer on Amazon?"
                 value={prompt}
                 onInput={(e) => setPrompt(e.currentTarget.value)}
               />
+              <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
+                <label class="sync-check-row" style={{ gap: '6px' }}>
+                  <input
+                    type="checkbox"
+                    checked={searchWeb}
+                    onChange={(e) => setSearchWeb(e.currentTarget.checked)}
+                  />
+                  <span class="field-helper" style={{ margin: 0 }}>Search live web</span>
+                </label>
+                <label class="sync-check-row" style={{ gap: '6px' }}>
+                  <input
+                    type="checkbox"
+                    checked={autoLogExact}
+                    onChange={(e) => setAutoLogExact(e.currentTarget.checked)}
+                  />
+                  <span class="field-helper" style={{ margin: 0 }}>Auto-log exact card matches</span>
+                </label>
+              </div>
               <button type="submit" class="btn btn--primary" disabled={busy || !prompt.trim()}>
-                {busy ? 'Thinking...' : 'Ask Gemini'}
+                {busy ? (searchWeb ? 'Searching web...' : 'Thinking...') : searchWeb ? 'Search web & ask' : 'Ask Gemini'}
               </button>
             </form>
 
             <div class="quick-card-chips" role="group" aria-label="Example prompts">
               {QUICK_PROMPTS.map((chip) => (
                 <button
-                  key={chip}
+                  key={chip.text}
                   type="button"
                   class="quick-chip"
                   disabled={busy}
                   onClick={() => {
-                    setPrompt(chip);
-                    void handleAsk(chip);
+                    setPrompt(chip.text);
+                    setSearchWeb(chip.web);
+                    void handleAsk(chip.text, chip.web);
                   }}
                 >
-                  {chip}
+                  {chip.text}
                 </button>
               ))}
             </div>
@@ -200,8 +234,23 @@ export function GeminiAssistantSheet({
             )}
 
             {replyText && (
-              <div class="callout callout--info" role="status">
+              <div class="callout callout--info" role="status" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '6px' }}>
                 <span>{replyText}</span>
+                {sources.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '0.75rem' }}>
+                    {sources.map((s) => (
+                      <a
+                        key={s.uri}
+                        href={s.uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: 'var(--ok-text)', textDecoration: 'underline' }}
+                      >
+                        {s.title}
+                      </a>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 

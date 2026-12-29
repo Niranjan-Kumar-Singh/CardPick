@@ -81,7 +81,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Navigation requests (HTML pages): NETWORK-FIRST so deployed updates appear immediately,
-  // falling back to cached index.html cleanly when offline.
+  // falling back cleanly to cached index.html when offline or server returns 5xx (no blank page).
   if (request.mode === 'navigate' && !url.pathname.includes('.')) {
     event.respondWith(
       fetch(request, { cache: 'no-cache' })
@@ -89,6 +89,10 @@ self.addEventListener('fetch', (event) => {
           if (response.ok) {
             const copy = response.clone();
             caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
+            return response;
+          }
+          if (response.status >= 500) {
+            return caches.match('/index.html').then((cached) => cached || response);
           }
           return response;
         })

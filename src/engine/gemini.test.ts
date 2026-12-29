@@ -204,4 +204,122 @@ describe('Gemini AI Assistant engine', () => {
       restore();
     }
   });
+
+  it('matches log_transaction by cardLast4 and executes grounded google_search without leaking last4', async () => {
+    const power = createUserCardFromCatalog(catalog.cards.find((c) => c.id === 'power')!, {
+      id: 'power',
+      last4: '8821',
+      limitPaise: 10000000,
+      billingDay: 15,
+    });
+    const axis = createUserCardFromCatalog(catalog.cards.find((c) => c.id === 'axis')!, {
+      id: 'axis',
+      last4: '4417',
+      limitPaise: 8000000,
+      billingDay: 10,
+    });
+    const { runtimeData, enabledCardIds } = buildRuntimeCardsData(catalog, [power, axis]);
+
+    // 1. Resolve card by last 4 digits
+    const mockLast4Fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    functionCall: {
+                      name: 'log_transaction',
+                      args: {
+                        amountRupees: 750,
+                        cardLast4: '4417',
+                        merchant: 'Swiggy',
+                        categoryId: 'dining',
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    ) as unknown as typeof fetch;
+
+    const txRes = await runGeminiAssistant({
+      prompt: 'Spent 750 on Swiggy with card ending 4417',
+      apiKey: 'AIzaTest',
+      runtimeData,
+      enabledCardIds,
+      userCards: [power, axis],
+      transactions: [],
+      capAdjustments: [],
+      todayYmd: '2026-12-30',
+      fetchImpl: mockLast4Fetch,
+    });
+    expect(txRes.exactCardMatched).toBe(true);
+    expect(txRes.proposedTx?.cardId).toBe('axis');
+
+    // 2. Grounded web search uses separate google_search call and strips last4 digits
+    const bodies: string[] = [];
+    const mockWebFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      bodies.push(String(init?.body ?? ''));
+      if (bodies.length === 1) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      functionCall: {
+                        name: 'search_web_offers',
+                        args: { query: 'iPhone 16 Axis Bank credit card offer India' },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: { parts: [{ text: 'Axis Bank has an instant ₹4,000 discount on Apple India.' }] },
+              groundingMetadata: {
+                groundingChunks: [
+                  { web: { uri: 'https://www.apple.com/in/store', title: 'Apple Store India' } },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }) as unknown as typeof fetch;
+
+    const webRes = await runGeminiAssistant({
+      prompt: 'Best card offer for buying iPhone 16?',
+      apiKey: 'AIzaTest',
+      runtimeData,
+      enabledCardIds,
+      userCards: [power, axis],
+      transactions: [],
+      capAdjustments: [],
+      todayYmd: '2026-12-30',
+      fetchImpl: mockWebFetch,
+    });
+    expect(webRes.webSearchUsed).toBe(true);
+    expect(webRes.text).toContain('Axis Bank');
+    expect(webRes.sources).toEqual([{ title: 'Apple Store India', uri: 'https://www.apple.com/in/store' }]);
+    expect(bodies[1]).toContain('google_search');
+    expect(bodies[1]).not.toContain('4417');
+    expect(bodies[1]).not.toContain('8821');
+  });
 });

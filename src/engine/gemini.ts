@@ -249,9 +249,17 @@ export interface ProposedTransactionAction {
   note: string;
 }
 
+export interface GeminiSourceLink {
+  title: string;
+  uri: string;
+}
+
 export interface GeminiAssistantReply {
   text: string;
   proposedTx?: ProposedTransactionAction;
+  exactCardMatched?: boolean;
+  sources?: GeminiSourceLink[];
+  webSearchUsed?: boolean;
 }
 
 const GEMINI_TOOLS = [
@@ -260,12 +268,14 @@ const GEMINI_TOOLS = [
       {
         name: 'log_transaction',
         description:
-          'Prepare a credit card transaction for the user to confirm and log in CardPick. Always use exact cardId and categoryId from the provided context.',
+          'Prepare a credit card transaction for the user to log in CardPick. Match card by cardId, cardLast4 (last 4 digits), or cardHint (bank/account/card name).',
         parameters: {
           type: 'OBJECT',
           properties: {
             amountRupees: { type: 'NUMBER', description: 'Transaction amount in INR rupees (> 0).' },
-            cardId: { type: 'STRING', description: 'Exact id of the user card.' },
+            cardId: { type: 'STRING', description: 'Exact id of the user card if known.' },
+            cardLast4: { type: 'STRING', description: 'Last 4 digits of the card mentioned by the user (e.g. 4417).' },
+            cardHint: { type: 'STRING', description: 'Bank, account, or card name hint mentioned by the user (e.g. HDFC, Axis, Millennia).' },
             merchant: { type: 'STRING', description: "Merchant or shop name (e.g. Domino's, Blinkit)." },
             categoryId: { type: 'STRING', description: 'Exact categoryId from the context list.' },
             channel: { type: 'STRING', enum: ['online', 'swipe', 'upi'] },
@@ -291,6 +301,21 @@ const GEMINI_TOOLS = [
         },
       },
       {
+        name: 'search_web_offers',
+        description:
+          'Search the live internet (Google Search) for current offers, instant discounts, cashback promos, or best card recommendations for a specific product, website, or merchant using the user owned credit cards.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: {
+              type: 'STRING',
+              description: 'Search query including product/merchant and Indian credit card offers.',
+            },
+          },
+          required: ['query'],
+        },
+      },
+      {
         name: 'get_spending_summary',
         description: "Get the user's real spending, rewards earned, and missed rewards for this billing cycle.",
         parameters: { type: 'OBJECT', properties: {} },
@@ -298,6 +323,132 @@ const GEMINI_TOOLS = [
     ],
   },
 ];
+
+function extractGroundedSources(json: {
+  candidates?: Array<{
+    groundingMetadata?: {
+      groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+    };
+  }>;
+}): GeminiSourceLink[] {
+  const chunks = json.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+  const seen = new Set<string>();
+  const out: GeminiSourceLink[] = [];
+  for (const ch of chunks) {
+    const uri = ch.web?.uri?.trim();
+    if (!uri || !uri.startsWith('https://') || seen.has(uri)) continue;
+    seen.add(uri);
+    out.push({
+      title: (ch.web?.title?.trim() || new URL(uri).hostname).slice(0, 80),
+      uri,
+    });
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
+function resolveUserCardFromArgs(input: {
+  activeCards: UserCard[];
+  requestedCardId: string;
+  requestedLast4: string;
+  cardHint: string;
+  prompt: string;
+}): { card: UserCard | undefined; exactMatch: boolean } {
+  const { activeCards, requestedCardId, requestedLast4, cardHint, prompt } = input;
+  if (activeCards.length === 0) return { card: undefined, exactMatch: false };
+
+  // 1. Exact cardId
+  if (requestedCardId) {
+    const hit = activeCards.find((c) => c.id === requestedCardId);
+    if (hit) return { card: hit, exactMatch: true };
+  }
+
+  // 2. Exact last-4 digits from tool arg or user prompt
+  const last4Candidate =
+    /^\d{4}$/.test(requestedLast4)
+      ? requestedLast4
+      : prompt.match(/(?:ending|last\s*4|card|acct?|a\/c|xx|\*)[\s:#xX*-]*(\d{4})\b/i)?.[1] ?? '';
+  if (last4Candidate) {
+    const hits = activeCards.filter((c) => c.last4?.trim() === last4Candidate);
+    if (hits.length === 1) return { card: hits[0], exactMatch: true };
+  }
+
+  // 3. Bank / card nickname / issuer hint (strictly when exactly 1 active card matches)
+  const hint = cardHint.trim().toLowerCase();
+  if (hint) {
+    const hits = activeCards.filter((c) =>
+      `${c.nickname} ${c.short} ${c.issuer}`.toLowerCase().includes(hint)
+    );
+    if (hits.length === 1) return { card: hits[0], exactMatch: true };
+  }
+
+  return { card: activeCards[0], exactMatch: activeCards.length === 1 };
+}
+
+async function runGroundedWebSearch(input: {
+  query: string;
+  apiKey: string;
+  model: string;
+  userCards: UserCard[];
+  todayYmd: string;
+  fetchImpl?: typeof fetch;
+}): Promise<GeminiAssistantReply> {
+  const activeCards = input.userCards.filter((c) => !c.archivedAt);
+  // Privacy: send card product names/issuers only, NEVER raw last-4 digits to Google Search
+  const cardNames = activeCards
+    .map((c) => `- ${c.nickname} (${c.issuer}, supports: ${c.supports.join('/')})`)
+    .join('\n');
+
+  const { resp } = await postGenerateContent({
+    apiKey: input.apiKey,
+    model: input.model,
+    body: {
+      systemInstruction: {
+        parts: [
+          {
+            text: `You are CardPick Assistant helping an Indian shopper pick the best credit card they ALREADY own using live Google Search results.
+Today (IST): ${input.todayYmd}.
+User's cards (never suggest cards they don't own as the primary winner unless clearly labeled as an optional tip):
+${cardNames || '(no cards added yet)'}
+
+Search the web for current Indian offers, instant bank discounts, merchant reward exclusions, and cashback rules. Answer clearly in 2-5 concise sentences with ₹ amounts when known.`,
+          },
+        ],
+      },
+      contents: [{ role: 'user', parts: [{ text: input.query }] }],
+      tools: [{ google_search: {} }],
+    },
+    fetchImpl: input.fetchImpl,
+  });
+
+  if (!resp.ok) {
+    const detail = await readGoogleErrorMessage(resp, input.apiKey);
+    throw new Error(
+      detail
+        ? `Live web search is unavailable on this key/model (${detail}).`
+        : `Live web search failed (HTTP ${resp.status}).`
+    );
+  }
+
+  const json = (await resp.json()) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+      groundingMetadata?: {
+        groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+      };
+    }>;
+  };
+  const text = (json.candidates?.[0]?.content?.parts ?? [])
+    .map((p) => p.text ?? '')
+    .join(' ')
+    .trim();
+  const sources = extractGroundedSources(json);
+  return {
+    text: text || 'I searched the web but did not find current offers for that query.',
+    sources,
+    webSearchUsed: true,
+  };
+}
 
 function buildSystemContext(input: {
   runtimeData: CardsData;
@@ -325,8 +476,9 @@ Available categories:
 ${catLines}
 
 Rules:
-- For logging a spend/refund/bill payment or parsing a bank SMS alert, ALWAYS call log_transaction. Match card by last 4 digits or name. Never ask the user to manually copy JSON.
-- For "which card should I use" questions, ALWAYS call find_best_card so you give the exact deterministic reward rate from CardPick (never invent reward rates).
+- For logging a spend/refund/bill payment or parsing a bank SMS alert, ALWAYS call log_transaction. Pass cardLast4 whenever the user gives last 4 digits, or cardHint for bank/account names. Never ask the user to manually copy JSON.
+- For current offers, instant discounts, product shopping comparisons (e.g. iPhone, laptop, flights, Amazon/Flipkart sale), or anything requiring up-to-date internet info, call search_web_offers.
+- For standard reward-rate questions ("which card for groceries/dining/fuel"), call find_best_card so you give CardPick's exact deterministic reward rate.
 - For spending/rewards questions, ALWAYS call get_spending_summary.
 - Keep replies concise (1-3 short sentences), plain English, INR format (₹).`;
 }
@@ -341,6 +493,7 @@ export async function runGeminiAssistant(input: {
   transactions: Transaction[];
   capAdjustments: CapAdjustmentEntry[];
   todayYmd?: string;
+  forceWebSearch?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<GeminiAssistantReply> {
   const key = input.apiKey.trim();
@@ -352,10 +505,23 @@ export async function runGeminiAssistant(input: {
   }
 
   const todayYmd = input.todayYmd ?? getTodayYmdIST();
+  const modelToUse = input.model?.trim() || DEFAULT_GEMINI_MODEL;
+
+  // Explicit "Search web" mode runs grounded Google Search directly (cannot mix with functionDeclarations)
+  if (input.forceWebSearch) {
+    return runGroundedWebSearch({
+      query: input.prompt,
+      apiKey: key,
+      model: modelToUse,
+      userCards: input.userCards,
+      todayYmd,
+      fetchImpl: input.fetchImpl,
+    });
+  }
 
   const { resp } = await postGenerateContent({
     apiKey: key,
-    model: input.model?.trim() || DEFAULT_GEMINI_MODEL,
+    model: modelToUse,
     body: {
       systemInstruction: {
         parts: [
@@ -421,8 +587,14 @@ export async function runGeminiAssistant(input: {
     if (!Number.isFinite(amountRupees) || amountRupees <= 0) {
       return { text: 'I could not find a valid rupee amount to log.' };
     }
-    const requestedCardId = typeof args.cardId === 'string' ? args.cardId : '';
-    const card = activeCards.find((c) => c.id === requestedCardId) ?? activeCards[0];
+    const resolved = resolveUserCardFromArgs({
+      activeCards,
+      requestedCardId: typeof args.cardId === 'string' ? args.cardId : '',
+      requestedLast4: typeof args.cardLast4 === 'string' ? args.cardLast4.trim() : '',
+      cardHint: typeof args.cardHint === 'string' ? args.cardHint : '',
+      prompt: input.prompt,
+    });
+    const card = resolved.card;
     if (!card) {
       return { text: 'Add a credit card first so I know which card to log this on.' };
     }
@@ -447,6 +619,7 @@ export async function runGeminiAssistant(input: {
 
     return {
       text: `Ready to log ₹${amountRupees.toLocaleString('en-IN')} at ${merchant} on ${card.short}. Tap Confirm below to save.`,
+      exactCardMatched: resolved.exactMatch,
       proposedTx: {
         type,
         cardId: card.id,
@@ -460,6 +633,24 @@ export async function runGeminiAssistant(input: {
         note,
       },
     };
+  }
+
+  if (fnCall.name === 'search_web_offers') {
+    const q = typeof args.query === 'string' && args.query.trim() ? args.query.trim() : input.prompt;
+    try {
+      return await runGroundedWebSearch({
+        query: q,
+        apiKey: key,
+        model: modelToUse,
+        userCards: input.userCards,
+        todayYmd,
+        fetchImpl: input.fetchImpl,
+      });
+    } catch (err) {
+      return {
+        text: err instanceof Error ? err.message : 'Could not complete live web search right now.',
+      };
+    }
   }
 
   if (fnCall.name === 'find_best_card') {

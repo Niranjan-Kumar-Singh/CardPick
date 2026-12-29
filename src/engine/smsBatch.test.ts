@@ -106,4 +106,54 @@ INR 500 spent on card ending 4417 at ZOMATO on 27-Dec-26.`;
     expect(preview.candidates[2].isDuplicate).toBe(true);
     expect(preview.candidates[2].selected).toBe(false);
   });
+
+  it('auto-matches bank/issuer when last-4 is missing ONLY if user owns one card from that bank', () => {
+    const axis = createUserCardFromCatalog(data.cards.find((c) => c.id === 'axis')!, {
+      id: 'axis',
+      last4: '1122',
+      limitPaise: 5000000,
+      billingDay: 15,
+    });
+    const millennia = createUserCardFromCatalog(data.cards.find((c) => c.id === 'millennia')!, {
+      id: 'millennia',
+      last4: '9900',
+      limitPaise: 5000000,
+      billingDay: 5,
+    });
+
+    // Single Axis card -> auto-matches issuer name when last-4 is omitted
+    const singlePreview = buildSmsImportPreview({
+      records: [{ body: 'Rs.850 spent on your Axis Bank Credit Card at SWIGGY on 28-Dec-26.' }],
+      userCards: [axis, millennia],
+      existingTransactions: [],
+      categories: data.categories,
+      searchIndex,
+      todayYmd: '2026-12-29',
+    });
+    expect(singlePreview.matchedNewCount).toBe(1);
+    expect(singlePreview.candidates[0].matchedCardId).toBe('axis');
+    expect(singlePreview.candidates[0].matchReason).toBe('issuer');
+    expect(singlePreview.candidates[0].selected).toBe(true);
+
+    // Two IDFC cards -> MUST stay unmatched rather than guessing wrong
+    const secondIdfc = createUserCardFromCatalog(data.cards.find((c) => c.id === 'goldx')!, {
+      id: 'goldx_2',
+      nickname: 'IDFC FIRST Select',
+      last4: '3344',
+      limitPaise: 5000000,
+      billingDay: 15,
+    });
+    const ambigPreview = buildSmsImportPreview({
+      records: [{ body: 'Rs.500 spent on your IDFC FIRST Bank Credit Card at ZOMATO on 28-Dec-26.' }],
+      userCards: [power, secondIdfc],
+      existingTransactions: [],
+      categories: data.categories,
+      searchIndex,
+      todayYmd: '2026-12-29',
+    });
+    expect(ambigPreview.matchedNewCount).toBe(0);
+    expect(ambigPreview.unmatchedNewCount).toBe(1);
+    expect(ambigPreview.candidates[0].matchedCardId).toBeUndefined();
+    expect(ambigPreview.candidates[0].selected).toBe(false);
+  });
 });

@@ -64,6 +64,8 @@ export function SmsImportSheet({
   const [pasteText, setPasteText] = useState('');
   const [summary, setSummary] = useState<SmsBatchSummary | null>(null);
   const [candidates, setCandidates] = useState<SmsBatchCandidate[]>([]);
+  const [autoImportMatched, setAutoImportMatched] = useState(true);
+  const [bulkCardId, setBulkCardId] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -73,6 +75,47 @@ export function SmsImportSheet({
     typeof window !== 'undefined' && window.CardPickNative?.isAvailable?.()
       ? window.CardPickNative
       : null;
+
+  const commitTransactions = (items: SmsBatchCandidate[]): number => {
+    const valid = items.filter((c) => c.matchedCardId);
+    if (valid.length === 0) return 0;
+    const now = Date.now();
+    const txs: Transaction[] = valid.map((c, idx) => {
+      const cardId = c.matchedCardId!;
+      const est = computeTransactionRewardEstimates({
+        runtimeData,
+        enabledCardIds,
+        userCards,
+        existingTransactions: [...existingTransactions],
+        capAdjustments,
+        cardId,
+        type: c.type,
+        amountPaise: c.amountPaise,
+        dateYmd: c.dateYmd,
+        merchant: c.merchant,
+        categoryId: c.categoryId,
+        channel: c.channel,
+      });
+      return {
+        id: `tx_sms_${now.toString(36)}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+        cardId,
+        type: c.type,
+        amount: c.amountPaise,
+        date: c.dateYmd,
+        merchant: c.merchant,
+        categoryId: c.categoryId,
+        note: 'Imported from SMS',
+        channel: c.channel,
+        rewardEstimate: est.rewardEstimate,
+        bestCardId: est.bestCardId,
+        bestReward: est.bestReward,
+        createdAt: now + idx,
+        updatedAt: now + idx,
+      };
+    });
+    onImportTransactions(txs);
+    return txs.length;
+  };
 
   const handleNativeInboxScan = () => {
     if (!nativeBridge) return;
@@ -127,13 +170,37 @@ export function SmsImportSheet({
       searchIndex,
       customAliases,
     });
-    setSummary(res);
-    setCandidates(res.candidates);
     if (res.candidates.length === 0) {
+      setSummary(res);
+      setCandidates([]);
       setStatusMsg(
         `Scanned ${res.totalScanned} messages — skipped ${res.skippedOtp} OTPs and ${res.skippedNonSpend + res.skippedNoAmount} non-spend alerts. No new card spends found.`
       );
+      return;
     }
+
+    if (autoImportMatched && res.matchedNewCount > 0) {
+      const autoList = res.candidates.filter((c) => !c.isDuplicate && Boolean(c.matchedCardId));
+      const addedCount = commitTransactions(autoList);
+      const remaining = res.candidates.filter((c) => !(!c.isDuplicate && Boolean(c.matchedCardId)));
+      setSummary({
+        ...res,
+        matchedNewCount: 0,
+        candidates: remaining,
+      });
+      setCandidates(remaining);
+      setPasteText('');
+      const unmatchedLeft = remaining.filter((c) => !c.isDuplicate && !c.matchedCardId).length;
+      setStatusMsg(
+        unmatchedLeft > 0
+          ? `Auto-imported ${addedCount} matched ${addedCount === 1 ? 'transaction' : 'transactions'}. ${unmatchedLeft} unmatched left below — assign a card in bulk or individually.`
+          : `Auto-imported all ${addedCount} matched ${addedCount === 1 ? 'transaction' : 'transactions'}!`
+      );
+      return;
+    }
+
+    setSummary(res);
+    setCandidates(res.candidates);
   };
 
   const handleScanPaste = () => {
@@ -180,50 +247,43 @@ export function SmsImportSheet({
     );
   };
 
+  const selectableItems = candidates.filter((c) => Boolean(c.matchedCardId));
   const selectedItems = candidates.filter((c) => c.selected && c.matchedCardId);
+  const allSelectableChecked =
+    selectableItems.length > 0 && selectableItems.every((c) => c.selected);
+  const unmatchedCount = candidates.filter((c) => !c.matchedCardId && !c.isDuplicate).length;
+
+  const handleToggleSelectAll = () => {
+    const nextVal = !allSelectableChecked;
+    setCandidates((prev) =>
+      prev.map((c) => (c.matchedCardId ? { ...c, selected: nextVal } : c))
+    );
+  };
+
+  const handleApplyCardToUnmatched = () => {
+    if (!bulkCardId) return;
+    setCandidates((prev) =>
+      prev.map((c) =>
+        !c.matchedCardId && !c.isDuplicate
+          ? {
+              ...c,
+              matchedCardId: bulkCardId,
+              matchReason: 'manual',
+              selected: true,
+            }
+          : c
+      )
+    );
+    setBulkCardId('');
+  };
 
   const handleImportSelected = () => {
     if (selectedItems.length === 0) return;
-    const now = Date.now();
-    const txs: Transaction[] = selectedItems.map((c, idx) => {
-      const cardId = c.matchedCardId!;
-      const est = computeTransactionRewardEstimates({
-        runtimeData,
-        enabledCardIds,
-        userCards,
-        existingTransactions: [...existingTransactions],
-        capAdjustments,
-        cardId,
-        type: c.type,
-        amountPaise: c.amountPaise,
-        dateYmd: c.dateYmd,
-        merchant: c.merchant,
-        categoryId: c.categoryId,
-        channel: c.channel,
-      });
-      return {
-        id: `tx_sms_${now.toString(36)}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
-        cardId,
-        type: c.type,
-        amount: c.amountPaise,
-        date: c.dateYmd,
-        merchant: c.merchant,
-        categoryId: c.categoryId,
-        note: 'Imported from SMS',
-        channel: c.channel,
-        rewardEstimate: est.rewardEstimate,
-        bestCardId: est.bestCardId,
-        bestReward: est.bestReward,
-        createdAt: now + idx,
-        updatedAt: now + idx,
-      };
-    });
-
-    onImportTransactions(txs);
+    const count = commitTransactions(selectedItems);
     setSummary(null);
     setCandidates([]);
     setPasteText('');
-    setStatusMsg(`Imported ${txs.length} ${txs.length === 1 ? 'transaction' : 'transactions'}.`);
+    setStatusMsg(`Imported ${count} ${count === 1 ? 'transaction' : 'transactions'}.`);
   };
 
   return (
@@ -233,6 +293,17 @@ export function SmsImportSheet({
           Scanned <strong>100% on your phone</strong>. OTPs, promos, and duplicates are skipped
           automatically. Raw messages are never saved or uploaded.
         </p>
+
+        <label class="sync-check-row" style={{ gap: '8px' }}>
+          <input
+            type="checkbox"
+            checked={autoImportMatched}
+            onChange={(e) => setAutoImportMatched(e.currentTarget.checked)}
+          />
+          <span class="field-helper" style={{ margin: 0 }}>
+            <strong>Auto-import matched transactions</strong> (by last 4 digits or bank name)
+          </span>
+        </label>
 
         {nativeBridge && (
           <div class="form-section-card">
@@ -344,6 +415,43 @@ export function SmsImportSheet({
                 {candidates.length === 1 ? 'alert' : 'alerts'} · Skipped {summary.skippedOtp} OTPs ·{' '}
                 {summary.duplicatesCount} already logged
               </span>
+            </div>
+
+            <div class="onboarding-step2-head" style={{ gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                class="btn btn--surface btn--compact"
+                disabled={selectableItems.length === 0}
+                onClick={handleToggleSelectAll}
+              >
+                {allSelectableChecked ? 'Clear all' : `Select all (${selectableItems.length})`}
+              </button>
+              {unmatchedCount > 0 && activeCards.length > 0 && (
+                <div style={{ display: 'flex', gap: '6px', flex: 1, minWidth: '180px' }}>
+                  <select
+                    class="text-input"
+                    aria-label="Apply one card to all unmatched SMS"
+                    value={bulkCardId}
+                    onChange={(e) => setBulkCardId(e.currentTarget.value)}
+                  >
+                    <option value="">Assign unmatched ({unmatchedCount})...</option>
+                    {activeCards.map((card) => (
+                      <option key={card.id} value={card.id}>
+                        {card.short}
+                        {card.last4 ? ` ${maskLast4(card.last4)}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    class="btn btn--surface btn--compact"
+                    disabled={!bulkCardId}
+                    onClick={handleApplyCardToUnmatched}
+                  >
+                    Apply
+                  </button>
+                </div>
+              )}
             </div>
 
             <div class="form-stack" style={{ maxHeight: '280px', overflowY: 'auto' }}>
