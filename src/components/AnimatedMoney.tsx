@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { formatPaise, formatRupees } from '../engine/format';
+import { formatDisplayPaise, formatDisplayRupees } from '../engine/format';
 
 interface AnimatedMoneyProps {
   value: number;
@@ -12,7 +12,6 @@ interface AnimatedMoneyProps {
 export function AnimatedMoney({
   value,
   unit = 'paise',
-  concise = false,
   privacyMode = false,
   class: extraClass,
 }: AnimatedMoneyProps) {
@@ -61,7 +60,7 @@ export function AnimatedMoney({
   }, [value]);
 
   const text =
-    unit === 'rupees' ? formatRupees(display, concise) : formatPaise(display, concise);
+    unit === 'rupees' ? formatDisplayRupees(display) : formatDisplayPaise(display);
 
   return (
     <span class={`tabular ${privacyMode ? 'is-masked' : ''} ${extraClass ?? ''}`}>

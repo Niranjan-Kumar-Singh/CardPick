@@ -41,6 +41,32 @@ export function formatPaise(paise: number, decimals = false): string {
   return formatRupees(paiseToRupees(paise), decimals);
 }
 
+/**
+ * Consistent display formatting across CardPick:
+ * - Values >= ₹100: whole rupees with Indian grouping (e.g. "₹102", "₹1,200").
+ * - Values < ₹100: two decimals when fractional (e.g. "₹3.84", "₹3.80"), whole when exact (e.g. "₹60").
+ */
+export function formatDisplayRupees(value: number): string {
+  const abs = Math.abs(value);
+  const rounded = roundPaisa(value);
+  if (Math.abs(rounded) >= 100 || abs >= 100) {
+    return `₹${new Intl.NumberFormat('en-IN', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).format(Math.round(rounded))}`;
+  }
+  const hasFraction = Math.abs(rounded - Math.trunc(rounded)) > 0.001;
+  return `₹${new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: hasFraction ? 2 : 0,
+  }).format(rounded)}`;
+}
+
+/** Format integer paise using `formatDisplayRupees` rules. */
+export function formatDisplayPaise(paise: number): string {
+  return formatDisplayRupees(paiseToRupees(paise));
+}
+
 /** Format a percentage rate cleanly without trailing zeroes. */
 export function formatRate(rate: number): string {
   return `${Number(rate.toFixed(3))}%`;

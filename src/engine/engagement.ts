@@ -1,5 +1,5 @@
 import { getStatementCycleForDate } from './cycles';
-import { formatRate, formatRupees } from './format';
+import { formatDisplayPaise, formatDisplayRupees, formatRate } from './format';
 import { rankCards } from './rank';
 import type { CapDef, CardsData, UserCard } from './types';
 
@@ -26,7 +26,9 @@ export function daysUntilCycleReset(todayYmd: string, resetDay: number): number 
   return Math.max(0, Math.round((endMs - todayMs) / 86_400_000));
 }
 
-/** Return at most 2 nudges for caps > 50% used OR < 5 days from reset. */
+/** Return at most 2 nudges for caps > 50% used OR < 5 days from reset.
+ * When `cardsWithStatementDate` is provided, cards without a statement date are skipped.
+ */
 export function computeCapNudges(input: {
   caps: CapDef[];
   data: CardsData;
@@ -34,11 +36,15 @@ export function computeCapNudges(input: {
   activeCapUsage: Record<string, number>;
   resetDaysMap: Record<string, number>;
   todayYmd: string;
+  cardsWithStatementDate?: Set<string>;
 }): CapNudge[] {
   const nudges: CapNudge[] = [];
 
   for (const cap of input.caps) {
     if (!input.enabledCardIds.has(cap.card)) continue;
+    if (input.cardsWithStatementDate && !input.cardsWithStatementDate.has(cap.card)) {
+      continue;
+    }
     if (!cap.limit_spend || cap.limit_spend <= 0) continue;
     const card = input.data.cards.find((c) => c.id === cap.card);
     if (!card) continue;
@@ -65,8 +71,8 @@ export function computeCapNudges(input: {
       left === 0
         ? `${card.short} ${catLabel} cap reached this cycle.`
         : daysLeft < 5
-          ? `${formatRupees(left)} left${rateText} on ${catLabel} with ${card.short} (${daysLeft}d left).`
-          : `${formatRupees(left)} left${rateText} on ${catLabel} with ${card.short} this cycle.`;
+          ? `${formatDisplayRupees(left)} left${rateText} on ${catLabel} with ${card.short} (${daysLeft}d left).`
+          : `${formatDisplayRupees(left)} left${rateText} on ${catLabel} with ${card.short} this cycle.`;
 
     nudges.push({ capId: cap.id, text, ratio, daysLeft });
   }
@@ -74,6 +80,40 @@ export function computeCapNudges(input: {
   return nudges
     .sort((a, b) => b.ratio - a.ratio || a.daysLeft - b.daysLeft)
     .slice(0, 2);
+}
+
+/** Return the first active card with a tracked cap that has no statement date set. */
+export function getCapCardMissingStatementDate(
+  caps: CapDef[],
+  enabledCardIds: Set<string>,
+  userCards: UserCard[]
+): UserCard | null {
+  const active = userCards.filter((c) => !c.archivedAt && enabledCardIds.has(c.id));
+  const cappedIds = new Set(caps.map((cap) => cap.card));
+  return active.find((c) => cappedIds.has(c.id) && !c.billingDay) ?? null;
+}
+
+/** Compute whether a sync-enabled user currently has unsynced local changes. */
+export function hasUnsyncedSyncChanges(input: {
+  syncEnabled: boolean;
+  hasUnsyncedFlag?: boolean;
+  lastSyncedAt?: number;
+  cards: UserCard[];
+  transactions: Array<{ updatedAt: number }>;
+  capAdjustments: Array<{ updatedAt: number }>;
+}): boolean {
+  if (!input.syncEnabled) return false;
+  if (input.hasUnsyncedFlag) return true;
+  if (!input.lastSyncedAt) {
+    return input.cards.length > 0 || input.transactions.length > 0 || input.capAdjustments.length > 0;
+  }
+  const latest = Math.max(
+    0,
+    ...input.cards.map((c) => c.updatedAt || 0),
+    ...input.transactions.map((t) => t.updatedAt || 0),
+    ...input.capAdjustments.map((a) => a.updatedAt || 0)
+  );
+  return latest > input.lastSyncedAt;
 }
 
 /** Pick one rotating tip from the user's own cards & categories, avoiding tips dismissed within 7 days. */
@@ -123,6 +163,8 @@ export function getFeeWaiverProgress(card: UserCard, annualSpendPaise: number): 
   if (!card.feeWaiverSpend || card.feeWaiverSpend <= 0) return null;
   const pct = Math.min(100, Math.round((annualSpendPaise / card.feeWaiverSpend) * 100));
   const label =
-    pct >= 100 ? 'Fee waived' : `${pct}% to fee waiver`;
+    annualSpendPaise >= card.feeWaiverSpend
+      ? 'Fee waived'
+      : `${formatDisplayPaise(annualSpendPaise)} of ${formatDisplayPaise(card.feeWaiverSpend)} toward fee waiver`;
   return { pct, label };
 }

@@ -3,10 +3,11 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Niranjan-Kumar-Singh/CardPick/actions/workflows/ci.yml"><img src="https://github.com/Niranjan-Kumar-Singh/CardPick/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://personalcardpick.vercel.app/"><img src="https://img.shields.io/badge/Live%20PWA-personalcardpick.vercel.app-0F6B4A?style=flat-square" alt="Live App" /></a>
   <img src="https://img.shields.io/badge/Stack-Preact%20%2B%20TypeScript%20%2B%20Vite-13151D?style=flat-square" alt="Stack" />
   <img src="https://img.shields.io/badge/Offline-100%25%20Service%20Worker%20%2B%20Self--Hosted%20Fonts-116649?style=flat-square" alt="Offline Ready" />
-  <img src="https://img.shields.io/badge/Tests-101%20Passing%20(Vitest)-059669?style=flat-square" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-171%20Passing%20(Vitest)-059669?style=flat-square" alt="Tests Passing" />
 </p>
 
 # CardPick

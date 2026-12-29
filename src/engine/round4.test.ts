@@ -490,7 +490,9 @@ describe('Phase B: Billing cycles, ledger, utilisation, cap meters, timing hint,
     expect(insights.totalRewardEarnedPaise).toBe(3000);
     expect(insights.totalRewardMissedPaise).toBe(7500);
     expect(insights.byCategory[0]?.category.id).toBe('groceries');
-    expect(insights.perCard.find((r) => r.card.id === 'power')?.feeWaiverText).toContain('more to waive the annual fee');
+    expect(insights.perCard.find((r) => r.card.id === 'power')?.feeWaiverText).toBe(
+      '₹0 of ₹1,50,000 toward fee waiver'
+    );
   });
 
   it('shows interest-free timing hint only at >= ₹5,000 when a close card benefits after statement reset', () => {

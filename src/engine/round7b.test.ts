@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import cardsJson from '../../public/data/cards.json';
-import { computeCapNudges, pickRotatingTip } from './engagement';
+import { createUserCardFromCatalog } from './cardsModel';
+import {
+  computeCapNudges,
+  getCapCardMissingStatementDate,
+  getFeeWaiverProgress,
+  hasUnsyncedSyncChanges,
+  pickRotatingTip,
+} from './engagement';
+import { formatDisplayPaise, formatDisplayRupees } from './format';
 import type { CardsData } from './types';
 
 const data = cardsJson as CardsData;
@@ -69,5 +77,118 @@ describe('Round 7 Part B: Cap nudges and rotating tips', () => {
       nowMs: nowMs + 86_400_000,
     });
     expect(tip2?.key).not.toBe(tip1!.key);
+  });
+});
+
+describe('Round 8 Part C: honest cap nudges, consistent currency formatting, fee waiver, and unsynced chip', () => {
+  it('hides cap nudges and (Nd left) for cards without a statement date set', () => {
+    const enabledAll = new Set(['power', 'axis', 'goldx']);
+    const powerCard = createUserCardFromCatalog(
+      data.cards.find((c) => c.id === 'power')!,
+      { id: 'power' }
+    );
+    const axisCard = createUserCardFromCatalog(
+      data.cards.find((c) => c.id === 'axis')!,
+      { id: 'axis', billingDay: 15 }
+    );
+
+    // Only axis has a statement date -> power cap nudge is suppressed even near reset
+    const nudges = computeCapNudges({
+      caps: data.caps,
+      data,
+      enabledCardIds: enabledAll,
+      activeCapUsage: { power_grocery_utility: 1900, axis_apparel: 4500 },
+      resetDaysMap: { power: 1, axis: 15 },
+      todayYmd: '2026-12-29',
+      cardsWithStatementDate: new Set(['axis']),
+    });
+    expect(nudges.every((n) => !n.capId.startsWith('power'))).toBe(true);
+    expect(nudges.some((n) => n.capId === 'axis_apparel')).toBe(true);
+
+    // No card with statement date -> zero nudges, no "(Nd left)"
+    const none = computeCapNudges({
+      caps: data.caps,
+      data,
+      enabledCardIds: enabledAll,
+      activeCapUsage: { power_grocery_utility: 1900, axis_apparel: 4500 },
+      resetDaysMap: { power: 1, axis: 1 },
+      todayYmd: '2026-12-29',
+      cardsWithStatementDate: new Set(),
+    });
+    expect(none).toEqual([]);
+
+    const missing = getCapCardMissingStatementDate(data.caps, enabledAll, [powerCard, axisCard]);
+    expect(missing?.id).toBe('power');
+  });
+
+  it('formats >= ₹100 as whole Indian-grouped rupees and < ₹100 with two decimals when fractional', () => {
+    expect(formatDisplayRupees(102.4)).toBe('₹102');
+    expect(formatDisplayRupees(102.6)).toBe('₹103');
+    expect(formatDisplayRupees(6000)).toBe('₹6,000');
+    expect(formatDisplayRupees(200000)).toBe('₹2,00,000');
+    expect(formatDisplayRupees(3.84)).toBe('₹3.84');
+    expect(formatDisplayRupees(3.8)).toBe('₹3.80');
+    expect(formatDisplayRupees(60)).toBe('₹60');
+    expect(formatDisplayPaise(10240)).toBe('₹102');
+    expect(formatDisplayPaise(384)).toBe('₹3.84');
+  });
+
+  it('uses clear rupee progress wording for fee waiver and Fee waived when reached', () => {
+    const axisCard = createUserCardFromCatalog(
+      data.cards.find((c) => c.id === 'axis')!,
+      { id: 'axis' }
+    );
+    const withWaiver = { ...axisCard, feeWaiverSpend: 20000000 }; // ₹2,00,000
+
+    expect(getFeeWaiverProgress(withWaiver, 600000)).toEqual({
+      pct: 3,
+      label: '₹6,000 of ₹2,00,000 toward fee waiver',
+    });
+    expect(getFeeWaiverProgress(withWaiver, 20000000)).toEqual({
+      pct: 100,
+      label: 'Fee waived',
+    });
+  });
+
+  it('shows Not backed up only when sync is enabled and there are unsynced changes', () => {
+    const card = createUserCardFromCatalog(data.cards[0]!, { id: 'goldx' });
+    const oldCard = { ...card, updatedAt: 1000 };
+    const newCard = { ...card, updatedAt: 5000 };
+
+    // Sync disabled -> never show
+    expect(
+      hasUnsyncedSyncChanges({
+        syncEnabled: false,
+        hasUnsyncedFlag: true,
+        lastSyncedAt: 1000,
+        cards: [newCard],
+        transactions: [],
+        capAdjustments: [],
+      })
+    ).toBe(false);
+
+    // Sync enabled and all records older than lastSyncedAt -> hidden
+    expect(
+      hasUnsyncedSyncChanges({
+        syncEnabled: true,
+        hasUnsyncedFlag: false,
+        lastSyncedAt: 2000,
+        cards: [oldCard],
+        transactions: [],
+        capAdjustments: [],
+      })
+    ).toBe(false);
+
+    // Sync enabled and record newer than lastSyncedAt -> show
+    expect(
+      hasUnsyncedSyncChanges({
+        syncEnabled: true,
+        hasUnsyncedFlag: false,
+        lastSyncedAt: 2000,
+        cards: [newCard],
+        transactions: [],
+        capAdjustments: [],
+      })
+    ).toBe(true);
   });
 });
