@@ -155,6 +155,12 @@ async function main() {
     await page.waitForSelector('.settings-view', { timeout: 5000 });
     allViolations.push(...(await runAxe(page, 'Settings')));
 
+    // 5. Privacy policy (dark & light)
+    await page.goto(`${BASE_URL}/privacy.html`, { waitUntil: 'networkidle' });
+    allViolations.push(...(await runAxe(page, 'Privacy policy (dark)')));
+    await page.emulateMedia({ colorScheme: 'light' });
+    allViolations.push(...(await runAxe(page, 'Privacy policy (light)')));
+
     await context.close();
   } finally {
     await browser.close();

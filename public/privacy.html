@@ -34,10 +34,21 @@
       }
       p,
       li {
-        opacity: 0.9;
+        color: #d6dae4;
       }
       a {
-        color: #059669;
+        color: #3df2a6;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      @media (prefers-color-scheme: light) {
+        p,
+        li {
+          color: #1f2433;
+        }
+        a {
+          color: #065f46;
+        }
       }
       code {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -119,6 +130,23 @@
         before queueing. You can delete any queued item or turn off sending anytime in
         <strong>Settings &rarr; Help improve CardPick</strong>.
       </p>
+
+      <h2>6. Bank SMS import &amp; optional Gemini AI assistant</h2>
+      <ul>
+        <li>
+          <strong>Bank SMS import:</strong> Messages you paste or import from an SMS Backup XML
+          file are parsed 100% locally on your phone to detect spend amount, merchant, date, and
+          card last 4 digits. OTPs, verification codes, promos, and balance alerts are skipped. Raw
+          messages are never stored or uploaded anywhere.
+        </li>
+        <li>
+          <strong>Optional Gemini AI assistant:</strong> If you choose to paste your own Gemini API
+          key in <strong>Settings &rarr; AI Assistant (Gemini)</strong>, it is stored strictly in
+          your phone&rsquo;s local storage (never included in backups or Google Drive sync) and
+          requests go directly from your browser to Google&rsquo;s
+          <code>generativelanguage.googleapis.com</code> endpoint only when you ask a question.
+        </li>
+      </ul>
 
       <p><a href="/">Back to CardPick</a></p>
     </main>
