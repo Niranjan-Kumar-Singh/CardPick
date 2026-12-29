@@ -7,3 +7,6 @@ docs/screenshots/
 client_secret*.json
 .env.local
 .env.*.local
+android-app/build/
+android-app/res/
+*.keystore
