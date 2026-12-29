@@ -4,12 +4,13 @@ import {
   sanitizeSuggestionsState,
   type SuggestionsState,
 } from '../engine/suggestions';
-import type { Channel, SyncSettingsMeta } from '../engine/types';
+import type { Channel, CycleArchiveSummary, SyncSettingsMeta } from '../engine/types';
 import {
   sanitizeAppLock,
   sanitizeCapUsageMap,
   sanitizeChannelMap,
   sanitizeCustomAliases,
+  sanitizeCycleArchives,
   sanitizeEnabledCards,
   sanitizeResetDays,
   sanitizeSavedDestinationList,
@@ -58,6 +59,9 @@ export interface PersistedState {
   suggestions?: SuggestionsState;
   appLock?: AppLockConfig;
   sync?: SyncSettingsMeta;
+  cycleArchives?: CycleArchiveSummary[];
+  autoArchiveEndedCycles?: boolean;
+  dismissedDuplicatePairs?: string[];
 }
 
 export function defaultDeviceId(): string {
@@ -201,6 +205,9 @@ export function loadState(cardIds: string[]): PersistedState {
       suggestions: sanitizeSuggestionsState(parsed.suggestions),
       appLock: sanitizeAppLock(parsed.appLock),
       sync: sanitizeSyncMeta(parsed.sync),
+      cycleArchives: sanitizeCycleArchives(parsed.cycleArchives),
+      autoArchiveEndedCycles: Boolean(parsed.autoArchiveEndedCycles),
+      dismissedDuplicatePairs: sanitizeStringArray(parsed.dismissedDuplicatePairs, 100),
     };
   } catch {
     return fallback;

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'preact/hooks';
+import { buildSmsFingerprint } from '../engine/analytics';
 import { maskLast4 } from '../engine/cardsModel';
 import { formatPaise } from '../engine/format';
 import { computeTransactionRewardEstimates } from '../engine/ledger';
@@ -109,6 +110,16 @@ export function SmsImportSheet({
         rewardEstimate: est.rewardEstimate,
         bestCardId: est.bestCardId,
         bestReward: est.bestReward,
+        source: 'sms',
+        txTime: c.txTime,
+        smsFingerprint: buildSmsFingerprint({
+          cardId,
+          type: c.type,
+          amountPaise: c.amountPaise,
+          dateYmd: c.dateYmd,
+          txTime: c.txTime,
+          merchant: c.merchant,
+        }),
         createdAt: now + idx,
         updatedAt: now + idx,
       };
@@ -145,7 +156,7 @@ export function SmsImportSheet({
           const ist = new Date(r.dateMs + 5.5 * 3600 * 1000);
           dateYmd = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
         }
-        return { body: r.body!, dateYmd };
+        return { body: r.body!, dateYmd, dateMs: typeof r.dateMs === 'number' ? r.dateMs : undefined };
       });
       runPreview(records);
     } catch {

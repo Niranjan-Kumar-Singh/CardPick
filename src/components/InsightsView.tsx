@@ -1,32 +1,48 @@
+import { useState } from 'preact/hooks';
+import { computePeriodBreakdowns, findEndedCycleTransactions } from '../engine/analytics';
 import { maskLast4 } from '../engine/cardsModel';
-import { formatShortDate } from '../engine/cycles';
+import { formatShortDate, getTodayYmdIST } from '../engine/cycles';
 import { formatDisplayPaise } from '../engine/format';
 import { computeInsightsSummary } from '../engine/ledger';
 import { getCardAccent } from '../engine/theme';
-import type { CategoryDef, Transaction, UserCard } from '../engine/types';
+import type { CategoryDef, CycleArchiveSummary, Transaction, UserCard } from '../engine/types';
 import { AnimatedMoney } from './AnimatedMoney';
+import { ConfirmModal } from './ConfirmModal';
 import { PlusIcon, ReceiptIcon } from './Icons';
 
 interface InsightsViewProps {
   userCards: UserCard[];
   transactions: Transaction[];
   categories: CategoryDef[];
+  cycleArchives?: CycleArchiveSummary[];
+  autoArchiveEndedCycles?: boolean;
   privacyMode?: boolean;
   onOpenTransactions: () => void;
   onOpenLogNew: () => void;
   onOpenCard: (cardId: string) => void;
+  onArchiveEndedCycles?: () => void;
+  onToggleAutoArchive?: (enabled: boolean) => void;
 }
 
 export function InsightsView({
   userCards,
   transactions,
   categories,
+  cycleArchives = [],
+  autoArchiveEndedCycles = false,
   privacyMode = false,
   onOpenTransactions,
   onOpenLogNew,
   onOpenCard,
+  onArchiveEndedCycles,
+  onToggleAutoArchive,
 }: InsightsViewProps) {
+  const [periodTab, setPeriodTab] = useState<'day' | 'week' | 'month' | 'year' | 'card'>('month');
+  const [confirmArchive, setConfirmArchive] = useState(false);
+
   const insights = computeInsightsSummary(userCards, transactions, categories);
+  const breakdowns = computePeriodBreakdowns(userCards, transactions, cycleArchives);
+  const endedCount = findEndedCycleTransactions(userCards, transactions, getTodayYmdIST()).length;
   const maskedClass = privacyMode ? 'is-masked' : '';
   const maxCardSpend = Math.max(1, ...insights.perCard.map((r) => r.cycleSpendPaise));
   const maxCatSpend = Math.max(1, ...insights.byCategory.map((c) => c.spendPaise));
@@ -34,6 +50,21 @@ export function InsightsView({
     1,
     ...insights.recentCycles.map((b) => Math.max(b.rewardEarnedPaise, b.rewardMissedPaise))
   );
+  const activePeriodRows =
+    periodTab === 'day'
+      ? breakdowns.byDay
+      : periodTab === 'week'
+        ? breakdowns.byWeek
+        : periodTab === 'month'
+          ? breakdowns.byMonth
+          : periodTab === 'year'
+            ? breakdowns.byYear
+            : breakdowns.byCard.map((c) => ({
+                key: c.cardId,
+                label: c.label,
+                spendPaise: c.totalSpendPaise,
+              }));
+  const maxPeriodSpend = Math.max(1, ...activePeriodRows.map((r) => r.spendPaise));
 
   return (
     <div class="insights-view">
@@ -245,6 +276,109 @@ export function InsightsView({
             </div>
           ))}
         </div>
+      </section>
+
+      {/* Expense History: Day / Week / Month / Year / Card (active + archived cycles) */}
+      <section class="insights-section">
+        <div class="onboarding-step2-head" style={{ gap: '8px', flexWrap: 'wrap' }}>
+          <h2 class="section-heading" style={{ margin: 0 }}>Expense history</h2>
+          <span class={`field-helper tabular ${maskedClass}`} style={{ margin: 0 }}>
+            Total: {formatDisplayPaise(breakdowns.totalLifetimeSpendPaise)}
+          </span>
+        </div>
+
+        <div
+          class="segmented"
+          role="tablist"
+          aria-label="Expense history period"
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', width: '100%' }}
+        >
+          {(['day', 'week', 'month', 'year', 'card'] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={periodTab === tab}
+              class={`segmented__btn ${periodTab === tab ? 'is-active' : ''}`}
+              onClick={() => setPeriodTab(tab)}
+            >
+              {tab.charAt(0).toUpperCase() + tab.slice(1)}
+            </button>
+          ))}
+        </div>
+
+        {activePeriodRows.length === 0 ? (
+          <p class="field-helper" style={{ margin: 0 }}>
+            No expenses recorded yet.
+          </p>
+        ) : (
+          <div class="limits-list">
+            {activePeriodRows.map((row) => (
+              <div key={row.key} class="cap-meter">
+                <div class="cap-meter__head">
+                  <span>{row.label}</span>
+                  <span class={`tabular ${maskedClass}`}>{formatDisplayPaise(row.spendPaise)}</span>
+                </div>
+                <div class="cap-meter__track">
+                  <div
+                    class="cap-meter__fill"
+                    style={{
+                      transform: `scaleX(${Math.min(1, Math.max(0.02, row.spendPaise / maxPeriodSpend))})`,
+                      background: 'var(--signal)',
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {(onArchiveEndedCycles || onToggleAutoArchive) && (
+          <div class="security-card" style={{ gap: '8px' }}>
+            <div class="onboarding-step2-head" style={{ gap: '8px', flexWrap: 'wrap' }}>
+              <span class="field-helper" style={{ margin: 0 }}>
+                <strong>Cycle archive</strong>
+                {cycleArchives.length > 0
+                  ? ` · ${cycleArchives.length} ${cycleArchives.length === 1 ? 'cycle' : 'cycles'} (${breakdowns.totalArchivedTxCount} logs rolled up)`
+                  : ' · Clears old cycle logs, keeps day totals'}
+              </span>
+              {endedCount > 0 && onArchiveEndedCycles && (
+                <button
+                  type="button"
+                  class="btn btn--surface btn--compact"
+                  onClick={() => setConfirmArchive(true)}
+                >
+                  Archive {endedCount} ended {endedCount === 1 ? 'log' : 'logs'}
+                </button>
+              )}
+            </div>
+            {onToggleAutoArchive && (
+              <label class="sync-check-row" style={{ gap: '8px' }}>
+                <input
+                  type="checkbox"
+                  checked={autoArchiveEndedCycles}
+                  onChange={(e) => onToggleAutoArchive(e.currentTarget.checked)}
+                />
+                <span class="field-helper" style={{ margin: 0 }}>
+                  Auto-archive &amp; clear logs after each billing cycle ends
+                </span>
+              </label>
+            )}
+          </div>
+        )}
+
+        <ConfirmModal
+          open={confirmArchive}
+          title="Archive ended billing cycles?"
+          message={`Move ${endedCount} ${endedCount === 1 ? 'transaction' : 'transactions'} from finished cycles into compact daily/cycle totals and clear those rows from the active log history? Your Day, Week, Month, Year and Card totals stay completely intact.`}
+          confirmLabel="Archive & clear"
+          cancelLabel="Cancel"
+          onConfirm={() => {
+            setConfirmArchive(false);
+            onArchiveEndedCycles?.();
+          }}
+          onCancel={() => setConfirmArchive(false)}
+        />
       </section>
 
       {/* Due dates sorted chronologically */}

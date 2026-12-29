@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import {
+  archiveEndedCycles,
+  deduplicateSmsTransactions,
+} from './engine/analytics';
 import { AddCardSheet } from './components/AddCardSheet';
 import { BrowseView } from './components/BrowseView';
 import { CardDetailView } from './components/CardDetailView';
@@ -428,16 +432,69 @@ export function App() {
         );
         const existingPreSync = await loadPreSyncSnapshot();
         if (cancelled) return;
+
+        // 1. Automatically remove exact timestamp-matched duplicate SMS imports (never manual logs)
+        const dedupeRes = deduplicateSmsTransactions(
+          resolvedTx,
+          normalizedState.dismissedDuplicatePairs ?? []
+        );
+        let cleanedTx = dedupeRes.cleaned;
+        let nextTombs = resolvedTombs;
+        if (dedupeRes.removedExact.length > 0) {
+          const now = Date.now();
+          const rmIds = new Set(dedupeRes.removedExact.map((t) => t.id));
+          nextTombs = [
+            ...nextTombs.filter((tb) => !(tb.type === 'transaction' && rmIds.has(tb.id))),
+            ...dedupeRes.removedExact.map((t) => ({
+              id: t.id,
+              type: 'transaction' as const,
+              deletedAt: now,
+            })),
+          ];
+          for (const t of dedupeRes.removedExact) {
+            void deleteTransaction(t.id, now);
+          }
+        }
+
+        // 2. If auto-archive is enabled, roll up ended billing cycles into totals automatically
+        let nextArchives = normalizedState.cycleArchives ?? [];
+        if (normalizedState.autoArchiveEndedCycles) {
+          const archRes = archiveEndedCycles(
+            resolvedCards,
+            cleanedTx,
+            nextArchives,
+            getTodayYmdIST()
+          );
+          if (archRes.archivedTxCount > 0) {
+            const now = Date.now();
+            cleanedTx = archRes.nextTransactions;
+            nextArchives = archRes.nextArchives;
+            const rmIds = new Set(archRes.removedTransactions.map((t) => t.id));
+            nextTombs = [
+              ...nextTombs.filter((tb) => !(tb.type === 'transaction' && rmIds.has(tb.id))),
+              ...archRes.removedTransactions.map((t) => ({
+                id: t.id,
+                type: 'transaction' as const,
+                deletedAt: now,
+              })),
+            ];
+            for (const t of archRes.removedTransactions) {
+              void deleteTransaction(t.id, now);
+            }
+            normalizedState.cycleArchives = nextArchives;
+          }
+        }
+
         saveState(normalizedState);
         setCatalogData(loaded);
         userCardsRef.current = resolvedCards;
-        transactionsRef.current = resolvedTx;
+        transactionsRef.current = cleanedTx;
         capAdjustmentsRef.current = resolvedAdj;
-        tombstonesRef.current = resolvedTombs;
+        tombstonesRef.current = nextTombs;
         setUserCards(resolvedCards);
-        setTransactions(resolvedTx);
+        setTransactions(cleanedTx);
         setCapAdjustments(resolvedAdj);
-        setTombstones(resolvedTombs);
+        setTombstones(nextTombs);
         if (existingPreSync) {
           setPreSyncCreatedAt(existingPreSync.createdAt);
         }
@@ -2621,6 +2678,8 @@ export function App() {
               userCards={activeCards}
               transactions={activeTransactions}
               categories={data.categories}
+              cycleArchives={state.cycleArchives ?? []}
+              autoArchiveEndedCycles={Boolean(state.autoArchiveEndedCycles)}
               privacyMode={Boolean(state.privacyMode)}
               onOpenTransactions={() => pushRoute({ view: 'transactions', overlay: null })}
               onOpenLogNew={() => {
@@ -2628,6 +2687,40 @@ export function App() {
                 openOverlay('log-tx');
               }}
               onOpenCard={(cardId) => openOverlay('card-detail', cardId)}
+              onArchiveEndedCycles={() => {
+                const res = archiveEndedCycles(
+                  userCardsRef.current,
+                  transactionsRef.current,
+                  stateRef.current?.cycleArchives ?? [],
+                  getTodayYmdIST()
+                );
+                if (res.archivedTxCount === 0) return;
+                const now = Date.now();
+                const rmIds = new Set(res.removedTransactions.map((t) => t.id));
+                const nextTombs = [
+                  ...tombstonesRef.current.filter(
+                    (tb) => !(tb.type === 'transaction' && rmIds.has(tb.id))
+                  ),
+                  ...res.removedTransactions.map((t) => ({
+                    id: t.id,
+                    type: 'transaction' as const,
+                    deletedAt: now,
+                  })),
+                ];
+                transactionsRef.current = res.nextTransactions;
+                tombstonesRef.current = nextTombs;
+                setTransactions(res.nextTransactions);
+                setTombstones(nextTombs);
+                for (const t of res.removedTransactions) {
+                  void deleteTransaction(t.id, now);
+                }
+                updateState((prev) => ({ ...prev, cycleArchives: res.nextArchives }));
+                scheduleDebouncedSyncPush();
+                triggerHaptic(10);
+              }}
+              onToggleAutoArchive={(enabled) => {
+                updateState((prev) => ({ ...prev, autoArchiveEndedCycles: enabled }));
+              }}
             />
           )}
 
@@ -2636,10 +2729,25 @@ export function App() {
               userCards={activeCards}
               transactions={activeTransactions}
               categories={data.categories}
+              possibleDuplicates={
+                deduplicateSmsTransactions(
+                  activeTransactions,
+                  state.dismissedDuplicatePairs ?? []
+                ).possibleDuplicates
+              }
               privacyMode={Boolean(state.privacyMode)}
               onEditTransaction={(tx) => {
                 setLogInitial({ editingTx: tx });
                 openOverlay('log-tx');
+              }}
+              onDismissDuplicatePair={(pairKey) => {
+                updateState((prev) => ({
+                  ...prev,
+                  dismissedDuplicatePairs: [
+                    ...(prev.dismissedDuplicatePairs ?? []).filter((k) => k !== pairKey),
+                    pairKey,
+                  ].slice(-100),
+                }));
               }}
               onDeleteTransaction={(tx) => {
                 const now = Date.now();
@@ -2938,17 +3046,24 @@ export function App() {
             onImportTransactions={(txs) => {
               if (txs.length === 0) return;
               const now = Date.now();
-              const stamped = txs.map((t, i) => ({ ...t, updatedAt: now + i }));
-              const nextTx = [...transactionsRef.current, ...stamped];
-              const importedIds = new Set(stamped.map((t) => t.id));
+              const stamped = txs.map((t, i) => ({ ...t, source: t.source ?? ('sms' as const), updatedAt: now + i }));
+              const combined = [...transactionsRef.current, ...stamped];
+              // Automatically remove exact timestamp-matched SMS duplicates immediately on import
+              const deduped = deduplicateSmsTransactions(
+                combined,
+                stateRef.current?.dismissedDuplicatePairs ?? []
+              );
+              const nextTx = deduped.cleaned;
+              const keptIds = new Set(nextTx.map((t) => t.id));
+              const newlyKept = stamped.filter((t) => keptIds.has(t.id));
               const nextTombs = tombstonesRef.current.filter(
-                (tb) => !(tb.type === 'transaction' && importedIds.has(tb.id))
+                (tb) => !(tb.type === 'transaction' && keptIds.has(tb.id))
               );
               transactionsRef.current = nextTx;
               tombstonesRef.current = nextTombs;
               setTransactions(nextTx);
               setTombstones(nextTombs);
-              for (const t of stamped) {
+              for (const t of newlyKept) {
                 void putTransaction(t);
               }
               scheduleDebouncedSyncPush();

@@ -179,6 +179,7 @@ export interface UserCard {
 }
 
 export type TransactionType = 'spend' | 'payment' | 'refund';
+export type TransactionSource = 'manual' | 'sms' | 'ai';
 
 export interface Transaction {
   id: string;
@@ -193,8 +194,28 @@ export interface Transaction {
   rewardEstimate: number; // integer paise
   bestCardId: string;
   bestReward: number; // integer paise
+  source?: TransactionSource;
+  txTime?: string; // HH:mm in IST when extracted from SMS
+  smsFingerprint?: string; // Privacy-safe exact SMS signature (no raw SMS text stored)
   createdAt: number;
   updatedAt: number;
+}
+
+export interface CycleArchiveSummary {
+  id: string; // `${cardId}:${cycleKey}`
+  cardId: string;
+  cycleKey: string; // YYYY-MM of statement date
+  cycleStart: string; // YYYY-MM-DD
+  cycleEnd: string; // YYYY-MM-DD
+  totalSpendPaise: number;
+  totalRefundPaise: number;
+  totalPaymentPaise: number;
+  netSpendPaise: number;
+  rewardEarnedPaise: number;
+  rewardMissedPaise: number;
+  txCount: number;
+  byDay: Record<string, number>; // YYYY-MM-DD -> spend paise for day/week/month/year analytics
+  archivedAt: number;
 }
 
 export interface CapAdjustmentEntry {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { PossibleSmsDuplicatePair } from '../engine/analytics';
 import { maskLast4 } from '../engine/cardsModel';
 import { getTodayYmdIST } from '../engine/cycles';
 import { formatPaise } from '../engine/format';
@@ -10,9 +11,11 @@ interface TransactionsViewProps {
   userCards: UserCard[];
   transactions: Transaction[];
   categories: CategoryDef[];
+  possibleDuplicates?: PossibleSmsDuplicatePair[];
   privacyMode?: boolean;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (tx: Transaction) => void;
+  onDismissDuplicatePair?: (pairKey: string) => void;
   onOpenLogNew: () => void;
   onOpenSmsImport?: () => void;
 }
@@ -30,9 +33,11 @@ export function TransactionsView({
   userCards,
   transactions,
   categories,
+  possibleDuplicates = [],
   privacyMode = false,
   onEditTransaction,
   onDeleteTransaction,
+  onDismissDuplicatePair,
   onOpenLogNew,
   onOpenSmsImport,
 }: TransactionsViewProps) {
@@ -223,6 +228,7 @@ export function TransactionsView({
             <span class="tx-row__meta">
               {card?.short ?? tx.cardId}
               {card?.last4 ? ` ${maskLast4(card.last4)}` : ''}
+              {tx.txTime ? ` · ${tx.txTime}` : ''}
               {tx.note ? ` · ${tx.note}` : ''}
             </span>
             {missed > 0 && (
@@ -273,6 +279,46 @@ export function TransactionsView({
           </button>
         </div>
       </div>
+
+      {possibleDuplicates.length > 0 && (
+        <div class="security-card" role="status" style={{ gap: '8px' }}>
+          <strong style={{ fontSize: '0.875rem' }}>
+            {possibleDuplicates.length} possible SMS{' '}
+            {possibleDuplicates.length === 1 ? 'duplicate' : 'duplicates'} to confirm
+          </strong>
+          <p class="field-helper" style={{ margin: 0 }}>
+            Same amount, shop, card and date — kept safely because time is missing or different.
+          </p>
+          {possibleDuplicates.slice(0, 5).map((pair) => (
+            <div key={pair.pairKey} class="override-card" style={{ gap: '6px' }}>
+              <span class="tabular" style={{ fontSize: '0.8125rem' }}>
+                <strong>{formatPaise(pair.suspect.amount)}</strong> · {pair.suspect.merchant} ·{' '}
+                {pair.suspect.date}
+                {pair.suspect.txTime ? ` (${pair.suspect.txTime})` : ''}
+                {pair.reason === 'different_time' && pair.keep.txTime
+                  ? ` vs ${pair.keep.txTime}`
+                  : ''}
+              </span>
+              <div class="result-actions">
+                <button
+                  type="button"
+                  class="btn btn--surface btn--compact"
+                  onClick={() => onDismissDuplicatePair?.(pair.pairKey)}
+                >
+                  Keep both
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--danger btn--compact"
+                  onClick={() => onDeleteTransaction(pair.suspect)}
+                >
+                  Remove duplicate
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Filters bar */}
       <div class="tx-filters">

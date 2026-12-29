@@ -1,3 +1,4 @@
+import { buildSmsFingerprint, extractTimeHmFromSms } from './analytics';
 import { getTodayYmdIST } from './cycles';
 import type { SearchIndex } from './search';
 import {
@@ -11,6 +12,7 @@ import type { CategoryDef, Channel, Transaction, UserCard } from './types';
 export interface RawSmsRecord {
   body: string;
   dateYmd?: string;
+  dateMs?: number;
 }
 
 export interface SmsBatchCandidate {
@@ -18,6 +20,8 @@ export interface SmsBatchCandidate {
   amountPaise: number;
   merchant: string;
   dateYmd: string;
+  txTime?: string;
+  smsFingerprint?: string;
   type: 'spend' | 'refund';
   last4?: string;
   matchedCardId?: string;
@@ -78,8 +82,9 @@ export function parseSmsBackupXml(xmlText: string): RawSmsRecord[] {
     const body = decodeXmlEntities(bodyMatch[1]).trim();
     if (!body) continue;
     const dateMatch = attrs.match(/\bdate="(\d+)"/i);
-    const dateYmd = dateMatch ? epochMsToYmdIST(Number(dateMatch[1])) : undefined;
-    out.push({ body, dateYmd });
+    const dateMs = dateMatch ? Number(dateMatch[1]) : undefined;
+    const dateYmd = dateMs ? epochMsToYmdIST(dateMs) : undefined;
+    out.push({ body, dateYmd, dateMs });
   }
   return out;
 }
@@ -114,8 +119,15 @@ export function splitBulkBankMessages(rawText: string): RawSmsRecord[] {
   return [{ body: normalized }];
 }
 
-function makeDedupKey(cardId: string | undefined, last4: string | undefined, type: string, amountPaise: number, dateYmd: string): string {
-  return `${cardId ?? last4 ?? 'any'}|${type}|${amountPaise}|${dateYmd}`;
+function makeDedupKey(
+  cardId: string | undefined,
+  last4: string | undefined,
+  type: string,
+  amountPaise: number,
+  dateYmd: string,
+  txTime?: string
+): string {
+  return `${cardId ?? last4 ?? 'any'}|${type}|${amountPaise}|${dateYmd}|${txTime ?? 'notime'}`;
 }
 
 /**
@@ -140,11 +152,11 @@ export function buildSmsImportPreview(input: {
   }
 
   for (const tx of input.existingTransactions) {
-    existingKeys.add(makeDedupKey(tx.cardId, cardLast4ById.get(tx.cardId), tx.type, tx.amount, tx.date));
+    existingKeys.add(makeDedupKey(tx.cardId, cardLast4ById.get(tx.cardId), tx.type, tx.amount, tx.date, tx.txTime));
     // Also guard by last4 in case card was matched similarly
     const l4 = cardLast4ById.get(tx.cardId);
     if (l4) {
-      existingKeys.add(makeDedupKey(undefined, l4, tx.type, tx.amount, tx.date));
+      existingKeys.add(makeDedupKey(undefined, l4, tx.type, tx.amount, tx.date, tx.txTime));
     }
   }
 
@@ -170,6 +182,7 @@ export function buildSmsImportPreview(input: {
     const matchedCardId = matchRes.status === 'matched' ? matchRes.cardId : undefined;
     const matchReason = matchRes.status === 'matched' ? matchRes.reason : undefined;
     const dateYmd = p.dateYmd && p.dateYmd <= today ? p.dateYmd : rec.dateYmd && rec.dateYmd <= today ? rec.dateYmd : today;
+    const txTime = extractTimeHmFromSms(rec.body, rec.dateMs);
     const merchant = p.merchant || (p.type === 'refund' ? 'Refund' : 'Bank spend');
 
     // Auto-pick category from merchant using CardPick's local search engine
@@ -188,7 +201,17 @@ export function buildSmsImportPreview(input: {
       sugg[0]?.categoryLabel ?? fallbackCat?.label ?? 'Online and general shopping';
     const channel: Channel = sugg[0]?.defaultChannel ?? 'online';
 
-    const dedupKey = makeDedupKey(matchedCardId, p.last4, p.type, p.amountPaise, dateYmd);
+    const smsFingerprint = matchedCardId
+      ? buildSmsFingerprint({
+          cardId: matchedCardId,
+          type: p.type,
+          amountPaise: p.amountPaise,
+          dateYmd,
+          txTime,
+          merchant,
+        })
+      : undefined;
+    const dedupKey = makeDedupKey(matchedCardId, p.last4, p.type, p.amountPaise, dateYmd, txTime);
     const isDuplicate = existingKeys.has(dedupKey) || seenInBatch.has(dedupKey);
     seenInBatch.add(dedupKey);
     if (isDuplicate) duplicatesCount += 1;
@@ -198,6 +221,8 @@ export function buildSmsImportPreview(input: {
       amountPaise: p.amountPaise,
       merchant,
       dateYmd,
+      txTime,
+      smsFingerprint,
       type: p.type,
       last4: p.last4,
       matchedCardId,

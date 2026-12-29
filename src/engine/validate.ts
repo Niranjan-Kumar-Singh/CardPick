@@ -4,7 +4,9 @@ import type {
   CardForm,
   CardNetwork,
   Channel,
+  CycleArchiveSummary,
   Transaction,
+  TransactionSource,
   TransactionType,
   UserCard,
 } from './types';
@@ -316,9 +318,67 @@ export function sanitizeTransaction(raw: unknown, nowMs: number = Date.now()): T
       typeof raw.bestReward === 'number' && Number.isFinite(raw.bestReward) && raw.bestReward >= 0
         ? Math.round(raw.bestReward)
         : 0,
+    source:
+      raw.source === 'manual' || raw.source === 'sms' || raw.source === 'ai'
+        ? (raw.source as TransactionSource)
+        : undefined,
+    txTime:
+      typeof raw.txTime === 'string' && /^\d{2}:\d{2}$/.test(raw.txTime.trim())
+        ? raw.txTime.trim()
+        : undefined,
+    smsFingerprint: nonEmptyStr(raw.smsFingerprint) ? raw.smsFingerprint.trim().slice(0, 160) : undefined,
     createdAt,
     updatedAt,
   };
+}
+
+export function sanitizeCycleArchives(raw: unknown): CycleArchiveSummary[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CycleArchiveSummary[] = [];
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    if (
+      !nonEmptyStr(item.id) ||
+      !nonEmptyStr(item.cardId) ||
+      !nonEmptyStr(item.cycleKey) ||
+      typeof item.cycleStart !== 'string' ||
+      typeof item.cycleEnd !== 'string'
+    ) {
+      continue;
+    }
+    const byDay: Record<string, number> = {};
+    if (isRecord(item.byDay)) {
+      for (const [d, amt] of Object.entries(item.byDay)) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && typeof amt === 'number' && Number.isFinite(amt) && amt >= 0) {
+          byDay[d] = Math.round(amt);
+        }
+      }
+    }
+    const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
+    const totalSpendPaise = n(item.totalSpendPaise);
+    const totalRefundPaise = n(item.totalRefundPaise);
+    const totalPaymentPaise = n(item.totalPaymentPaise);
+    out.push({
+      id: item.id.trim(),
+      cardId: item.cardId.trim(),
+      cycleKey: item.cycleKey.trim(),
+      cycleStart: item.cycleStart.trim(),
+      cycleEnd: item.cycleEnd.trim(),
+      totalSpendPaise,
+      totalRefundPaise,
+      totalPaymentPaise,
+      netSpendPaise: Math.max(0, totalSpendPaise - totalRefundPaise),
+      rewardEarnedPaise: n(item.rewardEarnedPaise),
+      rewardMissedPaise: n(item.rewardMissedPaise),
+      txCount: n(item.txCount),
+      byDay,
+      archivedAt:
+        typeof item.archivedAt === 'number' && Number.isFinite(item.archivedAt)
+          ? item.archivedAt
+          : Date.now(),
+    });
+  }
+  return out;
 }
 
 export function sanitizeCapAdjustment(
