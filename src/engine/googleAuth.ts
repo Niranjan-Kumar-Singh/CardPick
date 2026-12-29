@@ -19,6 +19,8 @@ export const GOOGLE_AUTH_MESSAGES = {
   tokenExpired: 'Tap to reconnect.',
   driveUnavailable: 'Sync is temporarily unavailable. Try again later.',
   disallowedOrigin: 'Sign-in is not available on this address',
+  embeddedWebView:
+    'Google blocks sign-in inside the Android app window. Open CardPick in Chrome to use Google Drive sync, or use Export/Import backup file below.',
   notConfigured: 'Google sign-in is not set up on this build yet.',
   unknown:
     'Something went wrong. Your data is safe. Tap Copy diagnostics in Settings and send it to the owner.',
@@ -44,6 +46,19 @@ export class GoogleAuthError extends Error {
     this.name = 'GoogleAuthError';
     this.code = code;
   }
+}
+
+export function isEmbeddedWebView(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nativeBridge = (
+    window as unknown as { CardPickNative?: { isAvailable?: () => boolean } }
+  ).CardPickNative;
+  if (nativeBridge?.isAvailable?.()) return true;
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/;\s*wv\)/i.test(ua)) return true;
+  if (/Android/i.test(ua) && /Version\/\d+\.\d+/i.test(ua) && /Chrome\/\d+/i.test(ua)) return true;
+  return false;
 }
 
 export function isRegisteredGoogleOrigin(origin?: string): boolean {
@@ -253,6 +268,9 @@ export async function requestGoogleAccessToken(options: {
   if (!isRegisteredGoogleOrigin()) {
     throw new GoogleAuthError('DISALLOWED_ORIGIN', GOOGLE_AUTH_MESSAGES.disallowedOrigin);
   }
+  if (isEmbeddedWebView()) {
+    throw new GoogleAuthError('DISALLOWED_ORIGIN', GOOGLE_AUTH_MESSAGES.embeddedWebView);
+  }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new GoogleAuthError('OFFLINE', GOOGLE_AUTH_MESSAGES.offline);
   }
@@ -265,44 +283,68 @@ export async function requestGoogleAccessToken(options: {
 
   return new Promise<MemoryAuthSession>((resolve, reject) => {
     let settled = false;
+    const timeoutId = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      clearInMemoryAuthSession();
+      reject(
+        new GoogleAuthError(
+          'POPUP_BLOCKED',
+          'Google sign-in timed out. Allow pop-ups or open CardPick in Chrome and try again.'
+        )
+      );
+    }, 60_000);
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      fn();
+    };
     const client = oauth2.initTokenClient({
       client_id: clientId,
       scope: GOOGLE_SCOPES,
       callback: (resp) => {
-        if (settled) return;
-        settled = true;
-        if (resp.error || !resp.access_token) {
-          clearInMemoryAuthSession();
-          reject(mapTokenCallbackError(resp));
-          return;
-        }
-        if (!hasRequiredDriveScope(resp, oauth2)) {
-          clearInMemoryAuthSession();
-          reject(
-            new GoogleAuthError('INSUFFICIENT_SCOPE', GOOGLE_AUTH_MESSAGES.missingDriveScope)
-          );
-          return;
-        }
-        const expiresInSec = typeof resp.expires_in === 'number' ? resp.expires_in : 3500;
-        const session: MemoryAuthSession = {
-          accessToken: resp.access_token,
-          expiresAt: Date.now() + expiresInSec * 1000,
-          scope: resp.scope,
-        };
-        inMemorySession = session;
-        resolve(session);
+        finish(() => {
+          if (resp.error || !resp.access_token) {
+            clearInMemoryAuthSession();
+            reject(mapTokenCallbackError(resp));
+            return;
+          }
+          if (!hasRequiredDriveScope(resp, oauth2)) {
+            clearInMemoryAuthSession();
+            reject(
+              new GoogleAuthError('INSUFFICIENT_SCOPE', GOOGLE_AUTH_MESSAGES.missingDriveScope)
+            );
+            return;
+          }
+          const expiresInSec = typeof resp.expires_in === 'number' ? resp.expires_in : 3500;
+          const session: MemoryAuthSession = {
+            accessToken: resp.access_token,
+            expiresAt: Date.now() + expiresInSec * 1000,
+            scope: resp.scope,
+          };
+          inMemorySession = session;
+          resolve(session);
+        });
       },
       error_callback: (err) => {
-        if (settled) return;
-        settled = true;
-        clearInMemoryAuthSession();
-        reject(mapPopupErrorCallback(err));
+        finish(() => {
+          clearInMemoryAuthSession();
+          reject(mapPopupErrorCallback(err));
+        });
       },
     });
 
-    client.requestAccessToken({
-      prompt: options.silent ? '' : 'select_account',
-    });
+    try {
+      client.requestAccessToken({
+        prompt: options.silent ? '' : 'select_account',
+      });
+    } catch {
+      finish(() => {
+        clearInMemoryAuthSession();
+        reject(new GoogleAuthError('POPUP_BLOCKED', GOOGLE_AUTH_MESSAGES.popupBlocked));
+      });
+    }
   });
 }
 

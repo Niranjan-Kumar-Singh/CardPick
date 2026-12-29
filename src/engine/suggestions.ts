@@ -328,7 +328,7 @@ export async function sendQueuedSuggestions(options: {
   fetchImpl?: typeof fetch;
   nowMs?: number;
 }): Promise<{ nextState: SuggestionsState; sentCount: number; failedCount: number }> {
-  const { state, config, isOnline = true, fetchImpl = fetch, nowMs = Date.now() } = options;
+  const { state, config, isOnline = true, fetchImpl, nowMs = Date.now() } = options;
   if (!state.enabled || !config || !isOnline || state.queue.length === 0) {
     return { nextState: state, sentCount: 0, failedCount: 0 };
   }
@@ -340,11 +340,16 @@ export async function sendQueuedSuggestions(options: {
 
   for (const item of state.queue) {
     try {
-      await fetchImpl(config.url, {
+      const reqInit: RequestInit = {
         method: 'POST',
         mode: 'no-cors',
         body: buildSuggestionFormData(item, config),
-      });
+      };
+      if (fetchImpl) {
+        await fetchImpl(config.url, reqInit);
+      } else {
+        await globalThis.fetch(config.url, reqInit);
+      }
       addedLog.push({
         key: buildSuggestionDedupeKey({
           type: item.type,

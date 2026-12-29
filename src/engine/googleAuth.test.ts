@@ -17,6 +17,7 @@ import {
   GOOGLE_SCOPES,
   GoogleAuthError,
   hasRequiredDriveScope,
+  isEmbeddedWebView,
   requestGoogleAccessToken,
   type GoogleAccountsOauth2,
   type GoogleTokenResponse,
@@ -238,6 +239,29 @@ describe('Part C: Google Sign-In Robustness & Friendly Errors', () => {
       expect(mapSyncErrorMessage(new Error('raw internal stack')).message).toBe(
         GOOGLE_AUTH_MESSAGES.unknown
       );
+    } finally {
+      restore();
+    }
+  });
+
+  it('detects Android WebView and fails fast instead of hanging on Google Sign-In', async () => {
+    const restore = installMockBrowser(
+      makeOauthMock(() => {
+        // Deliberately never calls callback to simulate blocked popup in Android WebView
+      }),
+      'https://personalcardpick.vercel.app'
+    );
+    (globalThis as unknown as { window: { CardPickNative?: { isAvailable: () => boolean } } }).window.CardPickNative = {
+      isAvailable: () => true,
+    };
+    try {
+      expect(isEmbeddedWebView()).toBe(true);
+      await expect(
+        requestGoogleAccessToken({ silent: false, clientId: 'test-client' })
+      ).rejects.toMatchObject({
+        code: 'DISALLOWED_ORIGIN',
+        message: GOOGLE_AUTH_MESSAGES.embeddedWebView,
+      });
     } finally {
       restore();
     }

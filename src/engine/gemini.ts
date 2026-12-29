@@ -86,18 +86,27 @@ async function readGoogleErrorMessage(resp: Response, apiKey: string): Promise<s
   }
 }
 
+function callFetch(
+  customFetch: typeof fetch | undefined,
+  url: RequestInfo | URL,
+  init?: RequestInit
+): Promise<Response> {
+  if (customFetch) return customFetch(url, init);
+  return globalThis.fetch(url, init);
+}
+
 /**
  * Dynamically list models available to this API key and pick the best active Flash model
  * that supports generateContent (avoids hardcoded-model HTTP 404 when Google rotates names).
  */
 export async function discoverBestGeminiModel(
   apiKey: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl?: typeof fetch
 ): Promise<string | null> {
   const key = apiKey.trim();
   if (!key) return null;
   try {
-    const resp = await fetchImpl(`${GEMINI_API_BASE}/models`, {
+    const resp = await callFetch(fetchImpl, `${GEMINI_API_BASE}/models`, {
       method: 'GET',
       headers: { 'x-goog-api-key': key },
     });
@@ -149,29 +158,34 @@ async function postGenerateContent(input: {
   apiKey: string;
   model: string;
   body: Record<string, unknown>;
-  fetchImpl: typeof fetch;
+  fetchImpl?: typeof fetch;
 }): Promise<{ resp: Response; usedModel: string }> {
   const send = async (m: string): Promise<Response> => {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), 10_000) : null;
     try {
-      return await input.fetchImpl(`${GEMINI_API_BASE}/models/${encodeURIComponent(m)}:generateContent`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': input.apiKey,
-        },
-        body: JSON.stringify(input.body),
-        signal: controller?.signal,
-      });
+      return await callFetch(
+        input.fetchImpl,
+        `${GEMINI_API_BASE}/models/${encodeURIComponent(m)}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': input.apiKey,
+          },
+          body: JSON.stringify(input.body),
+          signal: controller?.signal,
+        }
+      );
     } finally {
       if (timer) clearTimeout(timer);
     }
   };
 
-  // Try preferred model first, then curated fast fallbacks (skipping known retired 2.5-flash)
+  // Try preferred model first (skipping known-retired 2.5-flash), then curated fast fallbacks
   const queue: string[] = [];
-  const preferred = input.model.trim() || DEFAULT_GEMINI_MODEL;
+  const rawPreferred = input.model.trim() || DEFAULT_GEMINI_MODEL;
+  const preferred = rawPreferred === 'gemini-2.5-flash' ? DEFAULT_GEMINI_MODEL : rawPreferred;
   if (preferred) queue.push(preferred);
   for (const m of GEMINI_FALLBACK_MODELS) {
     if (!queue.includes(m)) queue.push(m);
@@ -338,7 +352,6 @@ export async function runGeminiAssistant(input: {
   }
 
   const todayYmd = input.todayYmd ?? getTodayYmdIST();
-  const f = input.fetchImpl ?? fetch;
 
   const { resp } = await postGenerateContent({
     apiKey: key,
@@ -358,7 +371,7 @@ export async function runGeminiAssistant(input: {
       contents: [{ role: 'user', parts: [{ text: input.prompt }] }],
       tools: GEMINI_TOOLS,
     },
-    fetchImpl: f,
+    fetchImpl: input.fetchImpl,
   });
 
   if (!resp.ok) {
@@ -506,7 +519,7 @@ export async function runGeminiAssistant(input: {
 export async function testGeminiApiKey(
   apiKey: string,
   model?: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl?: typeof fetch
 ): Promise<{ model: string }> {
   const key = apiKey.trim();
   if (!key) throw new Error('Enter your Gemini API key first.');

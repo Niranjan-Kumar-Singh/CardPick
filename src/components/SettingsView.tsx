@@ -24,7 +24,11 @@ import {
   saveGeminiSettings,
   testGeminiApiKey,
 } from '../engine/gemini';
-import { GOOGLE_AUTH_MESSAGES, isRegisteredGoogleOrigin } from '../engine/googleAuth';
+import {
+  GOOGLE_AUTH_MESSAGES,
+  isEmbeddedWebView,
+  isRegisteredGoogleOrigin,
+} from '../engine/googleAuth';
 import { shouldShowPersistentStorageWarning } from '../engine/round7';
 import { toTitleLabel } from '../engine/search';
 import {
@@ -181,6 +185,7 @@ export function SettingsView({
   onMarkChangelogSeen,
 }: SettingsViewProps) {
   const originSupported = isRegisteredGoogleOrigin();
+  const inWebView = isEmbeddedWebView();
   const syncMeta = state.sync;
   const suggestionsState = state.suggestions ?? getDefaultSuggestionsState();
   const suggestFormConfigured = Boolean(getSuggestFormConfig());
@@ -452,6 +457,33 @@ export function SettingsView({
                   <p class="settings-note" style={{ margin: 0 }}>
                     Open the main app address to use Google sync.
                   </p>
+                </>
+              ) : inWebView ? (
+                <>
+                  <div class="security-card__head">
+                    <span class="list-row__left">
+                      <CloudIcon size={17} />
+                      <strong>Google Drive sync</strong>
+                    </span>
+                  </div>
+                  <div class="callout callout--warn" role="status">
+                    <AlertIcon size={16} class="callout__icon" />
+                    <span>{GOOGLE_AUTH_MESSAGES.embeddedWebView}</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn--primary btn--compact"
+                    onClick={() => {
+                      const url = 'https://personalcardpick.vercel.app/';
+                      if (window.CardPickNative?.openExternal) {
+                        window.CardPickNative.openExternal(url);
+                      } else {
+                        window.open(url, '_blank', 'noopener,noreferrer');
+                      }
+                    }}
+                  >
+                    Open in Chrome for Google sync
+                  </button>
                 </>
               ) : !syncMeta?.enabled ? (
                 <>
@@ -1178,7 +1210,12 @@ export function SettingsView({
                   type="button"
                   class="btn btn--primary btn--compact"
                   onClick={() => {
-                    saveGeminiSettings({ apiKey: geminiKeyInput, model: DEFAULT_GEMINI_MODEL });
+                    const existingModel = loadGeminiSettings().model;
+                    const modelToSave =
+                      existingModel && existingModel !== 'gemini-2.5-flash'
+                        ? existingModel
+                        : DEFAULT_GEMINI_MODEL;
+                    saveGeminiSettings({ apiKey: geminiKeyInput, model: modelToSave });
                     setGeminiError(null);
                     setGeminiStatus(geminiKeyInput.trim() ? 'API key saved on this phone.' : 'Key cleared.');
                   }}

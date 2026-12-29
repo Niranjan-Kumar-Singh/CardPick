@@ -87,6 +87,19 @@ public class SmsBridge {
     }
 
     @JavascriptInterface
+    public void openExternal(String url) {
+        if (url == null || !url.startsWith("https://")) return;
+        Uri uri = Uri.parse(url);
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW, uri);
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            activity.startActivity(intent);
+        } catch (Exception ignored) {
+            // Ignore missing browser
+        }
+    }
+
+    @JavascriptInterface
     public String consumePendingSms() {
         try {
             SharedPreferences prefs = activity.getSharedPreferences(SmsReceiver.PREFS_NAME, Context.MODE_PRIVATE);

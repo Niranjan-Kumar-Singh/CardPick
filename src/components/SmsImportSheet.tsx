@@ -24,6 +24,7 @@ interface CardPickNativeBridge {
   requestSmsPermission?: () => void;
   scanPastSms?: (limit: number) => string;
   consumePendingSms?: () => string;
+  openExternal?: (url: string) => void;
 }
 
 declare global {
@@ -81,18 +82,26 @@ export function SmsImportSheet({
       return;
     }
     try {
+      const pendingJson = nativeBridge.consumePendingSms?.() ?? '[]';
+      const pendingParsed = JSON.parse(pendingJson) as Array<{ body?: string; dateMs?: number }>;
       const rawJson = nativeBridge.scanPastSms?.(1000) ?? '[]';
       const parsed = JSON.parse(rawJson) as Array<{ body?: string; dateMs?: number }>;
-      const records = parsed
-        .filter((r) => typeof r.body === 'string' && r.body.trim().length > 0)
-        .map((r) => {
-          let dateYmd: string | undefined;
-          if (typeof r.dateMs === 'number' && Number.isFinite(r.dateMs) && r.dateMs > 0) {
-            const ist = new Date(r.dateMs + 5.5 * 3600 * 1000);
-            dateYmd = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
-          }
-          return { body: r.body!, dateYmd };
-        });
+      const seenKeys = new Set<string>();
+      const combined = [...pendingParsed, ...parsed].filter((r) => {
+        if (typeof r.body !== 'string' || !r.body.trim()) return false;
+        const k = `${r.dateMs ?? 0}|${r.body.trim()}`;
+        if (seenKeys.has(k)) return false;
+        seenKeys.add(k);
+        return true;
+      });
+      const records = combined.map((r) => {
+        let dateYmd: string | undefined;
+        if (typeof r.dateMs === 'number' && Number.isFinite(r.dateMs) && r.dateMs > 0) {
+          const ist = new Date(r.dateMs + 5.5 * 3600 * 1000);
+          dateYmd = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
+        }
+        return { body: r.body!, dateYmd };
+      });
       runPreview(records);
     } catch {
       setErrorMsg('Could not scan Android SMS inbox.');

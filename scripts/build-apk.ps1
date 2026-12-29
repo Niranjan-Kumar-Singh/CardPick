@@ -67,10 +67,13 @@ if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }
 
 Write-Host "7) Signing debug APK..."
 $DefaultAndroidKeystore = Join-Path $env:USERPROFILE ".android\debug.keystore"
+$PersistentLocalKeystore = Join-Path $AppDir "debug.keystore"
 if (Test-Path $DefaultAndroidKeystore) {
   $Keystore = $DefaultAndroidKeystore
+} elseif (Test-Path $PersistentLocalKeystore) {
+  $Keystore = $PersistentLocalKeystore
 } else {
-  $Keystore = Join-Path $BuildDir "debug.keystore"
+  $Keystore = $PersistentLocalKeystore
   $Keytool = Join-Path (Split-Path -Parent (Get-Command javac).Source) "keytool.exe"
   if (-not (Test-Path $Keytool)) {
     $Keytool = Get-ChildItem "C:\Program Files\Java" -Recurse -Filter "keytool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName

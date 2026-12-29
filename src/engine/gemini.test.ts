@@ -171,4 +171,37 @@ describe('Gemini AI Assistant engine', () => {
       restore();
     }
   });
+
+  it('never triggers browser fetch Illegal invocation when using globalThis.fetch', async () => {
+    const restore = installStorageMock();
+    const prevFetch = globalThis.fetch;
+    const requestedUrls: string[] = [];
+    // Simulate Chromium Window.fetch which throws TypeError when `this` is not globalThis/window
+    const strictFetch = function (this: unknown, input: RequestInfo | URL) {
+      if (this !== undefined && this !== globalThis) {
+        return Promise.reject(
+          new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation")
+        );
+      }
+      requestedUrls.push(String(input));
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: 'OK' }] } }],
+          }),
+          { status: 200 }
+        )
+      );
+    } as typeof fetch;
+    globalThis.fetch = strictFetch;
+    try {
+      const res = await testGeminiApiKey('AIzaStrictKey', 'gemini-2.5-flash');
+      expect(res.model).toBe('gemini-3.5-flash-lite');
+      // Retired gemini-2.5-flash must be skipped without an unnecessary 404 call
+      expect(requestedUrls.some((u) => u.includes('gemini-2.5-flash'))).toBe(false);
+    } finally {
+      globalThis.fetch = prevFetch;
+      restore();
+    }
+  });
 });

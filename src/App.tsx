@@ -77,6 +77,7 @@ import {
   getGoogleClientId,
   getInMemoryAuthSession,
   GOOGLE_AUTH_MESSAGES,
+  isEmbeddedWebView,
   isGoogleTestingMode,
   isRegisteredGoogleOrigin,
   requestGoogleAccessToken,
@@ -1630,6 +1631,10 @@ export function App() {
       setSyncError(GOOGLE_AUTH_MESSAGES.disallowedOrigin);
       return;
     }
+    if (isEmbeddedWebView()) {
+      setSyncError(GOOGLE_AUTH_MESSAGES.embeddedWebView);
+      return;
+    }
     setSyncBusy(true);
     setSyncError(null);
     setSyncNotice(null);
@@ -1680,6 +1685,10 @@ export function App() {
   const handleStartGoogleSignIn = () => {
     if (!isRegisteredGoogleOrigin()) {
       setSyncError(GOOGLE_AUTH_MESSAGES.disallowedOrigin);
+      return;
+    }
+    if (isEmbeddedWebView()) {
+      setSyncError(GOOGLE_AUTH_MESSAGES.embeddedWebView);
       return;
     }
     if (isGoogleTestingMode() && !stateRef.current?.hideGoogleTestingNotice) {
