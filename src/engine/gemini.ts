@@ -13,7 +13,18 @@ import type {
 
 export const GEMINI_KEY_STORAGE_KEY = 'cardpick.gemini-key.v1';
 export const GEMINI_MODEL_STORAGE_KEY = 'cardpick.gemini-model.v1';
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+export const GEMINI_FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-4-hydrogen',
+  'gemini-4-helium',
+  'gemini-3.5-flash',
+  'gemini-3.6-flash',
+  'gemini-3.7-flash',
+  'gemini-3.8-flash',
+] as const;
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -113,16 +124,17 @@ export async function discoverBestGeminiModel(
 
     if (candidates.length === 0) return null;
 
-    // Score: prefer flash (non-lite first, then lite), prefer non-preview stable, prefer higher version
+    // Score: prefer flash-lite / flash (fast & reliable on free tier), non-preview stable, higher version
     const score = (id: string): number => {
       let s = 0;
-      if (id.includes('flash')) s += 100;
-      if (id.includes('flash-lite')) s -= 5;
+      if (id.includes('flash-lite')) s += 115;
+      else if (id.includes('flash')) s += 100;
+      if (id.includes('hydrogen') || id.includes('helium')) s += 95;
       if (id.includes('pro')) s += 20;
       if (!/preview|exp/i.test(id)) s += 15;
       const verMatch = id.match(/^gemini-(\d+(?:\.\d+)?)/);
       if (verMatch) s += Number(verMatch[1]) * 10;
-      if (/-latest$/i.test(id)) s += 2;
+      if (/-latest$/i.test(id)) s += 4;
       return s;
     };
 
@@ -139,33 +151,75 @@ async function postGenerateContent(input: {
   body: Record<string, unknown>;
   fetchImpl: typeof fetch;
 }): Promise<{ resp: Response; usedModel: string }> {
-  const send = (m: string) =>
-    input.fetchImpl(`${GEMINI_API_BASE}/models/${encodeURIComponent(m)}:generateContent`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': input.apiKey,
-      },
-      body: JSON.stringify(input.body),
-    });
+  const send = async (m: string): Promise<Response> => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 10_000) : null;
+    try {
+      return await input.fetchImpl(`${GEMINI_API_BASE}/models/${encodeURIComponent(m)}:generateContent`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': input.apiKey,
+        },
+        body: JSON.stringify(input.body),
+        signal: controller?.signal,
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
 
-  let usedModel = input.model.trim() || DEFAULT_GEMINI_MODEL;
-  let resp = await send(usedModel);
+  // Try preferred model first, then curated fast fallbacks (skipping known retired 2.5-flash)
+  const queue: string[] = [];
+  const preferred = input.model.trim() || DEFAULT_GEMINI_MODEL;
+  if (preferred) queue.push(preferred);
+  for (const m of GEMINI_FALLBACK_MODELS) {
+    if (!queue.includes(m)) queue.push(m);
+  }
 
-  // If the saved/default model returns 404 (renamed/retired/unavailable for this key),
-  // dynamically discover the best active model for this key and retry once transparently.
-  if (resp.status === 404) {
-    const discovered = await discoverBestGeminiModel(input.apiKey, input.fetchImpl);
-    if (discovered && discovered !== usedModel) {
-      usedModel = discovered;
-      resp = await send(discovered);
+  let lastResp: Response | null = null;
+  let lastModel = preferred;
+  let lastErr: unknown = null;
+
+  for (const candidate of queue) {
+    lastModel = candidate;
+    try {
+      const resp = await send(candidate);
       if (resp.ok) {
-        saveGeminiSettings({ apiKey: input.apiKey, model: discovered });
+        if (candidate !== preferred) {
+          saveGeminiSettings({ apiKey: input.apiKey, model: candidate });
+        }
+        return { resp, usedModel: candidate };
       }
+      lastResp = resp;
+      // Stop immediately on real auth/key errors (never waste time retrying invalid keys)
+      if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+        return { resp, usedModel: candidate };
+      }
+      // Retry next model on 404 (retired/unavailable), 503 (overloaded), or 429 (model quota busy)
+      if (resp.status !== 404 && resp.status !== 503 && resp.status !== 429) {
+        return { resp, usedModel: candidate };
+      }
+    } catch (err) {
+      lastErr = err;
     }
   }
 
-  return { resp, usedModel };
+  // Final dynamic discovery pass if every curated model returned 404/503/429
+  const discovered = await discoverBestGeminiModel(input.apiKey, input.fetchImpl);
+  if (discovered && !queue.includes(discovered)) {
+    lastModel = discovered;
+    const resp = await send(discovered);
+    if (resp.ok) {
+      saveGeminiSettings({ apiKey: input.apiKey, model: discovered });
+    }
+    return { resp, usedModel: discovered };
+  }
+
+  if (lastResp) {
+    return { resp: lastResp, usedModel: lastModel };
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Could not reach Gemini API.');
 }
 
 export interface ProposedTransactionAction {

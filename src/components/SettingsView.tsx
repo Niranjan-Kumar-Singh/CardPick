@@ -1131,7 +1131,7 @@ export function SettingsView({
                       class="text-input hint-input"
                       type="text"
                       autoComplete="off"
-                      placeholder="e.g. AIza..."
+                      placeholder="e.g. AQ... or AIza..."
                       value={geminiKeyInput}
                       onInput={(e) => {
                         setGeminiKeyInput(e.currentTarget.value);
@@ -1145,7 +1145,7 @@ export function SettingsView({
                       class="text-input hint-input"
                       type="password"
                       autoComplete="off"
-                      placeholder="e.g. AIza..."
+                      placeholder="e.g. AQ... or AIza..."
                       value={geminiKeyInput}
                       onInput={(e) => {
                         setGeminiKeyInput(e.currentTarget.value);

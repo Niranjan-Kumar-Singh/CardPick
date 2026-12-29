@@ -132,7 +132,7 @@ describe('Gemini AI Assistant engine', () => {
     expect(rankReply.text).toContain('5%');
   });
 
-  it('auto-discovers an active Gemini model and retries when the default model returns 404', async () => {
+  it('falls back cleanly to an active Gemini model when the saved model returns 404 or 503', async () => {
     const restore = installStorageMock();
     try {
       const calls: Array<{ url: string; keyHeader: string | null }> = [];
@@ -146,24 +146,13 @@ describe('Gemini AI Assistant engine', () => {
             { status: 404 }
           );
         }
-        if (url.endsWith('/v1beta/models')) {
+        if (url.includes('/models/gemini-3.5-flash-lite:generateContent')) {
           return new Response(
-            JSON.stringify({
-              models: [
-                {
-                  name: 'models/gemini-2.5-flash-lite',
-                  supportedGenerationMethods: ['generateContent'],
-                },
-                {
-                  name: 'models/text-embedding-004',
-                  supportedGenerationMethods: ['embedContent'],
-                },
-              ],
-            }),
-            { status: 200 }
+            JSON.stringify({ error: { message: 'temporarily unavailable' } }),
+            { status: 503 }
           );
         }
-        if (url.includes('/models/gemini-2.5-flash-lite:generateContent')) {
+        if (url.includes('/models/gemini-flash-lite-latest:generateContent')) {
           return new Response(
             JSON.stringify({
               candidates: [{ content: { parts: [{ text: 'OK' }] } }],
@@ -175,8 +164,8 @@ describe('Gemini AI Assistant engine', () => {
       }) as unknown as typeof fetch;
 
       const res = await testGeminiApiKey('AIzaTestKey123', 'gemini-2.5-flash', mockFetch);
-      expect(res.model).toBe('gemini-2.5-flash-lite');
-      expect(loadGeminiSettings().model).toBe('gemini-2.5-flash-lite');
+      expect(res.model).toBe('gemini-flash-lite-latest');
+      expect(loadGeminiSettings().model).toBe('gemini-flash-lite-latest');
       expect(calls.every((c) => c.keyHeader === 'AIzaTestKey123')).toBe(true);
     } finally {
       restore();
