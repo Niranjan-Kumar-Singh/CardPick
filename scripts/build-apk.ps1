@@ -16,8 +16,12 @@ $DexDir = Join-Path $BuildDir "dex"
 if (Test-Path $BuildDir) { Remove-Item $BuildDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $MipmapDir, $GenDir, $ClassesDir, $DexDir | Out-Null
 
-# Copy app icon
-Copy-Item (Join-Path $Root "public\icons\icon-192.png") (Join-Path $MipmapDir "ic_launcher.png") -Force
+# Copy app icon into standard densities for broad launcher/installer compatibility
+foreach ($density in @("mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi")) {
+  $dir = Join-Path $ResDir $density
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  Copy-Item (Join-Path $Root "public\icons\icon-192.png") (Join-Path $dir "ic_launcher.png") -Force
+}
 
 $Aapt2 = Join-Path $BuildTools "aapt2.exe"
 $D8 = Join-Path $BuildTools "d8.bat"
@@ -74,7 +78,7 @@ if (Test-Path $DefaultAndroidKeystore) {
   & $Keytool -genkeypair -keystore $Keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=CardPick Debug,O=CardPick,C=IN" | Out-Null
 }
 $FinalApk = Join-Path $BuildDir "CardPick.apk"
-& $ApkSigner sign --ks $Keystore --ks-pass pass:android --key-pass pass:android --out $FinalApk $AlignedApk
+& $ApkSigner sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --ks $Keystore --ks-pass pass:android --key-pass pass:android --out $FinalApk $AlignedApk
 if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
 
 Write-Host "8) Verifying signature..."
