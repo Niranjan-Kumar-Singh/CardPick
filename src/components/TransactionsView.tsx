@@ -14,6 +14,7 @@ interface TransactionsViewProps {
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (tx: Transaction) => void;
   onOpenLogNew: () => void;
+  onOpenSmsImport?: () => void;
 }
 
 const VIRTUAL_THRESHOLD = 200;
@@ -33,6 +34,7 @@ export function TransactionsView({
   onEditTransaction,
   onDeleteTransaction,
   onOpenLogNew,
+  onOpenSmsImport,
 }: TransactionsViewProps) {
   const [search, setSearch] = useState('');
   const [cardFilter, setCardFilter] = useState('all');
@@ -257,12 +259,19 @@ export function TransactionsView({
 
   return (
     <div class="transactions-view">
-      <div class="page-head-row">
-        <h1 class="page-title">Transactions</h1>
-        <button type="button" class="btn btn--primary btn--small" onClick={onOpenLogNew}>
-          <PlusIcon size={16} />
-          <span>Log</span>
-        </button>
+      <div class="page-head-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
+        <h1 class="page-title" style={{ whiteSpace: 'nowrap' }}>Transactions</h1>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          {onOpenSmsImport && userCards.some((c) => !c.archivedAt) && (
+            <button type="button" class="btn btn--surface btn--small" onClick={onOpenSmsImport}>
+              Import SMS
+            </button>
+          )}
+          <button type="button" class="btn btn--primary btn--small" onClick={onOpenLogNew}>
+            <PlusIcon size={16} />
+            <span>Log</span>
+          </button>
+        </div>
       </div>
 
       {/* Filters bar */}

@@ -29,6 +29,7 @@ interface CardsViewProps {
   onSyncReconnect?: () => void;
   onOpenCard: (cardId: string) => void;
   onOpenAddCard: () => void;
+  onOpenSmsImport?: () => void;
   onUpdateCard: (card: UserCard) => void;
   onRestoreCard: (cardId: string) => void;
   onDeleteCardPermanent: (cardId: string) => void;
@@ -51,6 +52,7 @@ export function CardsView({
   onSyncReconnect,
   onOpenCard,
   onOpenAddCard,
+  onOpenSmsImport,
   onUpdateCard,
   onRestoreCard,
   onDeleteCardPermanent,
@@ -70,12 +72,19 @@ export function CardsView({
 
   return (
     <div class="cards-view">
-      <div class="page-head-row">
-        <h1 class="page-title">{COPY.cards.title}</h1>
-        <button type="button" class="btn btn--primary btn--small" onClick={onOpenAddCard}>
-          <PlusIcon size={16} />
-          <span>{COPY.cards.addCard}</span>
-        </button>
+      <div class="page-head-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
+        <h1 class="page-title" style={{ whiteSpace: 'nowrap' }}>{COPY.cards.title}</h1>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          {onOpenSmsImport && activeWalletCards.length > 0 && (
+            <button type="button" class="btn btn--surface btn--small" onClick={onOpenSmsImport}>
+              Import SMS
+            </button>
+          )}
+          <button type="button" class="btn btn--primary btn--small" onClick={onOpenAddCard}>
+            <PlusIcon size={16} />
+            <span>{COPY.cards.addCard}</span>
+          </button>
+        </div>
       </div>
 
       {syncEnabled && (
