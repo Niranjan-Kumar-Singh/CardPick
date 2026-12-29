@@ -68,10 +68,35 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation requests (HTML pages without file extension) fall back to cached index.html
+  // Navigation requests (HTML pages): NETWORK-FIRST so deployed updates appear immediately,
+  // falling back to cached index.html cleanly when offline.
   if (request.mode === 'navigate' && !url.pathname.includes('.')) {
     event.respondWith(
-      caches.match('/index.html').then((cached) => cached || fetch(request))
+      fetch(request, { cache: 'no-cache' })
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match('/index.html'))
+    );
+    return;
+  }
+
+  // Also network-first for privacy.html so legal/policy updates always appear fresh
+  if (url.pathname === '/privacy.html') {
+    event.respondWith(
+      fetch(request, { cache: 'no-cache' })
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(SHELL_CACHE).then((cache) => cache.put('/privacy.html', copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match('/privacy.html'))
     );
     return;
   }

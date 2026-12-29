@@ -123,9 +123,9 @@ function extractAmountPaise(text: string): number | null {
 
 function extractLast4(text: string): string | undefined {
   const patterns = [
-    /\bcard\s+(?:no\.?\s*)?(?:ending\s*(?:with|in)?\s*)?(?:[xX*]{1,4}\s*)?(\d{4})\b/i,
-    /\bending\s+(?:with|in)?\s*(?:[xX*]{1,4}\s*)?(\d{4})\b/i,
-    /[xX*]{2,4}(\d{4})\b/,
+    /\b(?:credit\s+)?card\s+(?:no\.?\s*)?(?:ending\s*(?:with|in)?\.?\s*)?(?:[xX*]{1,6}\s*)?(\d{4})\b/i,
+    /\bending\s+(?:with|in)?\.?\s*(?:[xX*]{1,6}\s*)?(\d{4})\b/i,
+    /[xX*]{1,6}\s*(\d{4})\b/,
   ];
   for (const pat of patterns) {
     const m = text.match(pat);

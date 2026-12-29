@@ -51,7 +51,8 @@ function swPrecachePlugin(): Plugin {
       const updated = swSource
         .replace('__REQUIRED_URLS__', JSON.stringify(requiredUrls))
         .replace('__ICON_URLS__', JSON.stringify(iconUrls))
-        .replace('cardpick-shell-v3', `cardpick-shell-v3-${version}`);
+        .replace('cardpick-shell-v3', `cardpick-shell-v4-${version}`)
+        .replace('cardpick-data-v3', `cardpick-data-v4-${version}`);
       writeFileSync(swPath, updated, 'utf8');
     },
   };

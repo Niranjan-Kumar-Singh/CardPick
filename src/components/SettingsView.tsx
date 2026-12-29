@@ -1193,10 +1193,9 @@ export function SettingsView({
                     setGeminiTesting(true);
                     setGeminiStatus(null);
                     setGeminiError(null);
-                    void testGeminiApiKey(geminiKeyInput, DEFAULT_GEMINI_MODEL)
-                      .then(() => {
-                        saveGeminiSettings({ apiKey: geminiKeyInput, model: DEFAULT_GEMINI_MODEL });
-                        setGeminiStatus('Connected to Gemini! Key saved.');
+                    void testGeminiApiKey(geminiKeyInput, loadGeminiSettings().model)
+                      .then((res) => {
+                        setGeminiStatus(`Connected to Gemini (${res.model})! Key saved.`);
                       })
                       .catch((err) => {
                         setGeminiError(err instanceof Error ? err.message : 'Test failed.');

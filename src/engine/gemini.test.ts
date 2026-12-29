@@ -6,6 +6,7 @@ import {
   runGeminiAssistant,
   saveGeminiSettings,
   clearGeminiKey,
+  testGeminiApiKey,
 } from './gemini';
 import type { CardsData } from './types';
 
@@ -129,5 +130,56 @@ describe('Gemini AI Assistant engine', () => {
     });
     expect(rankReply.text).toContain('IDFC FIRST Power+');
     expect(rankReply.text).toContain('5%');
+  });
+
+  it('auto-discovers an active Gemini model and retries when the default model returns 404', async () => {
+    const restore = installStorageMock();
+    try {
+      const calls: Array<{ url: string; keyHeader: string | null }> = [];
+      const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const headers = new Headers(init?.headers);
+        calls.push({ url, keyHeader: headers.get('x-goog-api-key') });
+        if (url.includes('/models/gemini-2.5-flash:generateContent')) {
+          return new Response(
+            JSON.stringify({ error: { message: 'models/gemini-2.5-flash is not found' } }),
+            { status: 404 }
+          );
+        }
+        if (url.endsWith('/v1beta/models')) {
+          return new Response(
+            JSON.stringify({
+              models: [
+                {
+                  name: 'models/gemini-2.5-flash-lite',
+                  supportedGenerationMethods: ['generateContent'],
+                },
+                {
+                  name: 'models/text-embedding-004',
+                  supportedGenerationMethods: ['embedContent'],
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('/models/gemini-2.5-flash-lite:generateContent')) {
+          return new Response(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: 'OK' }] } }],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response('{}', { status: 500 });
+      }) as unknown as typeof fetch;
+
+      const res = await testGeminiApiKey('AIzaTestKey123', 'gemini-2.5-flash', mockFetch);
+      expect(res.model).toBe('gemini-2.5-flash-lite');
+      expect(loadGeminiSettings().model).toBe('gemini-2.5-flash-lite');
+      expect(calls.every((c) => c.keyHeader === 'AIzaTestKey123')).toBe(true);
+    } finally {
+      restore();
+    }
   });
 });

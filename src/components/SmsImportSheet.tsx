@@ -18,6 +18,20 @@ import type {
 } from '../engine/types';
 import { BottomSheet } from './BottomSheet';
 
+interface CardPickNativeBridge {
+  isAvailable?: () => boolean;
+  hasSmsPermission?: () => boolean;
+  requestSmsPermission?: () => void;
+  scanPastSms?: (limit: number) => string;
+  consumePendingSms?: () => string;
+}
+
+declare global {
+  interface Window {
+    CardPickNative?: CardPickNativeBridge;
+  }
+}
+
 interface SmsImportSheetProps {
   open: boolean;
   runtimeData: CardsData;
@@ -52,6 +66,38 @@ export function SmsImportSheet({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const activeCards = userCards.filter((c) => !c.archivedAt);
+  const nativeBridge =
+    typeof window !== 'undefined' && window.CardPickNative?.isAvailable?.()
+      ? window.CardPickNative
+      : null;
+
+  const handleNativeInboxScan = () => {
+    if (!nativeBridge) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    if (!nativeBridge.hasSmsPermission?.()) {
+      nativeBridge.requestSmsPermission?.();
+      setStatusMsg('Grant SMS permission when prompted, then tap Scan phone inbox again.');
+      return;
+    }
+    try {
+      const rawJson = nativeBridge.scanPastSms?.(1000) ?? '[]';
+      const parsed = JSON.parse(rawJson) as Array<{ body?: string; dateMs?: number }>;
+      const records = parsed
+        .filter((r) => typeof r.body === 'string' && r.body.trim().length > 0)
+        .map((r) => {
+          let dateYmd: string | undefined;
+          if (typeof r.dateMs === 'number' && Number.isFinite(r.dateMs) && r.dateMs > 0) {
+            const ist = new Date(r.dateMs + 5.5 * 3600 * 1000);
+            dateYmd = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
+          }
+          return { body: r.body!, dateYmd };
+        });
+      runPreview(records);
+    } catch {
+      setErrorMsg('Could not scan Android SMS inbox.');
+    }
+  };
 
   const runPreview = (records: ReturnType<typeof parseSmsBackupXml>) => {
     setErrorMsg(null);
@@ -176,6 +222,19 @@ export function SmsImportSheet({
           Scanned <strong>100% on your phone</strong>. OTPs, promos, and duplicates are skipped
           automatically. Raw messages are never saved or uploaded.
         </p>
+
+        {nativeBridge && (
+          <div class="form-section-card">
+            <h3 class="form-section-title">Android Companion Mode (Direct SMS Access)</h3>
+            <p class="field-helper" style={{ margin: 0 }}>
+              Scan your real Android inbox (works with Google Messages). Filtered 100% locally on
+              your phone — OTPs and promos are skipped automatically.
+            </p>
+            <button type="button" class="btn btn--primary" onClick={handleNativeInboxScan}>
+              Scan phone SMS inbox
+            </button>
+          </div>
+        )}
 
         <div
           class="segmented"
