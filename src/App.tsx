@@ -3,6 +3,7 @@ import { AddCardSheet } from './components/AddCardSheet';
 import { BrowseView } from './components/BrowseView';
 import { CardDetailView } from './components/CardDetailView';
 import { CardsView } from './components/CardsView';
+import { GeminiAssistantSheet } from './components/GeminiAssistantSheet';
 import { HomeView } from './components/HomeView';
 import {
   AlertIcon,
@@ -14,6 +15,7 @@ import {
   MoonIcon,
   PlusIcon,
   SettingsIcon,
+  SparkleIcon,
   SunIcon,
   UndoIcon,
   WifiOffIcon,
@@ -25,6 +27,7 @@ import { OnboardingFlow } from './components/OnboardingFlow';
 import { ResultView } from './components/ResultView';
 import { SearchInput, SearchSheet } from './components/SearchBar';
 import { SettingsView, type StoragePersistStatus } from './components/SettingsView';
+import { SmsImportSheet } from './components/SmsImportSheet';
 import {
   CustomCardShareSheet,
   WrongRuleReportSheet,
@@ -201,6 +204,8 @@ export function App() {
   const [capAdjustments, setCapAdjustments] = useState<CapAdjustmentEntry[]>([]);
   const [tombstones, setTombstones] = useState<SyncTombstone[]>([]);
   const [logInitial, setLogInitial] = useState<LogTransactionInitial | null>(null);
+  const [smsImportOpen, setSmsImportOpen] = useState(false);
+  const [geminiOpen, setGeminiOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle'
   );
@@ -2177,18 +2182,29 @@ export function App() {
                 </span>
               )}
               {userCards.some((c) => !c.archivedAt) && (
-                <button
-                  type="button"
-                  class="icon-btn"
-                  aria-label="Log transaction"
-                  title="Log transaction"
-                  onClick={() => {
-                    setLogInitial(null);
-                    openOverlay('log-tx');
-                  }}
-                >
-                  <PlusIcon size={18} />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    aria-label="Gemini AI assistant"
+                    title="Gemini AI assistant"
+                    onClick={() => setGeminiOpen(true)}
+                  >
+                    <SparkleIcon size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    aria-label="Log transaction"
+                    title="Log transaction"
+                    onClick={() => {
+                      setLogInitial(null);
+                      openOverlay('log-tx');
+                    }}
+                  >
+                    <PlusIcon size={18} />
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -2583,6 +2599,7 @@ export function App() {
               onSyncReconnect={() => void performSync({ interactive: true })}
               onOpenCard={(cardId) => openOverlay('card-detail', cardId)}
               onOpenAddCard={() => openOverlay('add-card')}
+              onOpenSmsImport={() => setSmsImportOpen(true)}
               onUpdateCard={handleUpdateCard}
               onRestoreCard={handleRestoreCard}
               onDeleteCardPermanent={handleDeleteCardPermanent}
@@ -2645,6 +2662,7 @@ export function App() {
                 setLogInitial(null);
                 openOverlay('log-tx');
               }}
+              onOpenSmsImport={() => setSmsImportOpen(true)}
             />
           )}
 
@@ -2897,6 +2915,62 @@ export function App() {
                 setPendingCardShare(stamped);
               }
             }}
+          />
+
+          <SmsImportSheet
+            open={smsImportOpen}
+            runtimeData={data}
+            enabledCardIds={enabledCardIds ?? new Set()}
+            userCards={userCards}
+            existingTransactions={transactions}
+            capAdjustments={capAdjustments}
+            searchIndex={searchIndex}
+            customAliases={state.customAliases}
+            onImportTransactions={(txs) => {
+              if (txs.length === 0) return;
+              const now = Date.now();
+              const stamped = txs.map((t, i) => ({ ...t, updatedAt: now + i }));
+              const nextTx = [...transactionsRef.current, ...stamped];
+              const importedIds = new Set(stamped.map((t) => t.id));
+              const nextTombs = tombstonesRef.current.filter(
+                (tb) => !(tb.type === 'transaction' && importedIds.has(tb.id))
+              );
+              transactionsRef.current = nextTx;
+              tombstonesRef.current = nextTombs;
+              setTransactions(nextTx);
+              setTombstones(nextTombs);
+              for (const t of stamped) {
+                void putTransaction(t);
+              }
+              scheduleDebouncedSyncPush();
+              triggerHaptic(10);
+            }}
+            onClose={() => setSmsImportOpen(false)}
+          />
+
+          <GeminiAssistantSheet
+            open={geminiOpen}
+            runtimeData={data}
+            enabledCardIds={enabledCardIds ?? new Set()}
+            userCards={userCards}
+            transactions={transactions}
+            capAdjustments={capAdjustments}
+            onConfirmTransaction={(tx) => {
+              const stamped = { ...tx, updatedAt: Date.now() };
+              const nextTx = [...transactionsRef.current, stamped];
+              const nextTombs = tombstonesRef.current.filter(
+                (tb) => !(tb.type === 'transaction' && tb.id === stamped.id)
+              );
+              transactionsRef.current = nextTx;
+              tombstonesRef.current = nextTombs;
+              setTransactions(nextTx);
+              setTombstones(nextTombs);
+              void putTransaction(stamped);
+              scheduleDebouncedSyncPush();
+              triggerHaptic(8);
+            }}
+            onOpenSettings={() => pushRoute({ view: 'settings', overlay: null })}
+            onClose={() => setGeminiOpen(false)}
           />
 
           <LogTransactionSheet

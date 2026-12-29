@@ -17,6 +17,13 @@ import {
 } from '../engine/crypto';
 import { buildDiagnosticsReport } from '../engine/diagnostics';
 import { formatRupeeCopy } from '../engine/format';
+import {
+  clearGeminiKey,
+  DEFAULT_GEMINI_MODEL,
+  loadGeminiSettings,
+  saveGeminiSettings,
+  testGeminiApiKey,
+} from '../engine/gemini';
 import { GOOGLE_AUTH_MESSAGES, isRegisteredGoogleOrigin } from '../engine/googleAuth';
 import { shouldShowPersistentStorageWarning } from '../engine/round7';
 import { toTitleLabel } from '../engine/search';
@@ -182,6 +189,11 @@ export function SettingsView({
   const [openSection, setOpenSection] = useState<SettingsSectionId | null>('backup');
   const [pinFormOpen, setPinFormOpen] = useState(false);
   const [confirmClearUnmatched, setConfirmClearUnmatched] = useState(false);
+  const [geminiKeyInput, setGeminiKeyInput] = useState(() => loadGeminiSettings().apiKey);
+  const [geminiKeyVisible, setGeminiKeyVisible] = useState(false);
+  const [geminiStatus, setGeminiStatus] = useState<string | null>(null);
+  const [geminiError, setGeminiError] = useState<string | null>(null);
+  const [geminiTesting, setGeminiTesting] = useState(false);
 
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<BackupPreview | null>(null);
@@ -1088,6 +1100,127 @@ export function SettingsView({
                     </div>
                   ))}
                 </div>
+              )}
+            </div>
+
+            {/* AI Assistant (Gemini) */}
+            <div class="security-card sync-card">
+              <strong>AI Assistant (Gemini)</strong>
+              <p class="field-helper" style={{ margin: 0 }}>
+                Your <strong>Jio Gemini subscription</strong> covers the Gemini mobile app, not API
+                calls from websites. To enable AI inside CardPick, create a{' '}
+                <strong>free Gemini API key</strong> at{' '}
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'var(--ok-text)' }}
+                >
+                  aistudio.google.com/apikey
+                </a>{' '}
+                and paste it below. Stored on your phone only (never backed up or sent to us).
+              </p>
+              <div class="field-row">
+                <label class="field-label" for="gemini-api-key">
+                  Gemini API key
+                </label>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {geminiKeyVisible ? (
+                    <input
+                      id="gemini-api-key"
+                      class="text-input hint-input"
+                      type="text"
+                      autoComplete="off"
+                      placeholder="e.g. AIza..."
+                      value={geminiKeyInput}
+                      onInput={(e) => {
+                        setGeminiKeyInput(e.currentTarget.value);
+                        setGeminiStatus(null);
+                        setGeminiError(null);
+                      }}
+                    />
+                  ) : (
+                    <input
+                      id="gemini-api-key"
+                      class="text-input hint-input"
+                      type="password"
+                      autoComplete="off"
+                      placeholder="e.g. AIza..."
+                      value={geminiKeyInput}
+                      onInput={(e) => {
+                        setGeminiKeyInput(e.currentTarget.value);
+                        setGeminiStatus(null);
+                        setGeminiError(null);
+                      }}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    class="btn btn--surface btn--compact"
+                    onClick={() => setGeminiKeyVisible((v) => !v)}
+                  >
+                    {geminiKeyVisible ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+              </div>
+              {geminiStatus && (
+                <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+                  {geminiStatus}
+                </p>
+              )}
+              {geminiError && (
+                <p class="util-warning util-warning--strong" role="alert" style={{ margin: 0 }}>
+                  {geminiError}
+                </p>
+              )}
+              <div class="sync-actions-grid">
+                <button
+                  type="button"
+                  class="btn btn--primary btn--compact"
+                  onClick={() => {
+                    saveGeminiSettings({ apiKey: geminiKeyInput, model: DEFAULT_GEMINI_MODEL });
+                    setGeminiError(null);
+                    setGeminiStatus(geminiKeyInput.trim() ? 'API key saved on this phone.' : 'Key cleared.');
+                  }}
+                >
+                  Save key
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--surface btn--compact"
+                  disabled={geminiTesting || !geminiKeyInput.trim()}
+                  onClick={() => {
+                    setGeminiTesting(true);
+                    setGeminiStatus(null);
+                    setGeminiError(null);
+                    void testGeminiApiKey(geminiKeyInput, DEFAULT_GEMINI_MODEL)
+                      .then(() => {
+                        saveGeminiSettings({ apiKey: geminiKeyInput, model: DEFAULT_GEMINI_MODEL });
+                        setGeminiStatus('Connected to Gemini! Key saved.');
+                      })
+                      .catch((err) => {
+                        setGeminiError(err instanceof Error ? err.message : 'Test failed.');
+                      })
+                      .finally(() => setGeminiTesting(false));
+                  }}
+                >
+                  {geminiTesting ? 'Testing...' : 'Test key'}
+                </button>
+              </div>
+              {geminiKeyInput.trim() && (
+                <button
+                  type="button"
+                  class="sync-danger-link"
+                  onClick={() => {
+                    clearGeminiKey();
+                    setGeminiKeyInput('');
+                    setGeminiStatus('Gemini API key removed.');
+                    setGeminiError(null);
+                  }}
+                >
+                  <TrashIcon size={14} />
+                  <span>Remove API key</span>
+                </button>
               )}
             </div>
 
