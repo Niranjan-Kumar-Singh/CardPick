@@ -263,7 +263,7 @@ describe('Part C: Google Sign-In Robustness & Friendly Errors', () => {
         requestGoogleAccessToken({ silent: false, clientId: 'test-client' })
       ).rejects.toMatchObject({
         code: 'DISALLOWED_ORIGIN',
-        message: GOOGLE_AUTH_MESSAGES.embeddedWebView,
+        message: 'Update CardPick.apk to v1.3.3 to enable direct Google Sign-In inside the app.',
       });
     } finally {
       restore();

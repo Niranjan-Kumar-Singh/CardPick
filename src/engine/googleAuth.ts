@@ -181,15 +181,22 @@ export function hasRequiredDriveScope(
 
 function mapTokenCallbackError(resp: GoogleTokenResponse): GoogleAuthError {
   const errCode = String(resp.error ?? '').toLowerCase();
-  const desc = String(resp.error_description ?? '').toLowerCase();
-  if (errCode === 'access_denied' || desc.includes('access_denied')) {
+  const desc = String(resp.error_description ?? '').trim();
+  const descLower = desc.toLowerCase();
+  if (errCode === 'access_denied' || descLower.includes('access_denied')) {
     return new GoogleAuthError('ACCESS_DENIED', GOOGLE_AUTH_MESSAGES.accessDenied);
   }
-  if (errCode === 'interaction_required' || errCode === 'login_required') {
+  if (errCode === 'interaction_required' || errCode === 'login_required' || errCode === 'invalid_grant') {
     return new GoogleAuthError('TOKEN_EXPIRED', GOOGLE_AUTH_MESSAGES.tokenExpired);
   }
   if (errCode === 'popup_closed_by_user' || errCode === 'popup_closed') {
     return new GoogleAuthError('POPUP_CLOSED', GOOGLE_AUTH_MESSAGES.popupClosed);
+  }
+  if (desc) {
+    return new GoogleAuthError('UNKNOWN', `Google sign-in error (${errCode || 'failed'}): ${desc.slice(0, 140)}`);
+  }
+  if (errCode && errCode !== 'unknown') {
+    return new GoogleAuthError('UNKNOWN', `Google sign-in error: ${errCode}`);
   }
   return new GoogleAuthError('UNKNOWN', GOOGLE_AUTH_MESSAGES.unknown);
 }
@@ -275,6 +282,33 @@ export function hasNativeGoogleAuthBridge(): boolean {
   );
 }
 
+export const ANDROID_CLIENT_ID_STORAGE_KEY = 'cardpick.android-oauth-client-id.v1';
+
+export function saveAndroidGoogleClientId(rawClientId: string): string {
+  const clean = rawClientId.trim();
+  if (typeof window !== 'undefined') {
+    try {
+      (
+        window as unknown as {
+          CardPickNative?: { setAndroidGoogleClientId?: (id: string) => void };
+        }
+      ).CardPickNative?.setAndroidGoogleClientId?.(clean);
+    } catch {
+      // Ignore bridge write errors
+    }
+    try {
+      if (clean) {
+        window.localStorage.setItem(ANDROID_CLIENT_ID_STORAGE_KEY, clean);
+      } else {
+        window.localStorage.removeItem(ANDROID_CLIENT_ID_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return clean;
+}
+
 export function getEffectiveAndroidGoogleClientId(): string {
   try {
     const fromNative =
@@ -288,6 +322,15 @@ export function getEffectiveAndroidGoogleClientId(): string {
     if (fromNative) return fromNative;
   } catch {
     // Ignore bridge read errors
+  }
+  try {
+    const fromStorage =
+      typeof window !== 'undefined'
+        ? window.localStorage.getItem(ANDROID_CLIENT_ID_STORAGE_KEY)?.trim() ?? ''
+        : '';
+    if (fromStorage) return fromStorage;
+  } catch {
+    // Ignore storage read errors
   }
   try {
     return String(import.meta.env.VITE_GOOGLE_ANDROID_CLIENT_ID ?? '').trim();
@@ -408,7 +451,7 @@ export function refreshNativeGoogleToken(): Promise<MemoryAuthSession> {
 export function canUseGoogleSignInInCurrentEnv(): boolean {
   if (!isRegisteredGoogleOrigin()) return false;
   if (isEmbeddedWebView()) {
-    return hasNativeGoogleAuthBridge() && Boolean(getEffectiveAndroidGoogleClientId());
+    return hasNativeGoogleAuthBridge();
   }
   return true;
 }
@@ -427,11 +470,17 @@ export async function requestGoogleAccessToken(options: {
   // Native Android PKCE Google Sign-In path (opens system Chrome, avoiding WebView disallowed_useragent)
   if (isEmbeddedWebView()) {
     if (!hasNativeGoogleAuthBridge()) {
-      throw new GoogleAuthError('DISALLOWED_ORIGIN', GOOGLE_AUTH_MESSAGES.embeddedWebView);
+      throw new GoogleAuthError(
+        'DISALLOWED_ORIGIN',
+        'Update CardPick.apk to v1.3.3 to enable direct Google Sign-In inside the app.'
+      );
     }
-    const androidClientId = getEffectiveAndroidGoogleClientId();
+    const androidClientId = (options.clientId ?? getEffectiveAndroidGoogleClientId()).trim();
     if (!androidClientId) {
-      throw new GoogleAuthError('NOT_CONFIGURED', GOOGLE_AUTH_MESSAGES.embeddedWebView);
+      throw new GoogleAuthError(
+        'NOT_CONFIGURED',
+        'Paste your Android OAuth Client ID in Settings and tap Save first.'
+      );
     }
     if (options.silent) {
       if (hasNativeRefreshToken()) {

@@ -557,7 +557,7 @@ public class SmsBridge {
     @JavascriptInterface
     public void setAndroidGoogleClientId(String clientId) {
         String clean = clientId == null ? "" : clientId.trim();
-        prefs().edit().putString(KEY_ANDROID_CLIENT_ID, clean).apply();
+        prefs().edit().putString(KEY_ANDROID_CLIENT_ID, clean).commit();
     }
 
     /**
@@ -591,7 +591,7 @@ public class SmsBridge {
                 .putString(KEY_OAUTH_STATE, state)
                 .putString(KEY_OAUTH_CLIENT, clientId)
                 .putString(KEY_ANDROID_CLIENT_ID, clientId)
-                .apply();
+                .commit();
 
             String authUrl = "https://accounts.google.com/o/oauth2/v2/auth"
                 + "?client_id=" + URLEncoder.encode(clientId, "UTF-8")
@@ -669,7 +669,15 @@ public class SmsBridge {
                     }
                     authCallback.onAuthResult(tok.toString());
                 } else {
-                    deliverAuthError("token_exchange_failed");
+                    try {
+                        JSONObject errObj = new JSONObject(sb.toString());
+                        deliverAuthErrorDetail(
+                            errObj.optString("error", "token_exchange_failed"),
+                            errObj.optString("error_description", "HTTP " + status)
+                        );
+                    } catch (Exception parseEx) {
+                        deliverAuthErrorDetail("token_exchange_failed", "HTTP " + status);
+                    }
                 }
             } catch (Exception e) {
                 deliverAuthError("network_error");
@@ -680,9 +688,16 @@ public class SmsBridge {
     }
 
     private void deliverAuthError(String code) {
+        deliverAuthErrorDetail(code, "");
+    }
+
+    private void deliverAuthErrorDetail(String code, String description) {
         try {
             JSONObject obj = new JSONObject();
             obj.put("error", code);
+            if (description != null && !description.isEmpty()) {
+                obj.put("error_description", description);
+            }
             authCallback.onAuthResult(obj.toString());
         } catch (Exception ignored) {
             // Ignore

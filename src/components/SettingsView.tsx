@@ -37,6 +37,7 @@ import {
   hasNativeGoogleAuthBridge,
   isEmbeddedWebView,
   isRegisteredGoogleOrigin,
+  saveAndroidGoogleClientId,
 } from '../engine/googleAuth';
 import { shouldShowPersistentStorageWarning } from '../engine/round7';
 import { toTitleLabel } from '../engine/search';
@@ -196,11 +197,15 @@ export function SettingsView({
   const originSupported = isRegisteredGoogleOrigin();
   const inWebView = isEmbeddedWebView();
   const nativeAuthSupported = hasNativeGoogleAuthBridge();
+  const [savedAndroidClientId, setSavedAndroidClientId] = useState(() =>
+    getEffectiveAndroidGoogleClientId()
+  );
   const [androidClientIdInput, setAndroidClientIdInput] = useState(() =>
     getEffectiveAndroidGoogleClientId()
   );
+  const [editNativeClientOpen, setEditNativeClientOpen] = useState(false);
   const [appBackupMsg, setAppBackupMsg] = useState<string | null>(null);
-  const nativeAuthReady = nativeAuthSupported && Boolean(androidClientIdInput.trim());
+  const nativeAuthReady = nativeAuthSupported && Boolean(savedAndroidClientId.trim());
   const syncMeta = state.sync;
   const suggestionsState = state.suggestions ?? getDefaultSuggestionsState();
   const suggestFormConfigured = Boolean(getSuggestFormConfig());
@@ -580,11 +585,19 @@ export function SettingsView({
                             disabled={!androidClientIdInput.trim()}
                             onClick={() => {
                               const cleaned = androidClientIdInput.trim();
-                              window.CardPickNative?.setAndroidGoogleClientId?.(cleaned);
+                              if (cleaned.startsWith('GOCSPX-')) {
+                                setAppBackupMsg('That looks like a Client Secret. Paste the Client ID ending in .apps.googleusercontent.com.');
+                                return;
+                              }
+                              if (!cleaned.endsWith('.apps.googleusercontent.com')) {
+                                setAppBackupMsg('Client ID should end with .apps.googleusercontent.com');
+                                return;
+                              }
+                              saveAndroidGoogleClientId(cleaned);
+                              setSavedAndroidClientId(cleaned);
                               setAndroidClientIdInput(cleaned);
-                              setAppBackupMsg(
-                                cleaned ? 'Android Google Sign-In enabled!' : 'Cleared Client ID.'
-                              );
+                              setEditNativeClientOpen(false);
+                              setAppBackupMsg('Android Google Sign-In enabled! Tap Sign in with Google.');
                             }}
                           >
                             Save
@@ -648,6 +661,53 @@ export function SettingsView({
                     Keeps an encrypted copy in your own private Drive space.
                   </p>
                   <GoogleSignInButton onClick={onStartGoogleSignIn} busy={syncBusy} />
+                  {inWebView && nativeAuthSupported && (
+                    <div class="form-stack" style={{ gap: '6px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span class="field-helper" style={{ margin: 0, fontSize: '0.72rem' }}>
+                          Android ID: <code>{savedAndroidClientId.slice(0, 12)}…googleusercontent.com</code>
+                        </span>
+                        <button
+                          type="button"
+                          class="text-btn"
+                          style={{ padding: 0, minHeight: '28px', fontSize: '0.75rem' }}
+                          onClick={() => setEditNativeClientOpen((v) => !v)}
+                        >
+                          {editNativeClientOpen ? 'Hide' : 'Change ID'}
+                        </button>
+                      </div>
+                      {editNativeClientOpen && (
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <input
+                            type="text"
+                            class="text-input"
+                            placeholder="123456-abc.apps.googleusercontent.com"
+                            aria-label="Edit Android OAuth Client ID"
+                            value={androidClientIdInput}
+                            onInput={(e) => setAndroidClientIdInput(e.currentTarget.value)}
+                          />
+                          <button
+                            type="button"
+                            class="btn btn--surface btn--compact"
+                            onClick={() => {
+                              const cleaned = saveAndroidGoogleClientId(androidClientIdInput);
+                              setSavedAndroidClientId(cleaned);
+                              setAndroidClientIdInput(cleaned);
+                              setEditNativeClientOpen(false);
+                              setAppBackupMsg(cleaned ? 'Updated Android Client ID.' : 'Cleared Client ID.');
+                            }}
+                          >
+                            Save
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {appBackupMsg && (
+                    <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+                      {appBackupMsg}
+                    </p>
+                  )}
                   {syncError && (
                     <div class="callout callout--warn delete-confirm-box" role="alert">
                       <span>{syncError}</span>
