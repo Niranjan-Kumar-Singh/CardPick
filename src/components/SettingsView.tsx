@@ -224,6 +224,9 @@ export function SettingsView({
   const [updateState, setUpdateState] = useState<UpdateCheckResult | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateApplying, setUpdateApplying] = useState(false);
+  const [helpGuideOpen, setHelpGuideOpen] = useState(false);
+  const nativeApkVersion =
+    typeof window !== 'undefined' ? window.CardPickNative?.getAppVersion?.() : undefined;
 
   const [pinInput, setPinInput] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
@@ -1127,7 +1130,10 @@ export function SettingsView({
                   <span>
                     {updateChecking ? 'Checking for updates...' : 'Check for update'}
                     <span class="field-helper" style={{ display: 'block', margin: 0 }}>
-                      Build: {getCurrentAppBuildId()}
+                      Web build: {getCurrentAppBuildId()}
+                      {inWebView
+                        ? ` · APK: ${nativeApkVersion ? `v${nativeApkVersion}` : 'older (update APK)'}`
+                        : ' · Chrome PWA'}
                     </span>
                   </span>
                 </span>
@@ -1256,6 +1262,70 @@ export function SettingsView({
                 {diagStatus}
               </p>
             )}
+
+            {/* Setup & Help Guide for New Users */}
+            <div class="security-card" style={{ gap: '8px' }}>
+              <button
+                type="button"
+                class="list-row list-row--static"
+                style={{ padding: 0, border: 0, background: 'transparent', cursor: 'pointer', width: '100%' }}
+                aria-expanded={helpGuideOpen}
+                onClick={() => setHelpGuideOpen((v) => !v)}
+              >
+                <strong>Setup &amp; Help guide</strong>
+                <ChevronRightIcon
+                  size={17}
+                  class={`settings-accordion__chev ${helpGuideOpen ? 'is-open' : ''}`}
+                />
+              </button>
+              {helpGuideOpen && (
+                <div class="form-stack" style={{ fontSize: '0.8125rem', gap: '10px' }}>
+                  <div>
+                    <strong>1. Chrome PWA vs Android APK</strong>
+                    <p class="field-helper" style={{ margin: '2px 0 0' }}>
+                      The <strong>Chrome PWA</strong> gives Google Drive sync with zero install warnings.
+                      The <strong>Android APK</strong> adds automatic SMS &amp; bank notification logging
+                      plus local app-folder backups in <code>Documents/CardPick</code> and{' '}
+                      <code>Android/data/app.cardpick.android/files/CardPick</code>.
+                    </p>
+                  </div>
+                  <div>
+                    <strong>2. Allowing SMS / Notification access (Android 13–15)</strong>
+                    <p class="field-helper" style={{ margin: '2px 0 0' }}>
+                      If Android says <em>&ldquo;App was denied access to SMS&rdquo;</em>, open phone{' '}
+                      <strong>Settings &rarr; Apps &rarr; CardPick &rarr; &#8942; (top right) &rarr; Allow restricted settings</strong>,
+                      then allow SMS and enable <strong>CardPick Bank Alert Reader</strong> inside
+                      My cards &rarr; Import SMS.
+                    </p>
+                  </div>
+                  <div>
+                    <strong>3. Google Drive sync (APK one-time setup)</strong>
+                    <p class="field-helper" style={{ margin: '2px 0 0' }}>
+                      On the APK, paste your Android OAuth Client ID (package{' '}
+                      <code>app.cardpick.android</code>) in <strong>Backup and sync</strong>, tap{' '}
+                      <strong>Save</strong>, and sign in once. CardPick stores your refresh token in
+                      encrypted Android Keystore and syncs automatically thereafter.
+                    </p>
+                  </div>
+                  <div>
+                    <strong>4. Gemini AI Assistant (optional)</strong>
+                    <p class="field-helper" style={{ margin: '2px 0 0' }}>
+                      Your Jio Gemini app plan does not cover website API calls. Create a free API key at{' '}
+                      <strong>aistudio.google.com/apikey</strong> and paste it below. If live web search
+                      hits free-tier quota, CardPick automatically falls back to its built-in reward engine.
+                    </p>
+                  </div>
+                  <div>
+                    <strong>5. How updates work</strong>
+                    <p class="field-helper" style={{ margin: '2px 0 0' }}>
+                      Screens, card rules, and fixes update <strong>automatically</strong> via the web
+                      build above. Native Android features (SMS reader, notifications, OAuth) require
+                      installing the latest <code>CardPick.apk</code> file.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Unmatched searches */}
             <div class="security-card">

@@ -21,6 +21,7 @@ import { BottomSheet } from './BottomSheet';
 
 interface CardPickNativeBridge {
   isAvailable?: () => boolean;
+  getAppVersion?: () => string;
   hasSmsPermission?: () => boolean;
   requestSmsPermission?: () => void;
   scanPastSms?: (limit: number) => string;

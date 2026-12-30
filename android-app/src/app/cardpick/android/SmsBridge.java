@@ -82,6 +82,17 @@ public class SmsBridge {
     }
 
     @JavascriptInterface
+    public String getAppVersion() {
+        try {
+            return activity.getPackageManager()
+                .getPackageInfo(activity.getPackageName(), 0)
+                .versionName;
+        } catch (Exception e) {
+            return "unknown";
+        }
+    }
+
+    @JavascriptInterface
     public boolean supportsNativeGoogleAuth() {
         return true;
     }
