@@ -38,6 +38,11 @@ interface CardPickNativeBridge {
   hasNotificationPermission?: () => boolean;
   requestNotificationPermission?: () => void;
   showNotification?: (title: string, body: string) => boolean;
+  hasNativeRefreshToken?: () => boolean;
+  refreshNativeGoogleToken?: () => string;
+  clearNativeGoogleSession?: () => void;
+  hasNotificationListenerAccess?: () => boolean;
+  openNotificationListenerSettings?: () => void;
 }
 
 declare global {
@@ -328,14 +333,27 @@ export function SmsImportSheet({
 
         {nativeBridge && (
           <div class="form-section-card">
-            <h3 class="form-section-title">Android Companion Mode (Direct SMS Access)</h3>
+            <h3 class="form-section-title">Android Companion Mode (Auto-Read SMS &amp; Notifications)</h3>
             <p class="field-helper" style={{ margin: 0 }}>
-              Scan your real Android inbox (works with Google Messages). Filtered 100% locally on
-              your phone — OTPs and promos are skipped automatically.
+              Automatically detects bank card spends from <strong>SMS &amp; bank app notifications</strong>{' '}
+              (Google Messages, HDFC, ICICI, Axis, IDFC, SBI). Filtered 100% locally — OTPs and promos are skipped.
             </p>
-            <button type="button" class="btn btn--primary" onClick={handleNativeInboxScan}>
-              Scan phone SMS inbox
-            </button>
+            <div class="sync-actions-grid">
+              <button type="button" class="btn btn--primary btn--compact" onClick={handleNativeInboxScan}>
+                Scan phone SMS inbox
+              </button>
+              {nativeBridge.openNotificationListenerSettings && (
+                <button
+                  type="button"
+                  class="btn btn--surface btn--compact"
+                  onClick={() => nativeBridge.openNotificationListenerSettings?.()}
+                >
+                  {nativeBridge.hasNotificationListenerAccess?.()
+                    ? 'Notification reader: On'
+                    : 'Enable notification reading'}
+                </button>
+              )}
+            </div>
           </div>
         )}
 

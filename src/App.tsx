@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   archiveEndedCycles,
+  buildSmsFingerprint,
   deduplicateSmsTransactions,
 } from './engine/analytics';
+import { buildSmsImportPreview } from './engine/smsBatch';
+import { computeTransactionRewardEstimates } from './engine/ledger';
 import { AddCardSheet } from './components/AddCardSheet';
 import { BrowseView } from './components/BrowseView';
 import { CardDetailView } from './components/CardDetailView';
@@ -85,9 +88,11 @@ import {
   getGoogleClientId,
   getInMemoryAuthSession,
   GOOGLE_AUTH_MESSAGES,
+  hasNativeRefreshToken,
   isEmbeddedWebView,
   isGoogleTestingMode,
   isRegisteredGoogleOrigin,
+  refreshNativeGoogleToken,
   requestGoogleAccessToken,
   revokeGoogleToken,
   shouldAutoAttemptSync,
@@ -672,9 +677,9 @@ export function App() {
           shouldAutoAttemptSync({
             syncEnabled: Boolean(stateRef.current?.sync?.enabled),
             isOnline: typeof navigator === 'undefined' || navigator.onLine !== false,
-            hasInMemoryToken: Boolean(getInMemoryAuthSession()),
+            hasInMemoryToken: Boolean(getInMemoryAuthSession()) || hasNativeRefreshToken(),
             isRegisteredOrigin: isRegisteredGoogleOrigin(),
-            hasClientId: Boolean(getGoogleClientId()),
+            hasClientId: Boolean(getGoogleClientId()) || hasNativeRefreshToken(),
           }) &&
           Date.now() - lastPullAttemptRef.current > 15_000
         ) {
@@ -873,7 +878,7 @@ export function App() {
       setSyncStatus('offline');
       return;
     }
-    if (!getInMemoryAuthSession()) {
+    if (!getInMemoryAuthSession() && !hasNativeRefreshToken()) {
       setSyncStatus('idle');
       return;
     }
@@ -892,7 +897,7 @@ export function App() {
     if (syncInFlightRef.current) return;
     const curState = stateRef.current;
     if (!curState?.sync?.enabled) return;
-    if (!isRegisteredGoogleOrigin() || !getGoogleClientId()) return;
+    if (!isRegisteredGoogleOrigin() || (!getGoogleClientId() && !hasNativeRefreshToken())) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setSyncStatus('offline');
       return;
@@ -909,30 +914,41 @@ export function App() {
       let session = getInMemoryAuthSession();
       if (!session) {
         if (!options.interactive) {
-          // Never open Google's sign-in popup automatically.
-          setSyncStatus('idle');
-          setSyncError(null);
-          return;
-        }
-        try {
-          session = await requestGoogleAccessToken({ silent: false });
-        } catch (authErr) {
-          const mapped = mapSyncErrorMessage(authErr);
-          if (mapped.kind === 'offline') {
-            setSyncStatus('offline');
-            setSyncError(mapped.message);
-          } else if (mapped.kind === 'insufficient_scope') {
-            setSyncStatus('error');
-            setSyncError(mapped.message);
-          } else if (mapped.kind === 'needs_signin') {
-            setSyncStatus('needs_signin');
-            setSyncError(options.interactive ? mapped.message : null);
+          if (hasNativeRefreshToken()) {
+            try {
+              session = await refreshNativeGoogleToken();
+            } catch {
+              setSyncStatus('idle');
+              setSyncError(null);
+              return;
+            }
           } else {
-            recordDiagnosticError('AUTH_REFRESH', mapped.message);
-            setSyncStatus('needs_signin');
-            setSyncError(options.interactive ? mapped.message : null);
+            // Never open Google's sign-in popup automatically on web.
+            setSyncStatus('idle');
+            setSyncError(null);
+            return;
           }
-          return;
+        } else {
+          try {
+            session = await requestGoogleAccessToken({ silent: false });
+          } catch (authErr) {
+            const mapped = mapSyncErrorMessage(authErr);
+            if (mapped.kind === 'offline') {
+              setSyncStatus('offline');
+              setSyncError(mapped.message);
+            } else if (mapped.kind === 'insufficient_scope') {
+              setSyncStatus('error');
+              setSyncError(mapped.message);
+            } else if (mapped.kind === 'needs_signin') {
+              setSyncStatus('needs_signin');
+              setSyncError(options.interactive ? mapped.message : null);
+            } else {
+              recordDiagnosticError('AUTH_REFRESH', mapped.message);
+              setSyncStatus('needs_signin');
+              setSyncError(options.interactive ? mapped.message : null);
+            }
+            return;
+          }
         }
       }
 
@@ -1201,6 +1217,113 @@ export function App() {
     () => (data ? buildSearchIndex(data, searchData) : null),
     [data, searchData]
   );
+
+  // Automatically ingest buffered SMS & bank push-notification alerts inside the Android APK
+  useEffect(() => {
+    if (!data || !enabledCardIds || demoMode) return;
+    const drainPending = () => {
+      const bridge =
+        typeof window !== 'undefined' ? window.CardPickNative : undefined;
+      if (!bridge?.consumePendingSms) return;
+      try {
+        const raw = bridge.consumePendingSms();
+        if (!raw || raw === '[]') return;
+        const parsed = JSON.parse(raw) as Array<{ body?: string; dateMs?: number }>;
+        const records = parsed
+          .filter((r) => typeof r.body === 'string' && r.body.trim().length > 0)
+          .map((r) => {
+            let dateYmd: string | undefined;
+            if (typeof r.dateMs === 'number' && Number.isFinite(r.dateMs) && r.dateMs > 0) {
+              const ist = new Date(r.dateMs + 5.5 * 3600 * 1000);
+              dateYmd = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
+            }
+            return { body: r.body!, dateYmd, dateMs: typeof r.dateMs === 'number' ? r.dateMs : undefined };
+          });
+        if (records.length === 0) return;
+        const preview = buildSmsImportPreview({
+          records,
+          userCards: userCardsRef.current.filter((c) => !c.archivedAt),
+          existingTransactions: transactionsRef.current,
+          categories: data.categories,
+          searchIndex,
+          customAliases: stateRef.current?.customAliases,
+        });
+        const autoCandidates = preview.candidates.filter(
+          (c) => !c.isDuplicate && Boolean(c.matchedCardId)
+        );
+        if (autoCandidates.length === 0) return;
+
+        const now = Date.now();
+        const newTxs: Transaction[] = autoCandidates.map((c, idx) => {
+          const cardId = c.matchedCardId!;
+          const est = computeTransactionRewardEstimates({
+            runtimeData: data,
+            enabledCardIds,
+            userCards: userCardsRef.current,
+            existingTransactions: transactionsRef.current,
+            capAdjustments: capAdjustmentsRef.current,
+            cardId,
+            type: c.type,
+            amountPaise: c.amountPaise,
+            dateYmd: c.dateYmd,
+            merchant: c.merchant,
+            categoryId: c.categoryId,
+            channel: c.channel,
+          });
+          return {
+            id: `tx_auto_${now.toString(36)}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+            cardId,
+            type: c.type,
+            amount: c.amountPaise,
+            date: c.dateYmd,
+            merchant: c.merchant,
+            categoryId: c.categoryId,
+            note: 'Imported from SMS',
+            channel: c.channel,
+            rewardEstimate: est.rewardEstimate,
+            bestCardId: est.bestCardId,
+            bestReward: est.bestReward,
+            source: 'sms',
+            txTime: c.txTime,
+            smsFingerprint: buildSmsFingerprint({
+              cardId,
+              type: c.type,
+              amountPaise: c.amountPaise,
+              dateYmd: c.dateYmd,
+              txTime: c.txTime,
+              merchant: c.merchant,
+            }),
+            createdAt: now + idx,
+            updatedAt: now + idx,
+          };
+        });
+
+        const deduped = deduplicateSmsTransactions(
+          [...transactionsRef.current, ...newTxs],
+          stateRef.current?.dismissedDuplicatePairs ?? []
+        );
+        const keptIds = new Set(deduped.cleaned.map((t) => t.id));
+        const keptNew = newTxs.filter((t) => keptIds.has(t.id));
+        if (keptNew.length === 0) return;
+
+        transactionsRef.current = deduped.cleaned;
+        setTransactions(deduped.cleaned);
+        for (const t of keptNew) {
+          void putTransaction(t);
+        }
+        scheduleDebouncedSyncPush();
+      } catch {
+        // Ignore malformed native queue JSON safely
+      }
+    };
+
+    drainPending();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') drainPending();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [data, enabledCardIds, demoMode, searchIndex]);
 
   const mergedMerchants = useMemo(
     () => (searchIndex ? getMergedMerchants(searchIndex) : data?.merchants ?? []),

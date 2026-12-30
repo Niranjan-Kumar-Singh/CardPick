@@ -16,9 +16,12 @@ import {
   GOOGLE_AUTH_MESSAGES,
   GOOGLE_SCOPES,
   GoogleAuthError,
+  hasNativeRefreshToken,
   hasRequiredDriveScope,
   isEmbeddedWebView,
+  refreshNativeGoogleToken,
   requestGoogleAccessToken,
+  revokeGoogleToken,
   type GoogleAccountsOauth2,
   type GoogleTokenResponse,
 } from './googleAuth';
@@ -262,6 +265,55 @@ describe('Part C: Google Sign-In Robustness & Friendly Errors', () => {
         code: 'DISALLOWED_ORIGIN',
         message: GOOGLE_AUTH_MESSAGES.embeddedWebView,
       });
+    } finally {
+      restore();
+    }
+  });
+
+  it('silently refreshes access token via native Android bridge and wipes refresh token on sign-out', async () => {
+    const clearSpy = vi.fn();
+    let hasRefresh = true;
+    const restore = installMockBrowser(
+      makeOauthMock(() => {}),
+      'https://personalcardpick.vercel.app'
+    );
+    const w = (globalThis as unknown as {
+      window: {
+        CardPickNative?: Record<string, unknown>;
+        __onCardPickNativeAuth?: (json: string) => void;
+      };
+    }).window;
+    w.CardPickNative = {
+      isAvailable: () => true,
+      supportsNativeGoogleAuth: () => true,
+      getAndroidGoogleClientId: () => 'android-client-id.apps.googleusercontent.com',
+      startNativeGoogleSignIn: () => 'OK',
+      hasNativeRefreshToken: () => hasRefresh,
+      refreshNativeGoogleToken: () => {
+        setTimeout(() => {
+          w.__onCardPickNativeAuth?.(
+            JSON.stringify({
+              access_token: 'fresh_tok_456',
+              expires_in: 3600,
+              scope: GOOGLE_SCOPES,
+            })
+          );
+        }, 5);
+        return 'OK';
+      },
+      clearNativeGoogleSession: () => {
+        hasRefresh = false;
+        clearSpy();
+      },
+    };
+    try {
+      expect(hasNativeRefreshToken()).toBe(true);
+      const session = await refreshNativeGoogleToken();
+      expect(session.accessToken).toBe('fresh_tok_456');
+      expect(getInMemoryAuthSession()?.accessToken).toBe('fresh_tok_456');
+      await revokeGoogleToken(session.accessToken);
+      expect(clearSpy).toHaveBeenCalledTimes(1);
+      expect(hasNativeRefreshToken()).toBe(false);
     } finally {
       restore();
     }

@@ -13,6 +13,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.Settings;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import java.io.BufferedReader;
@@ -25,8 +28,13 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -44,6 +52,9 @@ public class SmsBridge {
     private static final String KEY_PKCE_VERIFIER = "oauth_pkce_verifier";
     private static final String KEY_OAUTH_STATE = "oauth_state";
     private static final String KEY_OAUTH_CLIENT = "oauth_client_id";
+    private static final String KEY_ENC_REFRESH = "oauth_enc_refresh_token";
+    private static final String KEY_ENC_REFRESH_IV = "oauth_enc_refresh_iv";
+    private static final String KEYSTORE_ALIAS = "cardpick_oauth_refresh_key";
     private static final String REDIRECT_URI = "app.cardpick.android:/oauth2redirect";
     private static final String OAUTH_SCOPES = "openid email https://www.googleapis.com/auth/drive.appdata";
 
@@ -88,6 +99,161 @@ public class SmsBridge {
     @JavascriptInterface
     public boolean showNotification(String title, String body) {
         return NotificationHelper.show(activity, title, body);
+    }
+
+    @JavascriptInterface
+    public boolean hasNotificationListenerAccess() {
+        try {
+            String flat = Settings.Secure.getString(
+                activity.getContentResolver(),
+                "enabled_notification_listeners"
+            );
+            return flat != null && flat.contains(activity.getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public void openNotificationListenerSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(intent);
+        } catch (Exception ignored) {
+            // Ignore missing settings activity
+        }
+    }
+
+    private SecretKey getOrCreateKeystoreKey() throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (ks.containsAlias(KEYSTORE_ALIAS)) {
+            KeyStore.SecretKeyEntry entry = (KeyStore.SecretKeyEntry) ks.getEntry(KEYSTORE_ALIAS, null);
+            if (entry != null) return entry.getSecretKey();
+        }
+        KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        kg.init(
+            new KeyGenParameterSpec.Builder(
+                KEYSTORE_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        );
+        return kg.generateKey();
+    }
+
+    private void storeRefreshTokenSecure(String refreshToken) {
+        if (refreshToken == null || refreshToken.trim().isEmpty()) return;
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKeystoreKey());
+            byte[] iv = cipher.getIV();
+            byte[] encrypted = cipher.doFinal(refreshToken.trim().getBytes(StandardCharsets.UTF_8));
+            prefs().edit()
+                .putString(KEY_ENC_REFRESH, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString(KEY_ENC_REFRESH_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                .apply();
+        } catch (Exception ignored) {
+            // Never fall back to plaintext storage
+        }
+    }
+
+    private String loadRefreshTokenSecure() {
+        try {
+            String encB64 = prefs().getString(KEY_ENC_REFRESH, "");
+            String ivB64 = prefs().getString(KEY_ENC_REFRESH_IV, "");
+            if (encB64 == null || encB64.isEmpty() || ivB64 == null || ivB64.isEmpty()) {
+                return null;
+            }
+            byte[] enc = Base64.decode(encB64, Base64.NO_WRAP);
+            byte[] iv = Base64.decode(ivB64, Base64.NO_WRAP);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKeystoreKey(), new GCMParameterSpec(128, iv));
+            return new String(cipher.doFinal(enc), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @JavascriptInterface
+    public boolean hasNativeRefreshToken() {
+        String enc = prefs().getString(KEY_ENC_REFRESH, "");
+        return enc != null && !enc.isEmpty();
+    }
+
+    @JavascriptInterface
+    public void clearNativeGoogleSession() {
+        prefs().edit()
+            .remove(KEY_ENC_REFRESH)
+            .remove(KEY_ENC_REFRESH_IV)
+            .remove(KEY_PKCE_VERIFIER)
+            .remove(KEY_OAUTH_STATE)
+            .apply();
+    }
+
+    /**
+     * Silently exchanges the AndroidKeyStore-encrypted refresh token for a fresh 1-hour
+     * access token in the background with ZERO popups and ZERO user interaction.
+     */
+    @JavascriptInterface
+    public String refreshNativeGoogleToken() {
+        String refreshToken = loadRefreshTokenSecure();
+        String clientId = prefs().getString(KEY_ANDROID_CLIENT_ID, "").trim();
+        if (refreshToken == null || refreshToken.isEmpty() || clientId.isEmpty()) {
+            return "ERR:no_refresh_token";
+        }
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String form = "grant_type=refresh_token"
+                    + "&refresh_token=" + URLEncoder.encode(refreshToken, "UTF-8")
+                    + "&client_id=" + URLEncoder.encode(clientId, "UTF-8");
+
+                conn = (HttpURLConnection) new URL("https://oauth2.googleapis.com/token").openConnection();
+                conn.setRequestMethod("POST");
+                conn.setDoOutput(true);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(15000);
+                conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(form.getBytes(StandardCharsets.UTF_8));
+                }
+
+                int status = conn.getResponseCode();
+                InputStream is = status >= 200 && status < 300 ? conn.getInputStream() : conn.getErrorStream();
+                BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+
+                if (status >= 200 && status < 300) {
+                    JSONObject tok = new JSONObject(sb.toString());
+                    if (tok.has("refresh_token")) {
+                        storeRefreshTokenSecure(tok.optString("refresh_token"));
+                        tok.remove("refresh_token");
+                    }
+                    if (authCallback != null) authCallback.onAuthResult(tok.toString());
+                } else {
+                    String rawErr = sb.toString();
+                    if (rawErr.contains("invalid_grant")) {
+                        clearNativeGoogleSession();
+                        deliverAuthError("invalid_grant");
+                    } else {
+                        deliverAuthError("refresh_failed");
+                    }
+                }
+            } catch (Exception e) {
+                deliverAuthError("network_error");
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
+        return "OK";
     }
 
     @JavascriptInterface
@@ -380,11 +546,12 @@ public class SmsBridge {
                 + "?client_id=" + URLEncoder.encode(clientId, "UTF-8")
                 + "&redirect_uri=" + URLEncoder.encode(REDIRECT_URI, "UTF-8")
                 + "&response_type=code"
+                + "&access_type=offline"
                 + "&scope=" + URLEncoder.encode(OAUTH_SCOPES, "UTF-8")
                 + "&code_challenge=" + URLEncoder.encode(challenge, "UTF-8")
                 + "&code_challenge_method=S256"
                 + "&state=" + URLEncoder.encode(state, "UTF-8")
-                + "&prompt=select_account";
+                + "&prompt=consent%20select_account";
 
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl));
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -443,7 +610,13 @@ public class SmsBridge {
                 br.close();
 
                 if (status >= 200 && status < 300) {
-                    authCallback.onAuthResult(sb.toString());
+                    JSONObject tok = new JSONObject(sb.toString());
+                    if (tok.has("refresh_token")) {
+                        storeRefreshTokenSecure(tok.optString("refresh_token"));
+                        // NEVER expose refresh_token to WebView / JavaScript
+                        tok.remove("refresh_token");
+                    }
+                    authCallback.onAuthResult(tok.toString());
                 } else {
                     deliverAuthError("token_exchange_failed");
                 }

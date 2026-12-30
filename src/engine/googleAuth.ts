@@ -296,6 +296,115 @@ export function getEffectiveAndroidGoogleClientId(): string {
   }
 }
 
+export function hasNativeRefreshToken(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return Boolean(
+      (
+        window as unknown as {
+          CardPickNative?: { hasNativeRefreshToken?: () => boolean };
+        }
+      ).CardPickNative?.hasNativeRefreshToken?.()
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function clearNativeGoogleSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    (
+      window as unknown as {
+        CardPickNative?: { clearNativeGoogleSession?: () => void };
+      }
+    ).CardPickNative?.clearNativeGoogleSession?.();
+  } catch {
+    // Ignore
+  }
+}
+
+function awaitNativeAuthCallback(
+  trigger: () => string,
+  timeoutMs: number
+): Promise<MemoryAuthSession> {
+  return new Promise<MemoryAuthSession>((resolve, reject) => {
+    let settled = false;
+    const win = window as unknown as { __onCardPickNativeAuth?: (json: string) => void };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      delete win.__onCardPickNativeAuth;
+      clearInMemoryAuthSession();
+      reject(
+        new GoogleAuthError('POPUP_CLOSED', 'Google sign-in timed out. Tap Sign in to try again.')
+      );
+    }, timeoutMs);
+    win.__onCardPickNativeAuth = (rawJson: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      delete win.__onCardPickNativeAuth;
+      try {
+        const resp = JSON.parse(rawJson) as GoogleTokenResponse;
+        if (resp.error || !resp.access_token) {
+          clearInMemoryAuthSession();
+          reject(
+            resp.error === 'invalid_grant'
+              ? new GoogleAuthError('TOKEN_EXPIRED', GOOGLE_AUTH_MESSAGES.tokenExpired)
+              : mapTokenCallbackError(resp)
+          );
+          return;
+        }
+        if (!hasRequiredDriveScope(resp)) {
+          clearInMemoryAuthSession();
+          reject(
+            new GoogleAuthError('INSUFFICIENT_SCOPE', GOOGLE_AUTH_MESSAGES.missingDriveScope)
+          );
+          return;
+        }
+        const expiresInSec = typeof resp.expires_in === 'number' ? resp.expires_in : 3500;
+        const session: MemoryAuthSession = {
+          accessToken: resp.access_token,
+          expiresAt: Date.now() + expiresInSec * 1000,
+          scope: resp.scope,
+        };
+        inMemorySession = session;
+        resolve(session);
+      } catch {
+        clearInMemoryAuthSession();
+        reject(new GoogleAuthError('UNKNOWN', GOOGLE_AUTH_MESSAGES.unknown));
+      }
+    };
+    const startRes = trigger();
+    if (startRes !== 'OK') {
+      settled = true;
+      clearTimeout(timer);
+      delete win.__onCardPickNativeAuth;
+      reject(
+        new GoogleAuthError(
+          startRes === 'ERR:no_refresh_token' ? 'TOKEN_EXPIRED' : 'UNKNOWN',
+          startRes.startsWith('ERR:') ? startRes.slice(4) : GOOGLE_AUTH_MESSAGES.unknown
+        )
+      );
+    }
+  });
+}
+
+export function refreshNativeGoogleToken(): Promise<MemoryAuthSession> {
+  if (!hasNativeGoogleAuthBridge() || !hasNativeRefreshToken()) {
+    return Promise.reject(
+      new GoogleAuthError('TOKEN_EXPIRED', GOOGLE_AUTH_MESSAGES.tokenExpired)
+    );
+  }
+  const bridge = (
+    window as unknown as {
+      CardPickNative: { refreshNativeGoogleToken: () => string };
+    }
+  ).CardPickNative;
+  return awaitNativeAuthCallback(() => bridge.refreshNativeGoogleToken(), 20_000);
+}
+
 export function canUseGoogleSignInInCurrentEnv(): boolean {
   if (!isRegisteredGoogleOrigin()) return false;
   if (isEmbeddedWebView()) {
@@ -325,74 +434,17 @@ export async function requestGoogleAccessToken(options: {
       throw new GoogleAuthError('NOT_CONFIGURED', GOOGLE_AUTH_MESSAGES.embeddedWebView);
     }
     if (options.silent) {
+      if (hasNativeRefreshToken()) {
+        return refreshNativeGoogleToken();
+      }
       throw new GoogleAuthError('TOKEN_EXPIRED', GOOGLE_AUTH_MESSAGES.tokenExpired);
     }
     const bridge = (
       window as unknown as {
         CardPickNative: { startNativeGoogleSignIn: (id: string) => string };
-        __onCardPickNativeAuth?: (json: string) => void;
       }
     ).CardPickNative;
-    return new Promise<MemoryAuthSession>((resolve, reject) => {
-      let settled = false;
-      const win = window as unknown as { __onCardPickNativeAuth?: (json: string) => void };
-      const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        delete win.__onCardPickNativeAuth;
-        clearInMemoryAuthSession();
-        reject(
-          new GoogleAuthError(
-            'POPUP_CLOSED',
-            'Google sign-in timed out. Tap Sign in to try again.'
-          )
-        );
-      }, 120_000);
-      win.__onCardPickNativeAuth = (rawJson: string) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        delete win.__onCardPickNativeAuth;
-        try {
-          const resp = JSON.parse(rawJson) as GoogleTokenResponse;
-          if (resp.error || !resp.access_token) {
-            clearInMemoryAuthSession();
-            reject(mapTokenCallbackError(resp));
-            return;
-          }
-          if (!hasRequiredDriveScope(resp)) {
-            clearInMemoryAuthSession();
-            reject(
-              new GoogleAuthError('INSUFFICIENT_SCOPE', GOOGLE_AUTH_MESSAGES.missingDriveScope)
-            );
-            return;
-          }
-          const expiresInSec = typeof resp.expires_in === 'number' ? resp.expires_in : 3500;
-          const session: MemoryAuthSession = {
-            accessToken: resp.access_token,
-            expiresAt: Date.now() + expiresInSec * 1000,
-            scope: resp.scope,
-          };
-          inMemorySession = session;
-          resolve(session);
-        } catch {
-          clearInMemoryAuthSession();
-          reject(new GoogleAuthError('UNKNOWN', GOOGLE_AUTH_MESSAGES.unknown));
-        }
-      };
-      const startRes = bridge.startNativeGoogleSignIn(androidClientId);
-      if (startRes !== 'OK') {
-        settled = true;
-        clearTimeout(timer);
-        delete win.__onCardPickNativeAuth;
-        reject(
-          new GoogleAuthError(
-            'UNKNOWN',
-            startRes.startsWith('ERR:') ? startRes.slice(4) : GOOGLE_AUTH_MESSAGES.unknown
-          )
-        );
-      }
-    });
+    return awaitNativeAuthCallback(() => bridge.startNativeGoogleSignIn(androidClientId), 120_000);
   }
 
   const clientId = (options.clientId ?? getGoogleClientId()).trim();
@@ -489,6 +541,7 @@ export async function fetchGoogleUserEmail(accessToken: string): Promise<string 
 export async function revokeGoogleToken(token?: string): Promise<void> {
   const target = token ?? inMemorySession?.accessToken;
   clearInMemoryAuthSession();
+  clearNativeGoogleSession();
   if (!target || typeof window === 'undefined') return;
   try {
     const oauth2 = window.google?.accounts?.oauth2;
