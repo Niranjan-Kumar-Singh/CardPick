@@ -76,6 +76,21 @@ public class SmsBridge {
     }
 
     @JavascriptInterface
+    public boolean hasNotificationPermission() {
+        return NotificationHelper.hasPermission(activity);
+    }
+
+    @JavascriptInterface
+    public void requestNotificationPermission() {
+        NotificationHelper.requestPermission(activity);
+    }
+
+    @JavascriptInterface
+    public boolean showNotification(String title, String body) {
+        return NotificationHelper.show(activity, title, body);
+    }
+
+    @JavascriptInterface
     public boolean hasSmsPermission() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
         return activity.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED

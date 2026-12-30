@@ -226,7 +226,22 @@ input {
 .brand-bar__right {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 6px;
+}
+
+@media (max-width: 400px) {
+  .brand-bar {
+    gap: 6px;
+  }
+  .brand-bar__right {
+    gap: 4px;
+  }
+  .brand-bar__right .icon-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
 }
 
 .offline-pill {

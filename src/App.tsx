@@ -8,10 +8,13 @@ import { BrowseView } from './components/BrowseView';
 import { CardDetailView } from './components/CardDetailView';
 import { CardsView } from './components/CardsView';
 import { GeminiAssistantSheet } from './components/GeminiAssistantSheet';
+import { NotificationsSheet } from './components/NotificationsSheet';
+import { buildAppAlerts, maybeNotifyDailyAlerts } from './engine/notifications';
 import { HomeView } from './components/HomeView';
 import {
   AlertIcon,
   ArrowLeftIcon,
+  BellIcon,
   BrandLogo,
   CardsIcon,
   EyeOffIcon,
@@ -212,6 +215,7 @@ export function App() {
   const [logInitial, setLogInitial] = useState<LogTransactionInitial | null>(null);
   const [smsImportOpen, setSmsImportOpen] = useState(false);
   const [geminiOpen, setGeminiOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle'
   );
@@ -1049,6 +1053,33 @@ export function App() {
 
   const data = runtimeBundle?.runtimeData ?? null;
   const enabledCardIds = runtimeBundle?.enabledCardIds;
+
+  const possibleSmsDuplicates = useMemo(
+    () =>
+      deduplicateSmsTransactions(
+        activeTransactions,
+        state?.dismissedDuplicatePairs ?? []
+      ).possibleDuplicates,
+    [activeTransactions, state?.dismissedDuplicatePairs]
+  );
+
+  const appAlerts = useMemo(() => {
+    if (!data || demoMode) return [];
+    return buildAppAlerts({
+      runtimeData: data,
+      userCards: activeCards,
+      transactions: activeTransactions,
+      capAdjustments: activeCapAdj,
+      possibleDuplicatesCount: possibleSmsDuplicates.length,
+      lastBackupAt: state?.lastBackupAt,
+      todayYmd: getTodayYmdIST(),
+    });
+  }, [data, demoMode, activeCards, activeTransactions, activeCapAdj, possibleSmsDuplicates.length, state?.lastBackupAt]);
+
+  useEffect(() => {
+    if (appAlerts.length === 0 || demoMode) return;
+    void maybeNotifyDailyAlerts(appAlerts);
+  }, [appAlerts, demoMode]);
 
   const enabledCardsMap = useMemo(() => {
     const map: Record<string, boolean> = {};
@@ -2268,6 +2299,36 @@ export function App() {
                   <button
                     type="button"
                     class="icon-btn"
+                    style={{ position: 'relative' }}
+                    aria-label={
+                      appAlerts.length > 0
+                        ? `Notifications (${appAlerts.length})`
+                        : 'Notifications'
+                    }
+                    title="Notifications"
+                    onClick={() => setNotifOpen(true)}
+                  >
+                    <BellIcon size={18} />
+                    {appAlerts.some((a) => a.severity === 'high' || a.severity === 'medium') && (
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          position: 'absolute',
+                          top: '8px',
+                          right: '8px',
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '999px',
+                          background: appAlerts.some((a) => a.severity === 'high')
+                            ? '#F43F5E'
+                            : '#F59E0B',
+                        }}
+                      />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    class="icon-btn"
                     aria-label="Gemini AI assistant"
                     title="Gemini AI assistant"
                     onClick={() => setGeminiOpen(true)}
@@ -3111,6 +3172,19 @@ export function App() {
             }}
             onOpenSettings={() => pushRoute({ view: 'settings', overlay: null })}
             onClose={() => setGeminiOpen(false)}
+          />
+
+          <NotificationsSheet
+            open={notifOpen}
+            alerts={appAlerts}
+            onNavigate={(target) => {
+              if (target.view === 'card-detail') {
+                openOverlay('card-detail', target.cardId);
+              } else {
+                pushRoute({ view: target.view, overlay: null });
+              }
+            }}
+            onClose={() => setNotifOpen(false)}
           />
 
           <LogTransactionSheet

@@ -79,6 +79,11 @@ public class SmsReceiver extends BroadcastReceiver {
                 arr.remove(0);
             }
             prefs.edit().putString(KEY_PENDING, arr.toString()).apply();
+            NotificationHelper.show(
+                context,
+                "Card spend detected",
+                "Tap CardPick to review and log your new bank SMS alert."
+            );
         } catch (Exception ignored) {
             // Never crash broadcast receiver
         }

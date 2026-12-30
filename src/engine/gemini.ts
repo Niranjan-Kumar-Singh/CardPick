@@ -391,6 +391,10 @@ async function runGroundedWebSearch(input: {
   model: string;
   userCards: UserCard[];
   todayYmd: string;
+  runtimeData?: CardsData;
+  enabledCardIds?: Set<string>;
+  transactions?: Transaction[];
+  capAdjustments?: CapAdjustmentEntry[];
   fetchImpl?: typeof fetch;
 }): Promise<GeminiAssistantReply> {
   const activeCards = input.userCards.filter((c) => !c.archivedAt);
@@ -501,6 +505,49 @@ Search the web for current Indian offers, instant bank discounts, merchant rewar
 
   // Graceful fallback: if live Google Search grounding hits free-tier quota/token/tool limits,
   // still give the user a smart answer based on their owned cards instead of a dead red error!
+  let localCardPickNote = '';
+  if (input.runtimeData && input.enabledCardIds) {
+    const lowerQ = input.query.toLowerCase();
+    const matchedMerchant = input.runtimeData.merchants.find(
+      (m) =>
+        lowerQ.includes(m.name.toLowerCase()) ||
+        m.aliases.some((a) => a.length >= 3 && lowerQ.includes(a.toLowerCase()))
+    );
+    if (matchedMerchant) {
+      const amtMatch = input.query.match(/(?:₹|rs\.?|inr)?\s*(\d[\d,]*)/i);
+      const amount = amtMatch ? Number(amtMatch[1].replace(/,/g, '')) : undefined;
+      const capUsage = deriveLedgerCapUsage(
+        input.runtimeData.caps,
+        input.runtimeData.categories,
+        input.userCards,
+        input.transactions ?? [],
+        input.capAdjustments ?? []
+      );
+      const ranked = rankCards({
+        data: input.runtimeData,
+        categoryId: matchedMerchant.category,
+        channel: matchedMerchant.channels[0] ?? 'online',
+        amount: amount && amount > 0 ? amount : undefined,
+        usedByCapGroup: capUsage,
+        enabledCardIds: input.enabledCardIds,
+      });
+      if (ranked.winner) {
+        const rewardText =
+          amount && ranked.winner.reward > 0
+            ? ` (~₹${Math.round(ranked.winner.reward).toLocaleString('en-IN')} back)`
+            : '';
+        localCardPickNote = `CardPick pick for ${matchedMerchant.name}: **${ranked.winner.card.name}** (${formatRate(ranked.winner.rate)}${rewardText}).`;
+      }
+    }
+  }
+
+  if (localCardPickNote) {
+    return {
+      text: `${localCardPickNote}\n\n(Live Google Search grounding is currently out of free-tier quota on this key, so this uses CardPick's built-in reward engine.)`,
+      webSearchUsed: false,
+    };
+  }
+
   try {
     const { resp } = await postGenerateContent({
       apiKey: input.apiKey,
@@ -610,6 +657,10 @@ export async function runGeminiAssistant(input: {
       model: modelToUse,
       userCards: input.userCards,
       todayYmd,
+      runtimeData: input.runtimeData,
+      enabledCardIds: input.enabledCardIds,
+      transactions: input.transactions,
+      capAdjustments: input.capAdjustments,
       fetchImpl: input.fetchImpl,
     });
   }
@@ -739,6 +790,10 @@ export async function runGeminiAssistant(input: {
         model: modelToUse,
         userCards: input.userCards,
         todayYmd,
+        runtimeData: input.runtimeData,
+        enabledCardIds: input.enabledCardIds,
+        transactions: input.transactions,
+        capAdjustments: input.capAdjustments,
         fetchImpl: input.fetchImpl,
       });
     } catch (err) {

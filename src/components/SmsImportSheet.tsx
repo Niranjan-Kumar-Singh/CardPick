@@ -35,6 +35,9 @@ interface CardPickNativeBridge {
   getAndroidGoogleClientId?: () => string;
   setAndroidGoogleClientId?: (clientId: string) => void;
   startNativeGoogleSignIn?: (clientId: string) => string;
+  hasNotificationPermission?: () => boolean;
+  requestNotificationPermission?: () => void;
+  showNotification?: (title: string, body: string) => boolean;
 }
 
 declare global {

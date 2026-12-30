@@ -365,7 +365,8 @@ describe('Gemini AI Assistant engine', () => {
     });
     expect(calls).toBeGreaterThanOrEqual(2);
     expect(res.webSearchUsed).toBe(false);
+    expect(res.text).toContain('Flipkart');
     expect(res.text).toContain('IDFC FIRST Power+');
-    expect(res.text).toContain("Live web search isn't available");
+    expect(res.text).toContain('free-tier quota');
   });
 });
