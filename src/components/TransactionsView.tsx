@@ -238,10 +238,17 @@ export function TransactionsView({
             )}
           </span>
 
-          <span
-            class={`tx-row__amount tabular ${tx.type !== 'spend' ? 'tx-row__amount--credit' : ''} ${privacyMode ? 'is-masked' : ''}`}
-          >
-            {tx.type === 'spend' ? formatPaise(tx.amount) : `-${formatPaise(tx.amount)}`}
+          <span class="tx-row__right">
+            <span
+              class={`tx-row__amount tabular ${tx.type !== 'spend' ? 'tx-row__amount--credit' : ''} ${privacyMode ? 'is-masked' : ''}`}
+            >
+              {tx.type === 'spend' ? formatPaise(tx.amount) : `-${formatPaise(tx.amount)}`}
+            </span>
+            {tx.type === 'spend' && tx.rewardEstimate > 0 && (
+              <span class={`tx-row__reward tabular ${privacyMode ? 'is-masked' : ''}`}>
+                +{formatPaise(tx.rewardEstimate, true)}
+              </span>
+            )}
           </span>
         </button>
 
@@ -317,6 +324,36 @@ export function TransactionsView({
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Filtered summary strip */}
+      {filtered.length > 0 && (
+        <div class="tx-summary-strip" role="region" aria-label="Filtered transactions summary">
+          <div class="tx-summary-tile">
+            <span class="tx-summary-tile__label">Spent</span>
+            <span class={`tx-summary-tile__val tabular ${privacyMode ? 'is-masked' : ''}`}>
+              {formatPaise(
+                filtered.reduce((acc, t) => (t.type === 'spend' ? acc + t.amount : acc), 0)
+              )}
+            </span>
+          </div>
+          <div class="tx-summary-tile">
+            <span class="tx-summary-tile__label">Rewards</span>
+            <span
+              class={`tx-summary-tile__val tabular ${privacyMode ? 'is-masked' : ''}`}
+              style={{ color: 'var(--ok-text)' }}
+            >
+              +{formatPaise(
+                filtered.reduce((acc, t) => (t.type === 'spend' ? acc + t.rewardEstimate : acc), 0),
+                true
+              )}
+            </span>
+          </div>
+          <div class="tx-summary-tile">
+            <span class="tx-summary-tile__label">Entries</span>
+            <span class="tx-summary-tile__val tabular">{filtered.length}</span>
+          </div>
         </div>
       )}
 

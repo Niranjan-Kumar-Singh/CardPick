@@ -28,6 +28,13 @@ interface CardPickNativeBridge {
   openExternal?: (url: string) => void;
   saveFile?: (name: string, mime: string, content: string) => string;
   clearWebCache?: () => void;
+  supportsNativeGoogleAuth?: () => boolean;
+  autoSaveAppBackup?: (jsonContent: string) => string;
+  getAppBackupInfo?: () => string;
+  shareBackupToDrive?: (filename: string, jsonContent: string) => string;
+  getAndroidGoogleClientId?: () => string;
+  setAndroidGoogleClientId?: (clientId: string) => void;
+  startNativeGoogleSignIn?: (clientId: string) => string;
 }
 
 declare global {

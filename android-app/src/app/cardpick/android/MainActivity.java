@@ -12,12 +12,14 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String APP_URL = "https://personalcardpick.vercel.app/";
     private static final int FILE_CHOOSER_REQ = 2001;
 
     private WebView webView;
+    private SmsBridge smsBridge;
     private ValueCallback<Uri[]> filePathCallback;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -41,11 +43,24 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
-        webView.addJavascriptInterface(new SmsBridge(this, () -> {
-            if (webView != null) {
-                webView.clearCache(true);
-            }
-        }), "CardPickNative");
+        smsBridge = new SmsBridge(
+            this,
+            () -> {
+                if (webView != null) {
+                    webView.clearCache(true);
+                }
+            },
+            (jsonResult) -> runOnUiThread(() -> {
+                if (webView != null) {
+                    String safeArg = JSONObject.quote(jsonResult);
+                    webView.evaluateJavascript(
+                        "window.__onCardPickNativeAuth && window.__onCardPickNativeAuth(" + safeArg + ");",
+                        null
+                    );
+                }
+            })
+        );
+        webView.addJavascriptInterface(smsBridge, "CardPickNative");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -91,6 +106,23 @@ public class MainActivity extends Activity {
             webView.loadUrl(APP_URL);
         } else {
             webView.restoreState(savedInstanceState);
+        }
+
+        handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+    }
+
+    private void handleIntent(Intent intent) {
+        if (intent == null || smsBridge == null) return;
+        Uri data = intent.getData();
+        if (data != null && "app.cardpick.android".equals(data.getScheme())) {
+            smsBridge.handleOAuthRedirect(data);
         }
     }
 

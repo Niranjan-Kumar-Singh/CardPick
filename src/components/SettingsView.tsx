@@ -32,7 +32,9 @@ import {
   testGeminiApiKey,
 } from '../engine/gemini';
 import {
+  getEffectiveAndroidGoogleClientId,
   GOOGLE_AUTH_MESSAGES,
+  hasNativeGoogleAuthBridge,
   isEmbeddedWebView,
   isRegisteredGoogleOrigin,
 } from '../engine/googleAuth';
@@ -193,6 +195,13 @@ export function SettingsView({
 }: SettingsViewProps) {
   const originSupported = isRegisteredGoogleOrigin();
   const inWebView = isEmbeddedWebView();
+  const nativeAuthSupported = hasNativeGoogleAuthBridge();
+  const [androidClientIdInput, setAndroidClientIdInput] = useState(() =>
+    getEffectiveAndroidGoogleClientId()
+  );
+  const [nativeSetupOpen, setNativeSetupOpen] = useState(false);
+  const [appBackupMsg, setAppBackupMsg] = useState<string | null>(null);
+  const nativeAuthReady = nativeAuthSupported && Boolean(androidClientIdInput.trim());
   const syncMeta = state.sync;
   const suggestionsState = state.suggestions ?? getDefaultSuggestionsState();
   const suggestFormConfigured = Boolean(getSuggestFormConfig());
@@ -473,21 +482,134 @@ export function SettingsView({
                     Open the main app address to use Google sync.
                   </p>
                 </>
-              ) : inWebView ? (
+              ) : inWebView && !nativeAuthReady && !syncMeta?.enabled ? (
                 <>
                   <div class="security-card__head">
                     <span class="list-row__left">
                       <CloudIcon size={17} />
-                      <strong>Google Drive sync</strong>
+                      <strong>App folder &amp; Google Drive backup</strong>
                     </span>
                   </div>
-                  <div class="callout callout--warn" role="status">
-                    <AlertIcon size={16} class="callout__icon" />
-                    <span>{GOOGLE_AUTH_MESSAGES.embeddedWebView}</span>
+                  <p class="field-helper" style={{ margin: 0 }}>
+                    CardPick keeps an automatic backup file in your phone&apos;s{' '}
+                    <strong>Documents/CardPick</strong> folder. Tap below to save a copy straight
+                    to your Google Drive app.
+                  </p>
+                  <div class="sync-actions-grid">
+                    <button
+                      type="button"
+                      class="btn btn--primary btn--compact"
+                      onClick={() => {
+                        const payload = buildBackupPayload({
+                          cards: userCards,
+                          transactions,
+                          capAdjustments,
+                          settings: state,
+                        });
+                        const json = JSON.stringify(payload, null, 2);
+                        const fn = `cardpick-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                        if (window.CardPickNative?.shareBackupToDrive) {
+                          const r = window.CardPickNative.shareBackupToDrive(fn, json);
+                          setAppBackupMsg(
+                            r.startsWith('OK:')
+                              ? `Opened ${r.slice(3)} to save ${fn}.`
+                              : r.replace(/^ERR:/, '')
+                          );
+                        } else {
+                          const dl = downloadTextFile(fn, 'application/json', json);
+                          setAppBackupMsg(dl.ok ? `Saved ${dl.location}.` : (dl.error ?? 'Failed.'));
+                        }
+                      }}
+                    >
+                      Save to Google Drive
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn--surface btn--compact"
+                      onClick={() => {
+                        const payload = buildBackupPayload({
+                          cards: userCards,
+                          transactions,
+                          capAdjustments,
+                          settings: state,
+                        });
+                        const json = JSON.stringify(payload, null, 2);
+                        if (window.CardPickNative?.autoSaveAppBackup) {
+                          const r = window.CardPickNative.autoSaveAppBackup(json);
+                          setAppBackupMsg(
+                            r.startsWith('OK:')
+                              ? `Mirrored to ${r.slice(3)}.`
+                              : r.replace(/^ERR:/, '')
+                          );
+                        } else {
+                          const dl = downloadTextFile('cardpick-backup.json', 'application/json', json);
+                          setAppBackupMsg(dl.ok ? `Saved ${dl.location}.` : (dl.error ?? 'Failed.'));
+                        }
+                      }}
+                    >
+                      Save to app folder
+                    </button>
                   </div>
+                  {appBackupMsg && (
+                    <p class="settings-note" role="status" style={{ margin: 0, color: 'var(--ok-text)' }}>
+                      {appBackupMsg}
+                    </p>
+                  )}
+
+                  {nativeAuthSupported && (
+                    <div style={{ borderTop: '1px solid var(--hairline)', paddingTop: '10px' }}>
+                      <button
+                        type="button"
+                        class="text-btn"
+                        style={{ padding: 0, minHeight: '32px', fontSize: '0.8125rem' }}
+                        onClick={() => setNativeSetupOpen((v) => !v)}
+                      >
+                        {nativeSetupOpen
+                          ? 'Hide direct Google Sign-In setup'
+                          : 'Enable automatic Google Sign-In inside APK'}
+                      </button>
+                      {nativeSetupOpen && (
+                        <div class="form-stack" style={{ marginTop: '8px' }}>
+                          <p class="field-helper" style={{ margin: 0 }}>
+                            In Google Cloud Console, create an <strong>Android OAuth Client ID</strong>{' '}
+                            with package <code>app.cardpick.android</code> and SHA-1:
+                            <br />
+                            <code style={{ fontSize: '0.7rem', wordBreak: 'break-all' }}>
+                              86:40:F2:9B:C4:E3:3E:F7:41:72:9E:C5:8B:F8:B5:CA:57:62:11:AB
+                            </code>
+                          </p>
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            <input
+                              type="text"
+                              class="text-input"
+                              placeholder="Paste Android OAuth Client ID"
+                              aria-label="Android OAuth Client ID"
+                              value={androidClientIdInput}
+                              onInput={(e) => setAndroidClientIdInput(e.currentTarget.value)}
+                            />
+                            <button
+                              type="button"
+                              class="btn btn--primary btn--compact"
+                              onClick={() => {
+                                const cleaned = androidClientIdInput.trim();
+                                window.CardPickNative?.setAndroidGoogleClientId?.(cleaned);
+                                setAndroidClientIdInput(cleaned);
+                                setAppBackupMsg(
+                                  cleaned ? 'Android Google Sign-In enabled!' : 'Cleared Client ID.'
+                                );
+                              }}
+                            >
+                              Save
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <button
                     type="button"
-                    class="btn btn--primary btn--compact"
+                    class="btn btn--surface btn--compact"
                     onClick={() => {
                       const url = 'https://personalcardpick.vercel.app/';
                       if (window.CardPickNative?.openExternal) {
@@ -497,7 +619,7 @@ export function SettingsView({
                       }
                     }}
                   >
-                    Open in Chrome for Google sync
+                    Open in Chrome for web Google sync
                   </button>
                 </>
               ) : !syncMeta?.enabled ? (

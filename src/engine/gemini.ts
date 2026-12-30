@@ -399,55 +399,150 @@ async function runGroundedWebSearch(input: {
     .map((c) => `- ${c.nickname} (${c.issuer}, supports: ${c.supports.join('/')})`)
     .join('\n');
 
-  const { resp } = await postGenerateContent({
-    apiKey: input.apiKey,
-    model: input.model,
-    body: {
-      systemInstruction: {
-        parts: [
-          {
-            text: `You are CardPick Assistant helping an Indian shopper pick the best credit card they ALREADY own using live Google Search results.
+  const sysText = `You are CardPick Assistant helping an Indian shopper pick the best credit card they ALREADY own using live Google Search results.
 Today (IST): ${input.todayYmd}.
 User's cards (never suggest cards they don't own as the primary winner unless clearly labeled as an optional tip):
 ${cardNames || '(no cards added yet)'}
 
-Search the web for current Indian offers, instant bank discounts, merchant reward exclusions, and cashback rules. Answer clearly in 2-5 concise sentences with ₹ amounts when known.`,
-          },
-        ],
-      },
-      contents: [{ role: 'user', parts: [{ text: input.query }] }],
-      tools: [{ google_search: {} }],
-    },
-    fetchImpl: input.fetchImpl,
-  });
+Search the web for current Indian offers, instant bank discounts, merchant reward exclusions, and cashback rules. Answer clearly in 2-5 concise sentences with ₹ amounts when known.`;
 
-  if (!resp.ok) {
-    const detail = await readGoogleErrorMessage(resp, input.apiKey);
-    throw new Error(
-      detail
-        ? `Live web search is unavailable on this key/model (${detail}).`
-        : `Live web search failed (HTTP ${resp.status}).`
-    );
+  const baseBody = {
+    systemInstruction: { parts: [{ text: sysText }] },
+    contents: [{ role: 'user', parts: [{ text: input.query }] }],
+    generationConfig: {
+      maxOutputTokens: 700,
+      temperature: 0.2,
+    },
+  };
+
+  // Build ordered grounding attempt queue (try google_search first, then camelCase googleSearch across models)
+  const groundingModels: string[] = [];
+  const preferred = input.model.trim() || DEFAULT_GEMINI_MODEL;
+  if (preferred && preferred !== 'gemini-2.5-flash') groundingModels.push(preferred);
+  for (const m of ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-4-hydrogen', 'gemini-4-helium', 'gemini-flash-latest']) {
+    if (!groundingModels.includes(m)) groundingModels.push(m);
   }
 
-  const json = (await resp.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-      groundingMetadata?: {
-        groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+  const toolVariants: Array<Record<string, unknown>> = [
+    { google_search: {} },
+    { googleSearch: {} },
+  ];
+
+  let lastReason = '';
+  for (const toolCfg of toolVariants) {
+    let fieldUnsupported = false;
+    for (const candidate of groundingModels) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 14_000) : null;
+      try {
+        const resp = await callFetch(
+          input.fetchImpl,
+          `${GEMINI_API_BASE}/models/${encodeURIComponent(candidate)}:generateContent`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': input.apiKey,
+            },
+            body: JSON.stringify({ ...baseBody, tools: [toolCfg] }),
+            signal: controller?.signal,
+          }
+        );
+
+        if (resp.ok) {
+          const json = (await resp.json()) as {
+            candidates?: Array<{
+              finishReason?: string;
+              content?: { parts?: Array<{ text?: string }> };
+              groundingMetadata?: {
+                groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+              };
+            }>;
+          };
+          const cand = json.candidates?.[0];
+          const text = (cand?.content?.parts ?? [])
+            .map((p) => p.text ?? '')
+            .join(' ')
+            .trim();
+          const sources = extractGroundedSources(json);
+          if (text) {
+            const suffix =
+              cand?.finishReason === 'MAX_TOKENS' ? ' (shortened for length)' : '';
+            return {
+              text: `${text}${suffix}`,
+              sources,
+              webSearchUsed: true,
+            };
+          }
+          lastReason = cand?.finishReason === 'MAX_TOKENS' ? 'response hit token limit' : 'empty response';
+          continue;
+        }
+
+        const detail = await readGoogleErrorMessage(resp, input.apiKey);
+        lastReason = detail || `HTTP ${resp.status}`;
+        // Invalid API key: stop immediately
+        if (resp.status === 401) {
+          throw new Error('Gemini API key was rejected. Check your key in Settings.');
+        }
+        // If snake_case tool name itself isn't recognized, jump straight to camelCase variant
+        if (resp.status === 400 && /unknown name|cannot find field/i.test(detail)) {
+          fieldUnsupported = true;
+          break;
+        }
+      } catch (err) {
+        if (err instanceof Error && /rejected/i.test(err.message)) throw err;
+        lastReason = err instanceof Error ? err.message : 'network error';
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    if (!fieldUnsupported) break;
+  }
+
+  // Graceful fallback: if live Google Search grounding hits free-tier quota/token/tool limits,
+  // still give the user a smart answer based on their owned cards instead of a dead red error!
+  try {
+    const { resp } = await postGenerateContent({
+      apiKey: input.apiKey,
+      model: preferred,
+      body: {
+        systemInstruction: {
+          parts: [
+            {
+              text: `You are CardPick Assistant. Live Google Search grounding is unavailable right now (${lastReason || 'quota/token limit'}).
+User's owned credit cards:
+${cardNames || '(no cards added yet)'}
+Answer briefly in 2-4 plain-English sentences using general Indian credit card knowledge and the user's cards. Remind them clearly to verify time-limited bank instant discounts on the checkout page.`,
+            },
+          ],
+        },
+        contents: [{ role: 'user', parts: [{ text: input.query }] }],
+        generationConfig: { maxOutputTokens: 450, temperature: 0.2 },
+      },
+      fetchImpl: input.fetchImpl,
+    });
+    if (resp.ok) {
+      const json = (await resp.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       };
-    }>;
-  };
-  const text = (json.candidates?.[0]?.content?.parts ?? [])
-    .map((p) => p.text ?? '')
-    .join(' ')
-    .trim();
-  const sources = extractGroundedSources(json);
-  return {
-    text: text || 'I searched the web but did not find current offers for that query.',
-    sources,
-    webSearchUsed: true,
-  };
+      const text = (json.candidates?.[0]?.content?.parts ?? [])
+        .map((p) => p.text ?? '')
+        .join(' ')
+        .trim();
+      if (text) {
+        return {
+          text: `Live web search isn't available on this API key right now (free-tier quota/tool limit) — here's the best guidance from your cards:\n\n${text}`,
+          webSearchUsed: false,
+        };
+      }
+    }
+  } catch {
+    // Fall through to clean message
+  }
+
+  throw new Error(
+    `Live web search is unavailable on this key right now (${lastReason || 'quota or token limit'}). Try turning off "Search live web" to use CardPick's built-in card ranking.`
+  );
 }
 
 function buildSystemContext(input: {

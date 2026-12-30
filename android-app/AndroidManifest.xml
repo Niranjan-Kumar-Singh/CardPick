@@ -3,6 +3,8 @@
     package="app.cardpick.android"
     android:versionCode="3"
     android:versionName="1.0.2">
+    android:versionCode="4"
+    android:versionName="1.1.0">
 
     <uses-sdk
         android:minSdkVersion="24"
@@ -27,12 +29,28 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Native Google OAuth PKCE redirect handled outside WebView -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="app.cardpick.android"
+                    android:pathPrefix="/oauth2redirect" />
+            </intent-filter>
         </activity>
+
+        <provider
+            android:name=".CardPickFileProvider"
+            android:authorities="app.cardpick.android.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <receiver
             android:name=".SmsReceiver"

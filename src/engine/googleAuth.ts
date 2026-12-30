@@ -257,22 +257,147 @@ export function loadGsiScript(): Promise<void> {
   return gsiLoadPromise;
 }
 
+export function hasNativeGoogleAuthBridge(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nativeBridge = (
+    window as unknown as {
+      CardPickNative?: {
+        isAvailable?: () => boolean;
+        supportsNativeGoogleAuth?: () => boolean;
+        startNativeGoogleSignIn?: (clientId: string) => string;
+      };
+    }
+  ).CardPickNative;
+  return Boolean(
+    nativeBridge?.isAvailable?.() &&
+      nativeBridge.supportsNativeGoogleAuth?.() &&
+      typeof nativeBridge.startNativeGoogleSignIn === 'function'
+  );
+}
+
+export function getEffectiveAndroidGoogleClientId(): string {
+  try {
+    const fromNative =
+      typeof window !== 'undefined'
+        ? (
+            window as unknown as {
+              CardPickNative?: { getAndroidGoogleClientId?: () => string };
+            }
+          ).CardPickNative?.getAndroidGoogleClientId?.()?.trim() ?? ''
+        : '';
+    if (fromNative) return fromNative;
+  } catch {
+    // Ignore bridge read errors
+  }
+  try {
+    return String(import.meta.env.VITE_GOOGLE_ANDROID_CLIENT_ID ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function canUseGoogleSignInInCurrentEnv(): boolean {
+  if (!isRegisteredGoogleOrigin()) return false;
+  if (isEmbeddedWebView()) {
+    return hasNativeGoogleAuthBridge() && Boolean(getEffectiveAndroidGoogleClientId());
+  }
+  return true;
+}
+
 export async function requestGoogleAccessToken(options: {
   silent: boolean;
   clientId?: string;
 }): Promise<MemoryAuthSession> {
-  const clientId = (options.clientId ?? getGoogleClientId()).trim();
-  if (!clientId) {
-    throw new GoogleAuthError('NOT_CONFIGURED', GOOGLE_AUTH_MESSAGES.notConfigured);
-  }
   if (!isRegisteredGoogleOrigin()) {
     throw new GoogleAuthError('DISALLOWED_ORIGIN', GOOGLE_AUTH_MESSAGES.disallowedOrigin);
   }
-  if (isEmbeddedWebView()) {
-    throw new GoogleAuthError('DISALLOWED_ORIGIN', GOOGLE_AUTH_MESSAGES.embeddedWebView);
-  }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new GoogleAuthError('OFFLINE', GOOGLE_AUTH_MESSAGES.offline);
+  }
+
+  // Native Android PKCE Google Sign-In path (opens system Chrome, avoiding WebView disallowed_useragent)
+  if (isEmbeddedWebView()) {
+    if (!hasNativeGoogleAuthBridge()) {
+      throw new GoogleAuthError('DISALLOWED_ORIGIN', GOOGLE_AUTH_MESSAGES.embeddedWebView);
+    }
+    const androidClientId = getEffectiveAndroidGoogleClientId();
+    if (!androidClientId) {
+      throw new GoogleAuthError('NOT_CONFIGURED', GOOGLE_AUTH_MESSAGES.embeddedWebView);
+    }
+    if (options.silent) {
+      throw new GoogleAuthError('TOKEN_EXPIRED', GOOGLE_AUTH_MESSAGES.tokenExpired);
+    }
+    const bridge = (
+      window as unknown as {
+        CardPickNative: { startNativeGoogleSignIn: (id: string) => string };
+        __onCardPickNativeAuth?: (json: string) => void;
+      }
+    ).CardPickNative;
+    return new Promise<MemoryAuthSession>((resolve, reject) => {
+      let settled = false;
+      const win = window as unknown as { __onCardPickNativeAuth?: (json: string) => void };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        delete win.__onCardPickNativeAuth;
+        clearInMemoryAuthSession();
+        reject(
+          new GoogleAuthError(
+            'POPUP_CLOSED',
+            'Google sign-in timed out. Tap Sign in to try again.'
+          )
+        );
+      }, 120_000);
+      win.__onCardPickNativeAuth = (rawJson: string) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        delete win.__onCardPickNativeAuth;
+        try {
+          const resp = JSON.parse(rawJson) as GoogleTokenResponse;
+          if (resp.error || !resp.access_token) {
+            clearInMemoryAuthSession();
+            reject(mapTokenCallbackError(resp));
+            return;
+          }
+          if (!hasRequiredDriveScope(resp)) {
+            clearInMemoryAuthSession();
+            reject(
+              new GoogleAuthError('INSUFFICIENT_SCOPE', GOOGLE_AUTH_MESSAGES.missingDriveScope)
+            );
+            return;
+          }
+          const expiresInSec = typeof resp.expires_in === 'number' ? resp.expires_in : 3500;
+          const session: MemoryAuthSession = {
+            accessToken: resp.access_token,
+            expiresAt: Date.now() + expiresInSec * 1000,
+            scope: resp.scope,
+          };
+          inMemorySession = session;
+          resolve(session);
+        } catch {
+          clearInMemoryAuthSession();
+          reject(new GoogleAuthError('UNKNOWN', GOOGLE_AUTH_MESSAGES.unknown));
+        }
+      };
+      const startRes = bridge.startNativeGoogleSignIn(androidClientId);
+      if (startRes !== 'OK') {
+        settled = true;
+        clearTimeout(timer);
+        delete win.__onCardPickNativeAuth;
+        reject(
+          new GoogleAuthError(
+            'UNKNOWN',
+            startRes.startsWith('ERR:') ? startRes.slice(4) : GOOGLE_AUTH_MESSAGES.unknown
+          )
+        );
+      }
+    });
+  }
+
+  const clientId = (options.clientId ?? getGoogleClientId()).trim();
+  if (!clientId) {
+    throw new GoogleAuthError('NOT_CONFIGURED', GOOGLE_AUTH_MESSAGES.notConfigured);
   }
 
   await loadGsiScript();

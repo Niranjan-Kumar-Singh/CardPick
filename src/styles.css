@@ -2828,21 +2828,26 @@ input {
   overflow: hidden;
   border-radius: var(--r-row);
   background: var(--surface);
-  display: flex;
-  align-items: stretch;
+  display: block;
+  width: 100%;
+  max-width: 100%;
 }
 
 .tx-row {
   position: relative;
   z-index: 1;
-  flex: 1 0 100%;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   min-height: 58px;
   padding: 10px 12px;
   border: 0;
   background: var(--surface);
+  color: var(--text);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   text-align: left;
   cursor: pointer;
   transition: transform 200ms var(--ease-out);
@@ -2863,11 +2868,20 @@ input {
   align-items: center;
   justify-content: center;
   background: var(--danger-bg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease-out);
+}
+
+.tx-row-wrap.is-swiped .tx-row__swipe-actions {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .tx-row__main {
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2893,18 +2907,73 @@ input {
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--warn-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tx-row__amount {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 1rem;
+  font-size: 0.95rem;
   white-space: nowrap;
-  flex: none;
+  flex: 0 0 auto;
+  text-align: right;
+  margin-left: 4px;
+}
+
+.tx-row__right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.tx-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tx-summary-tile {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  padding: 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tx-summary-tile__label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tx-summary-tile__val {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tx-row__amount--credit {
   color: var(--ok-text);
+}
+
+.tx-row__reward {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ok-text);
+  white-space: nowrap;
 }
 
 /* Phase C: Vertical Wallet Stack, Full-Screen Card Detail, 3D Flip, Limit Ring, Virtualized Ledger */

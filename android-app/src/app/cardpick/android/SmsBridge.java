@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -12,30 +13,65 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Exposes safe, local-only SMS inbox reading to CardPick WebView as window.CardPickNative.
- * Raw SMS never leave the device; OTPs and promos are dropped in Java before returning.
+ * Exposes safe, local-only SMS inbox reading, dedicated app-folder backup,
+ * Google Drive share-save, cache clearing, and native PKCE Google OAuth
+ * to CardPick WebView as window.CardPickNative.
  */
 public class SmsBridge {
     public static final int REQ_SMS_PERMS = 1001;
+    private static final String PREFS_APP = "cardpick_native_prefs";
+    private static final String KEY_BACKUP_TS = "last_app_backup_ts";
+    private static final String KEY_BACKUP_SIZE = "last_app_backup_size";
+    private static final String KEY_ANDROID_CLIENT_ID = "android_google_client_id";
+    private static final String KEY_PKCE_VERIFIER = "oauth_pkce_verifier";
+    private static final String KEY_OAUTH_STATE = "oauth_state";
+    private static final String KEY_OAUTH_CLIENT = "oauth_client_id";
+    private static final String REDIRECT_URI = "app.cardpick.android:/oauth2redirect";
+    private static final String OAUTH_SCOPES = "openid email https://www.googleapis.com/auth/drive.appdata";
+
+    public interface AuthCallback {
+        void onAuthResult(String jsonResult);
+    }
+
     private final Activity activity;
     private final Runnable clearCacheAction;
+    private final AuthCallback authCallback;
 
-    public SmsBridge(Activity activity, Runnable clearCacheAction) {
+    public SmsBridge(Activity activity, Runnable clearCacheAction, AuthCallback authCallback) {
         this.activity = activity;
         this.clearCacheAction = clearCacheAction;
+        this.authCallback = authCallback;
+    }
+
+    private SharedPreferences prefs() {
+        return activity.getSharedPreferences(PREFS_APP, Context.MODE_PRIVATE);
     }
 
     @JavascriptInterface
     public boolean isAvailable() {
+        return true;
+    }
+
+    @JavascriptInterface
+    public boolean supportsNativeGoogleAuth() {
         return true;
     }
 
@@ -99,8 +135,8 @@ public class SmsBridge {
     public void openExternal(String url) {
         if (url == null || !url.startsWith("https://")) return;
         Uri uri = Uri.parse(url);
-        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW, uri);
-        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             activity.startActivity(intent);
         } catch (Exception ignored) {
@@ -153,12 +189,277 @@ public class SmsBridge {
         }
     }
 
+    /**
+     * Automatically mirrors the latest CardPick backup JSON into the app's dedicated
+     * CardPick folder (Documents/CardPick/cardpick-backup.json on Android 10+).
+     */
+    @JavascriptInterface
+    public String autoSaveAppBackup(String jsonContent) {
+        if (jsonContent == null || jsonContent.trim().isEmpty()) return "ERR:Empty backup.";
+        byte[] bytes = jsonContent.getBytes(StandardCharsets.UTF_8);
+        String filename = "cardpick-backup.json";
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentResolver cr = activity.getContentResolver();
+                Uri existing = null;
+                String relPath = Environment.DIRECTORY_DOCUMENTS + "/CardPick/";
+                Cursor c = null;
+                try {
+                    c = cr.query(
+                        MediaStore.Files.getContentUri("external"),
+                        new String[]{ MediaStore.MediaColumns._ID },
+                        MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                        new String[]{ filename, relPath },
+                        null
+                    );
+                    if (c != null && c.moveToFirst()) {
+                        long id = c.getLong(0);
+                        existing = Uri.withAppendedPath(MediaStore.Files.getContentUri("external"), String.valueOf(id));
+                    }
+                } finally {
+                    if (c != null) c.close();
+                }
+
+                Uri targetUri = existing;
+                if (targetUri == null) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, relPath);
+                    targetUri = cr.insert(MediaStore.Files.getContentUri("external"), values);
+                }
+                if (targetUri == null) return "ERR:Could not create app folder backup.";
+                try (OutputStream os = cr.openOutputStream(targetUri, "wt")) {
+                    if (os == null) return "ERR:Could not write app folder backup.";
+                    os.write(bytes);
+                }
+                prefs().edit()
+                    .putLong(KEY_BACKUP_TS, System.currentTimeMillis())
+                    .putLong(KEY_BACKUP_SIZE, bytes.length)
+                    .apply();
+                return "OK:Documents/CardPick/" + filename;
+            }
+
+            File dir = new File(activity.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "CardPick");
+            if (!dir.exists()) dir.mkdirs();
+            File target = new File(dir, filename);
+            try (FileOutputStream fos = new FileOutputStream(target)) {
+                fos.write(bytes);
+            }
+            prefs().edit()
+                .putLong(KEY_BACKUP_TS, System.currentTimeMillis())
+                .putLong(KEY_BACKUP_SIZE, bytes.length)
+                .apply();
+            return "OK:CardPick/" + filename;
+        } catch (Exception e) {
+            return "ERR:Could not mirror app backup.";
+        }
+    }
+
+    @JavascriptInterface
+    public String getAppBackupInfo() {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("folder", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? "Documents/CardPick" : "CardPick");
+            obj.put("lastSavedAt", prefs().getLong(KEY_BACKUP_TS, 0L));
+            obj.put("sizeBytes", prefs().getLong(KEY_BACKUP_SIZE, 0L));
+            return obj.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    /**
+     * Shares cardpick-backup.json directly to Google Drive (Save to Drive) if installed,
+     * falling back to the standard Android Share sheet.
+     */
+    @JavascriptInterface
+    public String shareBackupToDrive(String filename, String jsonContent) {
+        String safeName = (filename == null || filename.trim().isEmpty())
+            ? "cardpick-backup.json"
+            : filename.replaceAll("[^A-Za-z0-9._-]", "_");
+        byte[] bytes = (jsonContent == null ? "" : jsonContent).getBytes(StandardCharsets.UTF_8);
+
+        try {
+            File shareDir = new File(activity.getCacheDir(), "share");
+            if (!shareDir.exists()) shareDir.mkdirs();
+            File file = new File(shareDir, safeName);
+            try (FileOutputStream fos = new FileOutputStream(file)) {
+                fos.write(bytes);
+            }
+            Uri contentUri = CardPickFileProvider.getShareUri(safeName);
+
+            Intent driveIntent = new Intent(Intent.ACTION_SEND);
+            driveIntent.setType("application/json");
+            driveIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+            driveIntent.putExtra(Intent.EXTRA_SUBJECT, safeName);
+            driveIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            driveIntent.setPackage("com.google.android.apps.docs");
+
+            PackageManager pm = activity.getPackageManager();
+            if (driveIntent.resolveActivity(pm) != null) {
+                activity.startActivity(driveIntent);
+                return "OK:Google Drive";
+            }
+
+            Intent chooser = new Intent(Intent.ACTION_SEND);
+            chooser.setType("application/json");
+            chooser.putExtra(Intent.EXTRA_STREAM, contentUri);
+            chooser.putExtra(Intent.EXTRA_SUBJECT, safeName);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent wrapped = Intent.createChooser(chooser, "Save CardPick backup to Drive");
+            wrapped.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(wrapped);
+            return "OK:Share sheet";
+        } catch (Exception e) {
+            return "ERR:Could not open Google Drive share.";
+        }
+    }
+
+    @JavascriptInterface
+    public String getAndroidGoogleClientId() {
+        return prefs().getString(KEY_ANDROID_CLIENT_ID, "");
+    }
+
+    @JavascriptInterface
+    public void setAndroidGoogleClientId(String clientId) {
+        String clean = clientId == null ? "" : clientId.trim();
+        prefs().edit().putString(KEY_ANDROID_CLIENT_ID, clean).apply();
+    }
+
+    /**
+     * Launches native Google OAuth 2.0 PKCE flow in the system Chrome browser
+     * (never inside WebView, so Google's disallowed_useragent restriction never applies).
+     */
+    @JavascriptInterface
+    public String startNativeGoogleSignIn(String rawClientId) {
+        String clientId = rawClientId == null ? "" : rawClientId.trim();
+        if (clientId.isEmpty()) {
+            clientId = prefs().getString(KEY_ANDROID_CLIENT_ID, "").trim();
+        }
+        if (clientId.isEmpty()) {
+            return "ERR:Add your Android OAuth Client ID first.";
+        }
+
+        try {
+            byte[] verifierBytes = new byte[32];
+            byte[] stateBytes = new byte[16];
+            SecureRandom sr = new SecureRandom();
+            sr.nextBytes(verifierBytes);
+            sr.nextBytes(stateBytes);
+
+            String verifier = base64Url(verifierBytes);
+            String state = base64Url(stateBytes);
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            String challenge = base64Url(md.digest(verifier.getBytes(StandardCharsets.US_ASCII)));
+
+            prefs().edit()
+                .putString(KEY_PKCE_VERIFIER, verifier)
+                .putString(KEY_OAUTH_STATE, state)
+                .putString(KEY_OAUTH_CLIENT, clientId)
+                .putString(KEY_ANDROID_CLIENT_ID, clientId)
+                .apply();
+
+            String authUrl = "https://accounts.google.com/o/oauth2/v2/auth"
+                + "?client_id=" + URLEncoder.encode(clientId, "UTF-8")
+                + "&redirect_uri=" + URLEncoder.encode(REDIRECT_URI, "UTF-8")
+                + "&response_type=code"
+                + "&scope=" + URLEncoder.encode(OAUTH_SCOPES, "UTF-8")
+                + "&code_challenge=" + URLEncoder.encode(challenge, "UTF-8")
+                + "&code_challenge_method=S256"
+                + "&state=" + URLEncoder.encode(state, "UTF-8")
+                + "&prompt=select_account";
+
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(intent);
+            return "OK";
+        } catch (Exception e) {
+            return "ERR:Could not open browser for Google sign-in.";
+        }
+    }
+
+    public void handleOAuthRedirect(Uri uri) {
+        if (uri == null || authCallback == null) return;
+        String error = uri.getQueryParameter("error");
+        if (error != null && !error.isEmpty()) {
+            deliverAuthError(error);
+            return;
+        }
+        String code = uri.getQueryParameter("code");
+        String state = uri.getQueryParameter("state");
+        String expectedState = prefs().getString(KEY_OAUTH_STATE, "");
+        String verifier = prefs().getString(KEY_PKCE_VERIFIER, "");
+        String clientId = prefs().getString(KEY_OAUTH_CLIENT, "");
+
+        prefs().edit().remove(KEY_PKCE_VERIFIER).remove(KEY_OAUTH_STATE).apply();
+
+        if (code == null || code.isEmpty() || !state.equals(expectedState) || verifier.isEmpty() || clientId.isEmpty()) {
+            deliverAuthError("invalid_state");
+            return;
+        }
+
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String form = "grant_type=authorization_code"
+                    + "&code=" + URLEncoder.encode(code, "UTF-8")
+                    + "&client_id=" + URLEncoder.encode(clientId, "UTF-8")
+                    + "&redirect_uri=" + URLEncoder.encode(REDIRECT_URI, "UTF-8")
+                    + "&code_verifier=" + URLEncoder.encode(verifier, "UTF-8");
+
+                conn = (HttpURLConnection) new URL("https://oauth2.googleapis.com/token").openConnection();
+                conn.setRequestMethod("POST");
+                conn.setDoOutput(true);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(15000);
+                conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(form.getBytes(StandardCharsets.UTF_8));
+                }
+
+                int status = conn.getResponseCode();
+                InputStream is = status >= 200 && status < 300 ? conn.getInputStream() : conn.getErrorStream();
+                BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+
+                if (status >= 200 && status < 300) {
+                    authCallback.onAuthResult(sb.toString());
+                } else {
+                    deliverAuthError("token_exchange_failed");
+                }
+            } catch (Exception e) {
+                deliverAuthError("network_error");
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
+    }
+
+    private void deliverAuthError(String code) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("error", code);
+            authCallback.onAuthResult(obj.toString());
+        } catch (Exception ignored) {
+            // Ignore
+        }
+    }
+
+    private static String base64Url(byte[] raw) {
+        return Base64.encodeToString(raw, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+    }
+
     @JavascriptInterface
     public String consumePendingSms() {
         try {
-            SharedPreferences prefs = activity.getSharedPreferences(SmsReceiver.PREFS_NAME, Context.MODE_PRIVATE);
-            String raw = prefs.getString(SmsReceiver.KEY_PENDING, "[]");
-            prefs.edit().putString(SmsReceiver.KEY_PENDING, "[]").apply();
+            SharedPreferences p = activity.getSharedPreferences(SmsReceiver.PREFS_NAME, Context.MODE_PRIVATE);
+            String raw = p.getString(SmsReceiver.KEY_PENDING, "[]");
+            p.edit().putString(SmsReceiver.KEY_PENDING, "[]").apply();
             return raw == null ? "[]" : raw;
         } catch (Exception ignored) {
             return "[]";

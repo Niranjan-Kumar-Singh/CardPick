@@ -76,6 +76,7 @@ import {
 } from './engine/suggestions';
 import { formatPaise, rupeesToPaise } from './engine/format';
 import {
+  canUseGoogleSignInInCurrentEnv,
   clearInMemoryAuthSession,
   fetchGoogleUserEmail,
   getGoogleClientId,
@@ -844,6 +845,21 @@ export function App() {
 
   const scheduleDebouncedSyncPush = () => {
     if (demoMode) return;
+    // Automatically mirror the latest backup JSON to Documents/CardPick/ inside the Android APK
+    if (typeof window !== 'undefined' && window.CardPickNative?.autoSaveAppBackup && stateRef.current) {
+      try {
+        const snapshot = buildBackupPayload({
+          cards: userCardsRef.current,
+          transactions: transactionsRef.current,
+          capAdjustments: capAdjustmentsRef.current,
+          settings: stateRef.current,
+          tombstones: tombstonesRef.current,
+        });
+        window.CardPickNative.autoSaveAppBackup(JSON.stringify(snapshot, null, 2));
+      } catch {
+        // Never disrupt user edits if native mirror fails
+      }
+    }
     if (!stateRef.current?.sync?.enabled) return;
     markSyncDirty();
     if (pushTimerRef.current !== null) {
@@ -1688,7 +1704,7 @@ export function App() {
       setSyncError(GOOGLE_AUTH_MESSAGES.disallowedOrigin);
       return;
     }
-    if (isEmbeddedWebView()) {
+    if (isEmbeddedWebView() && !canUseGoogleSignInInCurrentEnv()) {
       setSyncError(GOOGLE_AUTH_MESSAGES.embeddedWebView);
       return;
     }
@@ -1744,7 +1760,7 @@ export function App() {
       setSyncError(GOOGLE_AUTH_MESSAGES.disallowedOrigin);
       return;
     }
-    if (isEmbeddedWebView()) {
+    if (isEmbeddedWebView() && !canUseGoogleSignInInCurrentEnv()) {
       setSyncError(GOOGLE_AUTH_MESSAGES.embeddedWebView);
       return;
     }

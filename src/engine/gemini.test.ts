@@ -322,4 +322,50 @@ describe('Gemini AI Assistant engine', () => {
     expect(bodies[1]).not.toContain('4417');
     expect(bodies[1]).not.toContain('8821');
   });
+
+  it('falls back gracefully when live google_search grounding hits token/quota limits', async () => {
+    const power = createUserCardFromCatalog(catalog.cards.find((c) => c.id === 'power')!, {
+      id: 'power',
+      last4: '8821',
+      limitPaise: 10000000,
+      billingDay: 15,
+    });
+    const { runtimeData, enabledCardIds } = buildRuntimeCardsData(catalog, [power]);
+
+    let calls = 0;
+    const mockQuotaFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      calls++;
+      const body = String(init?.body ?? '');
+      if (body.includes('google_search') || body.includes('googleSearch')) {
+        return new Response(
+          JSON.stringify({ error: { message: 'Resource exhausted: token limit reached' } }),
+          { status: 429 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            { content: { parts: [{ text: 'Use IDFC FIRST Power+ for groceries and utilities.' }] } },
+          ],
+        }),
+        { status: 200 }
+      );
+    }) as unknown as typeof fetch;
+
+    const res = await runGeminiAssistant({
+      prompt: 'Best card offer on Flipkart?',
+      apiKey: 'AIzaTest',
+      runtimeData,
+      enabledCardIds,
+      userCards: [power],
+      transactions: [],
+      capAdjustments: [],
+      forceWebSearch: true,
+      fetchImpl: mockQuotaFetch,
+    });
+    expect(calls).toBeGreaterThanOrEqual(2);
+    expect(res.webSearchUsed).toBe(false);
+    expect(res.text).toContain('IDFC FIRST Power+');
+    expect(res.text).toContain("Live web search isn't available");
+  });
 });
