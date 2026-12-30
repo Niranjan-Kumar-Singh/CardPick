@@ -371,14 +371,54 @@ public class SmsBridge {
     }
 
     /**
-     * Automatically mirrors the latest CardPick backup JSON into the app's dedicated
-     * CardPick folder (Documents/CardPick/cardpick-backup.json on Android 10+).
+     * Ensures official Scoped Storage app folders exist immediately after install:
+     * 1) Android/data/app.cardpick.android/files/CardPick/ (app-private external storage)
+     * 2) Documents/CardPick/ (user-visible backup folder, created on first mirror)
+     */
+    public void ensureAppFolder() {
+        try {
+            File extDir = activity.getExternalFilesDir("CardPick");
+            if (extDir != null && !extDir.exists()) {
+                extDir.mkdirs();
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                File docsFallback = new File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+                    "CardPick"
+                );
+                if (!docsFallback.exists()) {
+                    docsFallback.mkdirs();
+                }
+            }
+        } catch (Exception ignored) {
+            // Safe to ignore; MediaStore handles Documents/CardPick creation on save
+        }
+    }
+
+    /**
+     * Automatically mirrors the latest CardPick backup JSON into BOTH:
+     * - Android/data/app.cardpick.android/files/CardPick/cardpick-backup.json
+     * - Documents/CardPick/cardpick-backup.json (Android 10+ via MediaStore)
      */
     @JavascriptInterface
     public String autoSaveAppBackup(String jsonContent) {
         if (jsonContent == null || jsonContent.trim().isEmpty()) return "ERR:Empty backup.";
         byte[] bytes = jsonContent.getBytes(StandardCharsets.UTF_8);
         String filename = "cardpick-backup.json";
+
+        // Always keep a copy in Android/data/app.cardpick.android/files/CardPick/
+        try {
+            File extDir = activity.getExternalFilesDir("CardPick");
+            if (extDir != null) {
+                if (!extDir.exists()) extDir.mkdirs();
+                File privTarget = new File(extDir, filename);
+                try (FileOutputStream fos = new FileOutputStream(privTarget)) {
+                    fos.write(bytes);
+                }
+            }
+        } catch (Exception ignored) {
+            // Continue to MediaStore save
+        }
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

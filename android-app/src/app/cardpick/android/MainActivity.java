@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
                 }
             })
         );
+        smsBridge.ensureAppFolder();
         webView.addJavascriptInterface(smsBridge, "CardPickNative");
 
         webView.setWebViewClient(new WebViewClient() {

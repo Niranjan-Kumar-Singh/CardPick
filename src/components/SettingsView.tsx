@@ -199,7 +199,6 @@ export function SettingsView({
   const [androidClientIdInput, setAndroidClientIdInput] = useState(() =>
     getEffectiveAndroidGoogleClientId()
   );
-  const [nativeSetupOpen, setNativeSetupOpen] = useState(false);
   const [appBackupMsg, setAppBackupMsg] = useState<string | null>(null);
   const nativeAuthReady = nativeAuthSupported && Boolean(androidClientIdInput.trim());
   const syncMeta = state.sync;
@@ -556,56 +555,68 @@ export function SettingsView({
                     </p>
                   )}
 
-                  {nativeAuthSupported && (
-                    <div style={{ borderTop: '1px solid var(--hairline)', paddingTop: '10px' }}>
-                      <button
-                        type="button"
-                        class="text-btn"
-                        style={{ padding: 0, minHeight: '32px', fontSize: '0.8125rem' }}
-                        onClick={() => setNativeSetupOpen((v) => !v)}
-                      >
-                        {nativeSetupOpen
-                          ? 'Hide direct Google Sign-In setup'
-                          : 'Enable automatic Google Sign-In inside APK'}
-                      </button>
-                      {nativeSetupOpen && (
-                        <div class="form-stack" style={{ marginTop: '8px' }}>
-                          <p class="field-helper" style={{ margin: 0 }}>
-                            In Google Cloud Console, create an <strong>Android OAuth Client ID</strong>{' '}
-                            with package <code>app.cardpick.android</code> and SHA-1:
-                            <br />
-                            <code style={{ fontSize: '0.7rem', wordBreak: 'break-all' }}>
-                              86:40:F2:9B:C4:E3:3E:F7:41:72:9E:C5:8B:F8:B5:CA:57:62:11:AB
-                            </code>
-                          </p>
-                          <div style={{ display: 'flex', gap: '8px' }}>
-                            <input
-                              type="text"
-                              class="text-input"
-                              placeholder="Paste Android OAuth Client ID"
-                              aria-label="Android OAuth Client ID"
-                              value={androidClientIdInput}
-                              onInput={(e) => setAndroidClientIdInput(e.currentTarget.value)}
-                            />
-                            <button
-                              type="button"
-                              class="btn btn--primary btn--compact"
-                              onClick={() => {
-                                const cleaned = androidClientIdInput.trim();
-                                window.CardPickNative?.setAndroidGoogleClientId?.(cleaned);
-                                setAndroidClientIdInput(cleaned);
-                                setAppBackupMsg(
-                                  cleaned ? 'Android Google Sign-In enabled!' : 'Cleared Client ID.'
-                                );
-                              }}
-                            >
-                              Save
-                            </button>
-                          </div>
+                  <div style={{ borderTop: '1px solid var(--hairline)', paddingTop: '12px' }} class="form-stack">
+                    <div class="field-row" style={{ margin: 0 }}>
+                      <label class="field-label" for="android-oauth-client-id">
+                        Android OAuth Client ID (for Google Sign-In)
+                      </label>
+                      {nativeAuthSupported ? (
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <input
+                            id="android-oauth-client-id"
+                            type="text"
+                            class="text-input"
+                            placeholder="123456-abc.apps.googleusercontent.com"
+                            aria-label="Android OAuth Client ID"
+                            value={androidClientIdInput}
+                            onInput={(e) => setAndroidClientIdInput(e.currentTarget.value)}
+                          />
+                          <button
+                            type="button"
+                            class="btn btn--primary btn--compact"
+                            disabled={!androidClientIdInput.trim()}
+                            onClick={() => {
+                              const cleaned = androidClientIdInput.trim();
+                              window.CardPickNative?.setAndroidGoogleClientId?.(cleaned);
+                              setAndroidClientIdInput(cleaned);
+                              setAppBackupMsg(
+                                cleaned ? 'Android Google Sign-In enabled!' : 'Cleared Client ID.'
+                              );
+                            }}
+                          >
+                            Save
+                          </button>
+                        </div>
+                      ) : (
+                        <div class="callout callout--warn" role="status">
+                          <AlertIcon size={16} class="callout__icon" />
+                          <span>
+                            Install the latest <strong>CardPick.apk (v1.3.1)</strong> to paste your
+                            Android Client ID and turn on automatic Google Sign-In.
+                          </span>
                         </div>
                       )}
                     </div>
-                  )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span class="field-helper" style={{ margin: 0, fontSize: '0.72rem' }}>
+                        Package: <code>app.cardpick.android</code>
+                      </span>
+                      <button
+                        type="button"
+                        class="text-btn"
+                        style={{ padding: 0, minHeight: '28px', fontSize: '0.75rem' }}
+                        onClick={() => {
+                          void copyTextWithFallback(
+                            '86:40:F2:9B:C4:E3:3E:F7:41:72:9E:C5:8B:F8:B5:CA:57:62:11:AB'
+                          ).then((ok) =>
+                            setAppBackupMsg(ok ? 'Copied SHA-1 fingerprint.' : 'Could not copy SHA-1.')
+                          );
+                        }}
+                      >
+                        Copy SHA-1
+                      </button>
+                    </div>
+                  </div>
 
                   <button
                     type="button"
