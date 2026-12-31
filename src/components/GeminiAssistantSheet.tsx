@@ -1,8 +1,10 @@
 import { useState } from 'preact/hooks';
 import {
   DEFAULT_GEMINI_MODEL,
+  hasGeminiConsent,
   loadGeminiSettings,
   runGeminiAssistant,
+  setGeminiConsent,
   type GeminiSourceLink,
   type ProposedTransactionAction,
 } from '../engine/gemini';
@@ -49,6 +51,7 @@ export function GeminiAssistantSheet({
   const [busy, setBusy] = useState(false);
   const [searchWeb, setSearchWeb] = useState(false);
   const [autoLogExact, setAutoLogExact] = useState(false);
+  const [consented, setConsented] = useState(() => hasGeminiConsent());
   const [replyText, setReplyText] = useState<string | null>(null);
   const [sources, setSources] = useState<GeminiSourceLink[]>([]);
   const [proposedTx, setProposedTx] = useState<ProposedTransactionAction | null>(null);
@@ -56,6 +59,11 @@ export function GeminiAssistantSheet({
 
   const settings = loadGeminiSettings();
   const hasKey = Boolean(settings.apiKey);
+
+  const currentTimeHmIST = (): string => {
+    const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
+    return `${String(ist.getUTCHours()).padStart(2, '0')}:${String(ist.getUTCMinutes()).padStart(2, '0')}`;
+  };
 
   const commitProposedTx = (txToSave: ProposedTransactionAction) => {
     const now = Date.now();
@@ -80,10 +88,12 @@ export function GeminiAssistantSheet({
       type: txToSave.type,
       amount: amountPaise,
       date: txToSave.dateYmd,
+      txTime: currentTimeHmIST(),
       merchant: txToSave.merchant,
       categoryId: txToSave.categoryId,
       note: txToSave.note || 'Added via Gemini assistant',
       channel: txToSave.channel,
+      source: 'ai',
       rewardEstimate: est.rewardEstimate,
       bestCardId: est.bestCardId,
       bestReward: est.bestReward,
@@ -142,8 +152,8 @@ export function GeminiAssistantSheet({
           <div class="form-section-card">
             <h3 class="form-section-title">Connect a free Gemini API key</h3>
             <p class="settings-note" style={{ margin: 0 }}>
-              Your <strong>Jio Gemini subscription</strong> covers the Gemini mobile app, not API
-              calls from third-party websites. To use AI inside CardPick, grab a{' '}
+              Consumer Gemini app subscriptions don&apos;t cover API calls from third-party apps or
+              websites. To use AI inside CardPick, grab a{' '}
               <strong>free Gemini API key</strong> at{' '}
               <a
                 href="https://aistudio.google.com/apikey"
@@ -165,6 +175,38 @@ export function GeminiAssistantSheet({
             >
               Open Settings to add key
             </button>
+          </div>
+        ) : !consented ? (
+          <div class="form-section-card" role="region" aria-label="Gemini privacy consent">
+            <h3 class="form-section-title">Before using Gemini Assistant</h3>
+            <p class="settings-note" style={{ margin: 0 }}>
+              When you tap <strong>Ask Gemini</strong>, only the following is sent directly from
+              your phone to Google&apos;s Gemini API using your own key:
+            </p>
+            <ul class="sync-guidance-list" style={{ margin: 0, fontSize: '0.8125rem' }}>
+              <li>The text you type (or SMS text you paste) <strong>only when you tap Ask</strong></li>
+              <li>Generic labels like <code>Card 1</code>, <code>Card 2</code> and their channels (card/UPI)</li>
+              <li>Available spending category names</li>
+            </ul>
+            <p class="field-helper" style={{ margin: 0 }}>
+              <strong>Never sent:</strong> your real card names, last 4 digits, bank names, PINs, or
+              transaction history.
+            </p>
+            <div class="result-actions">
+              <button type="button" class="btn btn--surface btn--compact" onClick={onClose}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="btn btn--primary btn--compact"
+                onClick={() => {
+                  setGeminiConsent(true);
+                  setConsented(true);
+                }}
+              >
+                Allow
+              </button>
+            </div>
           </div>
         ) : (
           <>

@@ -617,6 +617,8 @@ export function LogTransactionSheet({
     }
 
     const now = Date.now();
+    const istNow = new Date(now + 5.5 * 3600 * 1000);
+    const defaultTimeHm = `${String(istNow.getUTCHours()).padStart(2, '0')}:${String(istNow.getUTCMinutes()).padStart(2, '0')}`;
     const tx: Transaction = {
       id:
         initial?.editingTx?.id ??
@@ -625,6 +627,8 @@ export function LogTransactionSheet({
       type,
       amount: amountPaise,
       date: dateYmd,
+      txTime: initial?.editingTx?.txTime ?? defaultTimeHm,
+      source: initial?.editingTx?.source ?? 'manual',
       merchant: merchant.trim() || (type === 'payment' ? 'Bill payment' : 'Quick spend'),
       categoryId: type === 'payment' ? 'utilities' : categoryId,
       note: note.trim(),

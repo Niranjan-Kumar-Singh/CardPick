@@ -185,7 +185,8 @@ export function buildSmsImportPreview(input: {
     const txTime = extractTimeHmFromSms(rec.body, rec.dateMs);
     const merchant = p.merchant || (p.type === 'refund' ? 'Refund' : 'Bank spend');
 
-    // Auto-pick category from merchant using CardPick's local search engine
+    // Auto-pick category from merchant using rule-based SMS noise stripping + local search engine
+    // (prefer checking raw SMS body merchant hints like "Swiggy Instamart" before falling back to shopping)
     const sugg = p.merchant
       ? getMerchantSuggestionsForLog({
           query: p.merchant,

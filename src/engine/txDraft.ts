@@ -125,6 +125,89 @@ export interface MerchantLogSuggestion {
   isMerchant: boolean;
 }
 
+/**
+ * Strip Indian bank/gateway prefixes and trailing noise (city codes, Pvt Ltd, digits)
+ * so messy SMS strings like "POS RZP*SWIGGY INSTAMART BLR IN" match cleanly.
+ */
+export function cleanMerchantNoiseForMatch(raw: string): string {
+  return (raw ?? '')
+    .replace(/^(?:upi|pos|pur|imps|neft|rtgs|ach|ecs|txn|bil|pay|rzp|pytm|ind|razorpay|billdesk|ccavenue|payu)[\s*:/_-]+/gi, '')
+    .replace(/^(?:upi|pos|pur|rzp|pytm|ind|razorpay|billdesk|ccavenue|payu)[\s*:/_-]+/gi, '')
+    .replace(/\b(?:pvt\.?\s*ltd\.?|private\s+limited|limited|ltd\.?|india|online|com|in|blr|bangalore|bengaluru|mum|mumbai|del|delhi|ncr|hyd|hyderabad|ggn|gurgaon|gurugram|noida|pune|chn|chennai|kol|kolkata|ahm|ahmedabad)\b/gi, ' ')
+    .replace(/[*_#@/\\]+/g, ' ')
+    .replace(/\b\d{4,}\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const INDIAN_MERCHANT_RULES: Array<{
+  pattern: RegExp;
+  categoryId: string;
+  channel: Channel;
+  label?: string;
+}> = [
+  // Groceries BEFORE food_delivery so "Swiggy Instamart" never lands in food_delivery
+  { pattern: /\b(?:instamart|blinkit|grofers|zepto|bigbasket|bbnow|dmart|d[\s-]?mart|jiomart|reliance\s+smart|more\s+retail|spencers|nature'?s?\s+basket|star\s+bazaar|ratnadeep|spar)\b/i, categoryId: 'groceries', channel: 'online' },
+  // Food delivery
+  { pattern: /\b(?:swiggy|zomato|eatsure|magicpin\s*food)\b/i, categoryId: 'food_delivery', channel: 'online' },
+  // Restaurants / cafes / takeaway
+  { pattern: /\b(?:domino'?s?|pizza\s*hut|mcdonald'?s?|kfc|burger\s*king|subway|starbucks|cafe\s*coffee\s*day|ccd|blue\s*tokai|third\s*wave|haldiram'?s?|barbeque\s*nation|bikanervala|chai\s*point|chaayos|wow\s*momo|behrouz|oven\s*story|baskin\s*robbins|restaurant|cafe|bakery|bistro|dhaba|biryani)\b/i, categoryId: 'dining', channel: 'online' },
+  // Fuel (HPCL distinct from other pumps)
+  { pattern: /\b(?:hpcl|hp\s*pay|hp\s*petrol|hindustan\s*petroleum|hp\s*fuel)\b/i, categoryId: 'fuel_hpcl', channel: 'swipe' },
+  { pattern: /\b(?:bpcl|iocl|indian\s*oil|bharat\s*petroleum|shell|nayara|jio[\s-]?bp|essar|petrol|fuel\s*station|filling\s*station)\b/i, categoryId: 'fuel_other', channel: 'swipe' },
+  // FASTag
+  { pattern: /\b(?:fastag|nhai|ihmcl|toll\s*plaza)\b/i, categoryId: 'fastag', channel: 'online' },
+  // Trains & transit
+  { pattern: /\b(?:irctc|confirmtkt|ixigo\s*train|railways?)\b/i, categoryId: 'railways', channel: 'online' },
+  { pattern: /\b(?:uber|ola\s*cabs?|ola\b|rapido|namma\s*yatri|redbus|abhibus|dmrc|metro\s*rail|bmtc|best\s*bus)\b/i, categoryId: 'cabs_transit', channel: 'online' },
+  // Flights & hotels
+  { pattern: /\b(?:indigo|air\s*india|vistara|akasa|spicejet|makemytrip|mmt|goibibo|cleartrip|easemytrip|agoda|booking\.?com|airbnb|oyo|marriott|taj\s*hotel|lemon\s*tree)\b/i, categoryId: 'travel', channel: 'online' },
+  // Movies & events
+  { pattern: /\b(?:bookmyshow|bms|pvr|inox|cinepolis|district\s*by\s*zomato|paytm\s*insider)\b/i, categoryId: 'movies', channel: 'online' },
+  // Subscriptions & app stores
+  { pattern: /\b(?:netflix|spotify|youtube|hotstar|jiohotstar|disney|sonyliv|zee5|apple\s*(?:media|services|bill)|google\s*play|play\s*store|prime\s*video|chatgpt|openai|microsoft\s*365|adobe|icloud)\b/i, categoryId: 'subscriptions', channel: 'online' },
+  // Pharmacy & health
+  { pattern: /\b(?:apollo\s*(?:pharm|clinic|hosp)|1mg|tata\s*1mg|pharmeasy|netmeds|medplus|truemeds|practo|lenskart|hospital|clinic|diagnostic|pathology|pharmacy|medical)\b/i, categoryId: 'health', channel: 'online' },
+  // Insurance
+  { pattern: /\b(?:lic\b|policybazaar|acko|hdfc\s*(?:life|ergo)|icici\s*(?:pru|lombard)|max\s*life|sbi\s*life|star\s*health|digit\s*ins|niva\s*bupa|care\s*health|insurance)\b/i, categoryId: 'insurance', channel: 'online' },
+  // Utilities (electricity, gas, water)
+  { pattern: /\b(?:bescom|msedcl|tata\s*power|adani\s*elec|cesc|bses|tpddl|tneb|uppcl|kseb|uhbvn|electricity|igl\b|mgl\b|mahanagar\s*gas|indane|hp\s*gas|bharat\s*gas|water\s*board|billdesk.*power)\b/i, categoryId: 'utilities', channel: 'online' },
+  // Mobile & broadband recharge
+  { pattern: /\b(?:airtel|jio\s*(?:fiber|recharge|prepaid|postpaid)?|vodafone|vi\s*recharge|bsnl|act\s*fibernet|hathway|excitel|tata\s*play|dish\s*tv|recharge|broadband)\b/i, categoryId: 'recharge', channel: 'online' },
+  // Apparel & department stores
+  { pattern: /\b(?:max\s*fashion|\bmax\b|zudio|westside|myntra|ajio|pantaloons|lifestyle|shoppers\s*stop|reliance\s*trends|\btrends\b|h\s*&\s*m|zara|uniqlo|marks\s*&\s*spencer|bata|nike|adidas|puma|skechers|snitch|bewakoof|souled\s*store|allen\s*solly|peter\s*england|van\s*heusen|levi'?s)\b/i, categoryId: 'apparel', channel: 'swipe' },
+  // Online & general shopping
+  { pattern: /\b(?:amazon|flipkart|meesho|nykaa|croma|vijay\s*sales|reliance\s*digital|ikea|decathlon|apple\s*store|pepperfry|urban\s*company|firstcry|tatacliq|tata\s*cliq|snapdeal)\b/i, categoryId: 'shopping', channel: 'online' },
+  // Local shops & kirana
+  { pattern: /\b(?:kirana|general\s*store|super\s*mart|provision|dairy|milk\s*booth|stationary|hardware|salon|barber)\b/i, categoryId: 'local_shops', channel: 'upi' },
+  // Avoid categories
+  { pattern: /\b(?:nobroker|rent|housing\.?com|cred\s*rent|redgiraffe)\b/i, categoryId: 'avoid_rent', channel: 'online' },
+  { pattern: /\b(?:school\s*fee|tuition|college\s*fee|university|exam\s*fee|govt|income\s*tax|challan)\b/i, categoryId: 'avoid_fees', channel: 'online' },
+  { pattern: /\b(?:paytm\s*wallet|mobikwik\s*wallet|wallet\s*load|add\s*money|groww|zerodha|upstox|angel\s*one)\b/i, categoryId: 'avoid_wallet', channel: 'online' },
+];
+
+export function classifyMerchantCategory(
+  rawMerchant: string,
+  categories: CategoryDef[]
+): MerchantLogSuggestion | null {
+  const cleaned = cleanMerchantNoiseForMatch(rawMerchant);
+  if (!cleaned || cleaned.length < 2) return null;
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  for (const rule of INDIAN_MERCHANT_RULES) {
+    if (!rule.pattern.test(cleaned) && !rule.pattern.test(rawMerchant)) continue;
+    const cat = byId.get(rule.categoryId);
+    if (!cat) continue;
+    return {
+      label: cleaned,
+      categoryId: cat.id,
+      categoryLabel: cat.label,
+      defaultChannel: rule.channel,
+      isMerchant: true,
+    };
+  }
+  return null;
+}
+
 /** Suggest matching merchants & categories while typing in Quick Log. */
 export function getMerchantSuggestionsForLog(input: {
   query: string;
@@ -134,34 +217,46 @@ export function getMerchantSuggestionsForLog(input: {
   limit?: number;
 }): MerchantLogSuggestion[] {
   const q = input.query.trim();
-  if (!q || q.length < 2 || !input.searchIndex) return [];
-  const res = searchWithIndex(input.searchIndex, q, {
-    limit: input.limit ?? 4,
-    customAliases: input.customAliases,
-  });
-  const seen = new Set<string>();
+  if (!q || q.length < 2) return [];
+  const cleaned = cleanMerchantNoiseForMatch(q);
   const out: MerchantLogSuggestion[] = [];
-  for (const hit of res.hits) {
-    const label = hit.merchant?.name ?? hit.label;
-    const key = `${label.toLowerCase()}:${hit.categoryId}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const cat = input.categories.find((c) => c.id === hit.categoryId);
-    let defaultChannel: Channel = 'online';
-    if (hit.merchant) {
-      if (hit.merchant.channels.includes('online')) defaultChannel = 'online';
-      else if (hit.merchant.channels.includes('swipe')) defaultChannel = 'swipe';
-      else if (hit.merchant.channels.includes('upi')) defaultChannel = 'upi';
-    }
-    out.push({
-      label,
-      categoryId: hit.categoryId,
-      categoryLabel: cat?.label ?? hit.category.label,
-      defaultChannel,
-      isMerchant: Boolean(hit.merchant),
+  const seen = new Set<string>();
+
+  // 1. Respect canonical cards.json / search_data.json match first (preserves MCC rules & display names)
+  if (input.searchIndex) {
+    const queryForIndex = cleaned.length >= 2 ? cleaned : q;
+    const res = searchWithIndex(input.searchIndex, queryForIndex, {
+      limit: input.limit ?? 4,
+      customAliases: input.customAliases,
     });
+    for (const hit of res.hits) {
+      const label = hit.merchant?.name ?? hit.label;
+      const key = `${label.toLowerCase()}:${hit.categoryId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const cat = input.categories.find((c) => c.id === hit.categoryId);
+      let defaultChannel: Channel = 'online';
+      if (hit.merchant) {
+        if (hit.merchant.channels.includes('online')) defaultChannel = 'online';
+        else if (hit.merchant.channels.includes('swipe')) defaultChannel = 'swipe';
+        else if (hit.merchant.channels.includes('upi')) defaultChannel = 'upi';
+      }
+      out.push({
+        label,
+        categoryId: hit.categoryId,
+        categoryLabel: cat?.label ?? hit.category.label,
+        defaultChannel,
+        isMerchant: Boolean(hit.merchant),
+      });
+    }
   }
-  return out;
+
+  // 2. Fallback to high-precision Indian SMS/brand rule classifier for unmatched/noisy strings
+  if (out.length === 0) {
+    const ruleHit = classifyMerchantCategory(q, input.categories);
+    if (ruleHit) out.push(ruleHit);
+  }
+  return out.slice(0, input.limit ?? 4);
 }
 
 /**
@@ -175,27 +270,34 @@ export function resolveMerchantForLog(input: {
   customAliases?: Record<string, string>;
 }): MerchantLogSuggestion | null {
   const q = input.query.trim();
-  if (!q || q.length < 2 || !input.searchIndex) return null;
-  const res = searchWithIndex(input.searchIndex, q, {
-    limit: 1,
-    customAliases: input.customAliases,
-  });
-  if (res.unmatched || res.paymentApp || res.hits.length === 0) return null;
-  const hit = res.hits[0];
-  const cat = input.categories.find((c) => c.id === hit.categoryId);
-  let defaultChannel: Channel = 'online';
-  if (hit.merchant) {
-    if (hit.merchant.channels.includes('online')) defaultChannel = 'online';
-    else if (hit.merchant.channels.includes('swipe')) defaultChannel = 'swipe';
-    else if (hit.merchant.channels.includes('upi')) defaultChannel = 'upi';
+  if (!q || q.length < 2) return null;
+  const cleaned = cleanMerchantNoiseForMatch(q);
+
+  if (input.searchIndex) {
+    const res = searchWithIndex(input.searchIndex, cleaned.length >= 2 ? cleaned : q, {
+      limit: 1,
+      customAliases: input.customAliases,
+    });
+    if (!res.unmatched && !res.paymentApp && res.hits.length > 0) {
+      const hit = res.hits[0];
+      const cat = input.categories.find((c) => c.id === hit.categoryId);
+      let defaultChannel: Channel = 'online';
+      if (hit.merchant) {
+        if (hit.merchant.channels.includes('online')) defaultChannel = 'online';
+        else if (hit.merchant.channels.includes('swipe')) defaultChannel = 'swipe';
+        else if (hit.merchant.channels.includes('upi')) defaultChannel = 'upi';
+      }
+      return {
+        label: hit.merchant?.name ?? hit.label,
+        categoryId: hit.categoryId,
+        categoryLabel: cat?.label ?? hit.category.label,
+        defaultChannel,
+        isMerchant: Boolean(hit.merchant),
+      };
+    }
   }
-  return {
-    label: hit.merchant?.name ?? hit.label,
-    categoryId: hit.categoryId,
-    categoryLabel: cat?.label ?? hit.category.label,
-    defaultChannel,
-    isMerchant: Boolean(hit.merchant),
-  };
+
+  return classifyMerchantCategory(q, input.categories);
 }
 
 /**

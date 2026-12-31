@@ -62,14 +62,24 @@ public class SmsBridge {
         void onAuthResult(String jsonResult);
     }
 
+    public interface OriginVerifier {
+        boolean isAllowed();
+    }
+
     private final Activity activity;
+    private final OriginVerifier originVerifier;
     private final Runnable clearCacheAction;
     private final AuthCallback authCallback;
 
-    public SmsBridge(Activity activity, Runnable clearCacheAction, AuthCallback authCallback) {
+    public SmsBridge(Activity activity, OriginVerifier originVerifier, Runnable clearCacheAction, AuthCallback authCallback) {
         this.activity = activity;
+        this.originVerifier = originVerifier;
         this.clearCacheAction = clearCacheAction;
         this.authCallback = authCallback;
+    }
+
+    private boolean isCallerAllowed() {
+        return originVerifier != null && originVerifier.isAllowed();
     }
 
     private SharedPreferences prefs() {
@@ -78,11 +88,12 @@ public class SmsBridge {
 
     @JavascriptInterface
     public boolean isAvailable() {
-        return true;
+        return isCallerAllowed();
     }
 
     @JavascriptInterface
     public String getAppVersion() {
+        if (!isCallerAllowed()) return "";
         try {
             return activity.getPackageManager()
                 .getPackageInfo(activity.getPackageName(), 0)
@@ -94,26 +105,30 @@ public class SmsBridge {
 
     @JavascriptInterface
     public boolean supportsNativeGoogleAuth() {
-        return true;
+        return isCallerAllowed();
     }
 
     @JavascriptInterface
     public boolean hasNotificationPermission() {
+        if (!isCallerAllowed()) return false;
         return NotificationHelper.hasPermission(activity);
     }
 
     @JavascriptInterface
     public void requestNotificationPermission() {
+        if (!isCallerAllowed()) return;
         NotificationHelper.requestPermission(activity);
     }
 
     @JavascriptInterface
     public boolean showNotification(String title, String body) {
+        if (!isCallerAllowed()) return false;
         return NotificationHelper.show(activity, title, body);
     }
 
     @JavascriptInterface
     public boolean hasNotificationListenerAccess() {
+        if (!isCallerAllowed()) return false;
         try {
             String flat = Settings.Secure.getString(
                 activity.getContentResolver(),
@@ -127,6 +142,7 @@ public class SmsBridge {
 
     @JavascriptInterface
     public void openNotificationListenerSettings() {
+        if (!isCallerAllowed()) return;
         try {
             Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -192,12 +208,14 @@ public class SmsBridge {
 
     @JavascriptInterface
     public boolean hasNativeRefreshToken() {
+        if (!isCallerAllowed()) return false;
         String enc = prefs().getString(KEY_ENC_REFRESH, "");
         return enc != null && !enc.isEmpty();
     }
 
     @JavascriptInterface
     public void clearNativeGoogleSession() {
+        if (!isCallerAllowed()) return;
         prefs().edit()
             .remove(KEY_ENC_REFRESH)
             .remove(KEY_ENC_REFRESH_IV)
@@ -212,6 +230,7 @@ public class SmsBridge {
      */
     @JavascriptInterface
     public String refreshNativeGoogleToken() {
+        if (!isCallerAllowed()) return "ERR:unauthorized_origin";
         String refreshToken = loadRefreshTokenSecure();
         String clientId = prefs().getString(KEY_ANDROID_CLIENT_ID, "").trim();
         if (refreshToken == null || refreshToken.isEmpty() || clientId.isEmpty()) {
@@ -269,6 +288,7 @@ public class SmsBridge {
 
     @JavascriptInterface
     public boolean hasSmsPermission() {
+        if (!isCallerAllowed()) return false;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
         return activity.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
             && activity.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED;
@@ -276,6 +296,7 @@ public class SmsBridge {
 
     @JavascriptInterface
     public void requestSmsPermission() {
+        if (!isCallerAllowed()) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             activity.runOnUiThread(() -> activity.requestPermissions(
                 new String[]{ Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS },
@@ -286,7 +307,7 @@ public class SmsBridge {
 
     @JavascriptInterface
     public String scanPastSms(int limit) {
-        if (!hasSmsPermission()) return "[]";
+        if (!isCallerAllowed() || !hasSmsPermission()) return "[]";
         int maxRows = Math.max(10, Math.min(limit <= 0 ? 1000 : limit, 3000));
         JSONArray out = new JSONArray();
         Cursor cursor = null;
@@ -325,6 +346,7 @@ public class SmsBridge {
 
     @JavascriptInterface
     public void openExternal(String url) {
+        if (!isCallerAllowed()) return;
         if (url == null || !url.startsWith("https://")) return;
         Uri uri = Uri.parse(url);
         Intent intent = new Intent(Intent.ACTION_VIEW, uri);
@@ -338,6 +360,7 @@ public class SmsBridge {
 
     @JavascriptInterface
     public void clearWebCache() {
+        if (!isCallerAllowed()) return;
         if (clearCacheAction != null) {
             activity.runOnUiThread(clearCacheAction);
         }
@@ -345,6 +368,7 @@ public class SmsBridge {
 
     @JavascriptInterface
     public String saveFile(String filename, String mimeType, String content) {
+        if (!isCallerAllowed()) return "ERR:unauthorized_origin";
         String safeName = (filename == null || filename.trim().isEmpty())
             ? "cardpick-backup.json"
             : filename.replaceAll("[^A-Za-z0-9._-]", "_");
@@ -413,6 +437,7 @@ public class SmsBridge {
      */
     @JavascriptInterface
     public String autoSaveAppBackup(String jsonContent) {
+        if (!isCallerAllowed()) return "ERR:unauthorized_origin";
         if (jsonContent == null || jsonContent.trim().isEmpty()) return "ERR:Empty backup.";
         byte[] bytes = jsonContent.getBytes(StandardCharsets.UTF_8);
         String filename = "cardpick-backup.json";
@@ -491,6 +516,7 @@ public class SmsBridge {
 
     @JavascriptInterface
     public String getAppBackupInfo() {
+        if (!isCallerAllowed()) return "{}";
         try {
             JSONObject obj = new JSONObject();
             obj.put("folder", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? "Documents/CardPick" : "CardPick");
@@ -508,6 +534,7 @@ public class SmsBridge {
      */
     @JavascriptInterface
     public String shareBackupToDrive(String filename, String jsonContent) {
+        if (!isCallerAllowed()) return "ERR:unauthorized_origin";
         String safeName = (filename == null || filename.trim().isEmpty())
             ? "cardpick-backup.json"
             : filename.replaceAll("[^A-Za-z0-9._-]", "_");
@@ -551,11 +578,13 @@ public class SmsBridge {
 
     @JavascriptInterface
     public String getAndroidGoogleClientId() {
+        if (!isCallerAllowed()) return "";
         return prefs().getString(KEY_ANDROID_CLIENT_ID, "");
     }
 
     @JavascriptInterface
     public void setAndroidGoogleClientId(String clientId) {
+        if (!isCallerAllowed()) return;
         String clean = clientId == null ? "" : clientId.trim();
         prefs().edit().putString(KEY_ANDROID_CLIENT_ID, clean).commit();
     }
@@ -566,6 +595,7 @@ public class SmsBridge {
      */
     @JavascriptInterface
     public String startNativeGoogleSignIn(String rawClientId) {
+        if (!isCallerAllowed()) return "ERR:unauthorized_origin";
         String clientId = rawClientId == null ? "" : rawClientId.trim();
         if (clientId.isEmpty()) {
             clientId = prefs().getString(KEY_ANDROID_CLIENT_ID, "").trim();
@@ -710,6 +740,7 @@ public class SmsBridge {
 
     @JavascriptInterface
     public String consumePendingSms() {
+        if (!isCallerAllowed()) return "[]";
         try {
             SharedPreferences p = activity.getSharedPreferences(SmsReceiver.PREFS_NAME, Context.MODE_PRIVATE);
             String raw = p.getString(SmsReceiver.KEY_PENDING, "[]");

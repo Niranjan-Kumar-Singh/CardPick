@@ -5,7 +5,8 @@ import { getTodayYmdIST } from '../engine/cycles';
 import { formatPaise } from '../engine/format';
 import { getCardAccent, triggerHaptic } from '../engine/theme';
 import type { CategoryDef, Transaction, UserCard } from '../engine/types';
-import { CategoryIcon, PlusIcon } from './Icons';
+import { CategoryIcon, PlusIcon, TrashIcon } from './Icons';
+import { ConfirmModal } from './ConfirmModal';
 
 interface TransactionsViewProps {
   userCards: UserCard[];
@@ -45,10 +46,18 @@ export function TransactionsView({
   const [cardFilter, setCardFilter] = useState('all');
   const [catFilter, setCatFilter] = useState('all');
   const [rangeFilter, setRangeFilter] = useState<'all' | '30d' | 'month'>('all');
-  const [swipedTxId, setSwipedTxId] = useState<string | null>(null);
-  const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const [confirmDeleteTx, setConfirmDeleteTx] = useState<Transaction | null>(null);
   const [scrollWindow, setScrollWindow] = useState({ offset: 0, viewport: 800 });
   const listRef = useRef<HTMLDivElement>(null);
+
+  const formatTxTime = (tx: Transaction): string => {
+    if (tx.txTime && /^\d{2}:\d{2}$/.test(tx.txTime)) return tx.txTime;
+    if (tx.createdAt && Number.isFinite(tx.createdAt) && tx.createdAt > 0) {
+      const ist = new Date(tx.createdAt + 5.5 * 3600 * 1000);
+      return `${String(ist.getUTCHours()).padStart(2, '0')}:${String(ist.getUTCMinutes()).padStart(2, '0')}`;
+    }
+    return '';
+  };
 
   const cardMap = useMemo(() => new Map(userCards.map((c) => [c.id, c])), [userCards]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
@@ -192,24 +201,13 @@ export function TransactionsView({
     const cat = catMap.get(tx.categoryId);
     const accent = card ? getCardAccent(card) : '#3DF2A6';
     const missed = tx.type === 'spend' ? Math.max(0, tx.bestReward - tx.rewardEstimate) : 0;
-    const isSwiped = swipedTxId === tx.id;
+    const timeHm = formatTxTime(tx);
 
     return (
-      <div
-        key={tx.id}
-        class={`tx-row-wrap ${isSwiped ? 'is-swiped' : ''}`}
-        onTouchStart={(e) => setTouchStartX(e.touches[0]?.clientX ?? null)}
-        onTouchEnd={(e) => {
-          if (touchStartX === null) return;
-          const endX = e.changedTouches[0]?.clientX ?? touchStartX;
-          if (touchStartX - endX > 48) setSwipedTxId(tx.id);
-          else if (endX - touchStartX > 36) setSwipedTxId(null);
-          setTouchStartX(null);
-        }}
-      >
+      <div key={tx.id} class="tx-row-wrap tx-row-wrap--clean">
         <button
           type="button"
-          class="tx-row"
+          class="tx-row tx-row--clean"
           onClick={() => onEditTransaction(tx)}
         >
           <span
@@ -228,11 +226,16 @@ export function TransactionsView({
             <span class="tx-row__meta">
               {card?.short ?? tx.cardId}
               {card?.last4 ? ` ${maskLast4(card.last4)}` : ''}
-              {tx.txTime ? ` · ${tx.txTime}` : ''}
-              {tx.note ? ` · ${tx.note}` : ''}
             </span>
+            {(timeHm || cat?.label) && (
+              <span class="tx-row__meta">
+                {timeHm ?? ''}
+                {timeHm && cat?.label ? ' · ' : ''}
+                {cat?.label ?? ''}
+              </span>
+            )}
             {missed > 0 && (
-              <span class={`tx-row__missed ${privacyMode ? 'is-masked' : ''}`}>
+              <span class="tx-row__missed">
                 Missed {formatPaise(missed, true)} rewards
               </span>
             )}
@@ -240,32 +243,31 @@ export function TransactionsView({
 
           <span class="tx-row__right">
             <span
-              class={`tx-row__amount tabular ${tx.type !== 'spend' ? 'tx-row__amount--credit' : ''} ${privacyMode ? 'is-masked' : ''}`}
+              class={`tx-row__amount tabular ${tx.type !== 'spend' ? 'tx-row__amount--credit' : ''}`}
             >
               {tx.type === 'spend' ? formatPaise(tx.amount) : `-${formatPaise(tx.amount)}`}
             </span>
             {tx.type === 'spend' && tx.rewardEstimate > 0 && (
-              <span class={`tx-row__reward tabular ${privacyMode ? 'is-masked' : ''}`}>
+              <span class="tx-row__reward tabular">
                 +{formatPaise(tx.rewardEstimate, true)}
               </span>
             )}
           </span>
         </button>
 
-        <div class="tx-row__swipe-actions">
-          <button
-            type="button"
-            class="btn btn--danger btn--compact"
-            aria-label={`Delete ${tx.merchant}`}
-            onClick={() => {
-              triggerHaptic(8);
-              onDeleteTransaction(tx);
-              setSwipedTxId(null);
-            }}
-          >
-            Delete
-          </button>
-        </div>
+        <button
+          type="button"
+          class="tx-row__del-btn"
+          aria-label={`Delete ${tx.merchant}`}
+          title={`Delete ${tx.merchant}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            triggerHaptic(6);
+            setConfirmDeleteTx(tx);
+          }}
+        >
+          <TrashIcon size={15} />
+        </button>
       </div>
     );
   };
@@ -467,6 +469,25 @@ export function TransactionsView({
           ))}
         </div>
       )}
+      <ConfirmModal
+        open={confirmDeleteTx !== null}
+        title="Delete transaction?"
+        message={
+          confirmDeleteTx
+            ? `Remove ${confirmDeleteTx.merchant} (${formatPaise(confirmDeleteTx.amount)}) from your history?`
+            : ''
+        }
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        danger
+        onConfirm={() => {
+          if (confirmDeleteTx) {
+            onDeleteTransaction(confirmDeleteTx);
+          }
+          setConfirmDeleteTx(null);
+        }}
+        onCancel={() => setConfirmDeleteTx(null)}
+      />
     </div>
   );
 }

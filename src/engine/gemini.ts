@@ -13,7 +13,80 @@ import type {
 
 export const GEMINI_KEY_STORAGE_KEY = 'cardpick.gemini-key.v1';
 export const GEMINI_MODEL_STORAGE_KEY = 'cardpick.gemini-model.v1';
+export const GEMINI_CONSENT_STORAGE_KEY = 'cardpick.gemini-consent.v1';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+export function hasGeminiConsent(): boolean {
+  try {
+    return window.localStorage.getItem(GEMINI_CONSENT_STORAGE_KEY) === 'accepted';
+  } catch {
+    return false;
+  }
+}
+
+export function setGeminiConsent(accepted: boolean): void {
+  try {
+    if (accepted) {
+      window.localStorage.setItem(GEMINI_CONSENT_STORAGE_KEY, 'accepted');
+    } else {
+      window.localStorage.removeItem(GEMINI_CONSENT_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export interface GenericCardAlias {
+  aliasId: string; // e.g. "card_1"
+  aliasLabel: string; // e.g. "Card 1"
+  card: UserCard;
+}
+
+export function buildGenericCardAliases(activeCards: UserCard[]): GenericCardAlias[] {
+  return activeCards.map((card, idx) => ({
+    aliasId: `card_${idx + 1}`,
+    aliasLabel: `Card ${idx + 1}`,
+    card,
+  }));
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Scrubs owned card last-4 digits, nicknames, and short names from outgoing prompts/SMS
+ * before sending to Google Gemini, replacing them with generic labels ("Card 1", etc.).
+ */
+export function anonymizePromptForGemini(
+  rawPrompt: string,
+  aliases: GenericCardAlias[]
+): { sanitizedPrompt: string; matchedCard?: UserCard } {
+  let out = rawPrompt;
+  let matchedCard: UserCard | undefined;
+
+  for (const a of aliases) {
+    const l4 = a.card.last4?.trim();
+    if (l4 && /^\d{4}$/.test(l4)) {
+      const re = new RegExp(`(?:[xX*#\\-]+)?\\b${escapeRegExp(l4)}\\b`, 'g');
+      if (re.test(out)) {
+        if (!matchedCard) matchedCard = a.card;
+        out = out.replace(re, a.aliasLabel);
+      }
+    }
+    for (const label of [a.card.nickname, a.card.short]) {
+      const clean = label?.trim();
+      if (!clean || clean.length < 3) continue;
+      const re = new RegExp(`\\b${escapeRegExp(clean)}\\b`, 'gi');
+      if (re.test(out)) {
+        if (!matchedCard) matchedCard = a.card;
+        out = out.replace(re, a.aliasLabel);
+      }
+    }
+  }
+
+  return { sanitizedPrompt: out, matchedCard };
+}
 
 export const GEMINI_FALLBACK_MODELS = [
   'gemini-3.5-flash-lite',
@@ -268,14 +341,12 @@ const GEMINI_TOOLS = [
       {
         name: 'log_transaction',
         description:
-          'Prepare a credit card transaction for the user to log in CardPick. Match card by cardId, cardLast4 (last 4 digits), or cardHint (bank/account/card name).',
+          'Prepare a credit card transaction for the user to log in CardPick using the generic cardId (e.g. "card_1").',
         parameters: {
           type: 'OBJECT',
           properties: {
             amountRupees: { type: 'NUMBER', description: 'Transaction amount in INR rupees (> 0).' },
-            cardId: { type: 'STRING', description: 'Exact id of the user card if known.' },
-            cardLast4: { type: 'STRING', description: 'Last 4 digits of the card mentioned by the user (e.g. 4417).' },
-            cardHint: { type: 'STRING', description: 'Bank, account, or card name hint mentioned by the user (e.g. HDFC, Axis, Millennia).' },
+            cardId: { type: 'STRING', description: 'Generic alias id of the user card (e.g. card_1, card_2).' },
             merchant: { type: 'STRING', description: "Merchant or shop name (e.g. Domino's, Blinkit)." },
             categoryId: { type: 'STRING', description: 'Exact categoryId from the context list.' },
             channel: { type: 'STRING', enum: ['online', 'swipe', 'upi'] },
@@ -348,41 +419,31 @@ function extractGroundedSources(json: {
 }
 
 function resolveUserCardFromArgs(input: {
-  activeCards: UserCard[];
+  aliases: GenericCardAlias[];
   requestedCardId: string;
-  requestedLast4: string;
-  cardHint: string;
-  prompt: string;
+  localMatchedCard?: UserCard;
 }): { card: UserCard | undefined; exactMatch: boolean } {
-  const { activeCards, requestedCardId, requestedLast4, cardHint, prompt } = input;
-  if (activeCards.length === 0) return { card: undefined, exactMatch: false };
+  const { aliases, requestedCardId, localMatchedCard } = input;
+  if (aliases.length === 0) return { card: undefined, exactMatch: false };
 
-  // 1. Exact cardId
-  if (requestedCardId) {
-    const hit = activeCards.find((c) => c.id === requestedCardId);
-    if (hit) return { card: hit, exactMatch: true };
-  }
-
-  // 2. Exact last-4 digits from tool arg or user prompt
-  const last4Candidate =
-    /^\d{4}$/.test(requestedLast4)
-      ? requestedLast4
-      : prompt.match(/(?:ending|last\s*4|card|acct?|a\/c|xx|\*)[\s:#xX*-]*(\d{4})\b/i)?.[1] ?? '';
-  if (last4Candidate) {
-    const hits = activeCards.filter((c) => c.last4?.trim() === last4Candidate);
-    if (hits.length === 1) return { card: hits[0], exactMatch: true };
-  }
-
-  // 3. Bank / card nickname / issuer hint (strictly when exactly 1 active card matches)
-  const hint = cardHint.trim().toLowerCase();
-  if (hint) {
-    const hits = activeCards.filter((c) =>
-      `${c.nickname} ${c.short} ${c.issuer}`.toLowerCase().includes(hint)
+  // 1. Exact generic alias returned by Gemini (e.g. "card_1" or "Card 1")
+  const normReq = requestedCardId.trim().toLowerCase();
+  if (normReq) {
+    const hit = aliases.find(
+      (a) =>
+        a.aliasId.toLowerCase() === normReq ||
+        a.aliasLabel.toLowerCase() === normReq ||
+        a.card.id.toLowerCase() === normReq
     );
-    if (hits.length === 1) return { card: hits[0], exactMatch: true };
+    if (hit) return { card: hit.card, exactMatch: true };
   }
 
-  return { card: activeCards[0], exactMatch: activeCards.length === 1 };
+  // 2. Card matched locally BEFORE sending to Gemini (from last-4 digits or card nickname)
+  if (localMatchedCard) {
+    return { card: localMatchedCard, exactMatch: true };
+  }
+
+  return { card: aliases[0].card, exactMatch: aliases.length === 1 };
 }
 
 async function runGroundedWebSearch(input: {
@@ -390,6 +451,7 @@ async function runGroundedWebSearch(input: {
   apiKey: string;
   model: string;
   userCards: UserCard[];
+  aliases: GenericCardAlias[];
   todayYmd: string;
   runtimeData?: CardsData;
   enabledCardIds?: Set<string>;
@@ -397,10 +459,9 @@ async function runGroundedWebSearch(input: {
   capAdjustments?: CapAdjustmentEntry[];
   fetchImpl?: typeof fetch;
 }): Promise<GeminiAssistantReply> {
-  const activeCards = input.userCards.filter((c) => !c.archivedAt);
-  // Privacy: send card product names/issuers only, NEVER raw last-4 digits to Google Search
-  const cardNames = activeCards
-    .map((c) => `- ${c.nickname} (${c.issuer}, supports: ${c.supports.join('/')})`)
+  // Privacy: NEVER send real card nicknames, issuers, or last-4 digits to Gemini
+  const cardNames = input.aliases
+    .map((a) => `- ${a.aliasLabel} (supports: ${a.card.supports.join('/')})`)
     .join('\n');
 
   const sysText = `You are CardPick Assistant helping an Indian shopper pick the best credit card they ALREADY own using live Google Search results.
@@ -594,14 +655,12 @@ Answer briefly in 2-4 plain-English sentences using general Indian credit card k
 
 function buildSystemContext(input: {
   runtimeData: CardsData;
-  userCards: UserCard[];
+  aliases: GenericCardAlias[];
   todayYmd: string;
 }): string {
-  const activeCards = input.userCards.filter((c) => !c.archivedAt);
-  const cardLines = activeCards
+  const cardLines = input.aliases
     .map(
-      (c) =>
-        `- id="${c.id}" name="${c.nickname}" short="${c.short}" last4="${c.last4 ?? ''}" supports=${c.supports.join('/')}`
+      (a) => `- id="${a.aliasId}" label="${a.aliasLabel}" supports=${a.card.supports.join('/')}`
     )
     .join('\n');
   const catLines = input.runtimeData.categories
@@ -609,17 +668,17 @@ function buildSystemContext(input: {
     .map((c) => `- id="${c.id}" label="${c.label}"`)
     .join('\n');
 
-  return `You are CardPick Assistant inside an Indian personal credit card tracker PWA.
+  return `You are CardPick Assistant inside an Indian personal credit card tracker app.
 Today's date (IST): ${input.todayYmd}.
-User's active cards:
+User's active cards (anonymized — use only these generic ids/labels):
 ${cardLines || '(none)'}
 
 Available categories:
 ${catLines}
 
 Rules:
-- For logging a spend/refund/bill payment or parsing a bank SMS alert, ALWAYS call log_transaction. Pass cardLast4 whenever the user gives last 4 digits, or cardHint for bank/account names. Never ask the user to manually copy JSON.
-- For current offers, instant discounts, product shopping comparisons (e.g. iPhone, laptop, flights, Amazon/Flipkart sale), or anything requiring up-to-date internet info, call search_web_offers.
+- For logging a spend/refund/bill payment or parsing a bank SMS alert, ALWAYS call log_transaction using the generic cardId (e.g. "card_1"). Never ask the user to manually copy JSON.
+- For current offers, instant discounts, product shopping comparisons (e.g. phones, laptops, flights, sales), or anything requiring up-to-date internet info, call search_web_offers.
 - For standard reward-rate questions ("which card for groceries/dining/fuel"), call find_best_card so you give CardPick's exact deterministic reward rate.
 - For spending/rewards questions, ALWAYS call get_spending_summary.
 - Keep replies concise (1-3 short sentences), plain English, INR format (₹).`;
@@ -648,14 +707,21 @@ export async function runGeminiAssistant(input: {
 
   const todayYmd = input.todayYmd ?? getTodayYmdIST();
   const modelToUse = input.model?.trim() || DEFAULT_GEMINI_MODEL;
+  const activeCards = input.userCards.filter((c) => !c.archivedAt);
+  const aliases = buildGenericCardAliases(activeCards);
+  const { sanitizedPrompt, matchedCard: localMatchedCard } = anonymizePromptForGemini(
+    input.prompt,
+    aliases
+  );
 
   // Explicit "Search web" mode runs grounded Google Search directly (cannot mix with functionDeclarations)
   if (input.forceWebSearch) {
     return runGroundedWebSearch({
-      query: input.prompt,
+      query: sanitizedPrompt,
       apiKey: key,
       model: modelToUse,
       userCards: input.userCards,
+      aliases,
       todayYmd,
       runtimeData: input.runtimeData,
       enabledCardIds: input.enabledCardIds,
@@ -674,13 +740,13 @@ export async function runGeminiAssistant(input: {
           {
             text: buildSystemContext({
               runtimeData: input.runtimeData,
-              userCards: input.userCards,
+              aliases,
               todayYmd,
             }),
           },
         ],
       },
-      contents: [{ role: 'user', parts: [{ text: input.prompt }] }],
+      contents: [{ role: 'user', parts: [{ text: sanitizedPrompt }] }],
       tools: GEMINI_TOOLS,
     },
     fetchImpl: input.fetchImpl,
@@ -726,7 +792,6 @@ export async function runGeminiAssistant(input: {
   }
 
   const args = fnCall.args ?? {};
-  const activeCards = input.userCards.filter((c) => !c.archivedAt);
 
   if (fnCall.name === 'log_transaction') {
     const amountRupees = Number(args.amountRupees);
@@ -734,11 +799,9 @@ export async function runGeminiAssistant(input: {
       return { text: 'I could not find a valid rupee amount to log.' };
     }
     const resolved = resolveUserCardFromArgs({
-      activeCards,
+      aliases,
       requestedCardId: typeof args.cardId === 'string' ? args.cardId : '',
-      requestedLast4: typeof args.cardLast4 === 'string' ? args.cardLast4.trim() : '',
-      cardHint: typeof args.cardHint === 'string' ? args.cardHint : '',
-      prompt: input.prompt,
+      localMatchedCard,
     });
     const card = resolved.card;
     if (!card) {
@@ -782,13 +845,15 @@ export async function runGeminiAssistant(input: {
   }
 
   if (fnCall.name === 'search_web_offers') {
-    const q = typeof args.query === 'string' && args.query.trim() ? args.query.trim() : input.prompt;
+    const q = typeof args.query === 'string' && args.query.trim() ? args.query.trim() : sanitizedPrompt;
+    const { sanitizedPrompt: safeQ } = anonymizePromptForGemini(q, aliases);
     try {
       return await runGroundedWebSearch({
-        query: q,
+        query: safeQ,
         apiKey: key,
         model: modelToUse,
         userCards: input.userCards,
+        aliases,
         todayYmd,
         runtimeData: input.runtimeData,
         enabledCardIds: input.enabledCardIds,

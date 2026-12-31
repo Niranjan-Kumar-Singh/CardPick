@@ -20,7 +20,6 @@ import {
   BellIcon,
   BrandLogo,
   CardsIcon,
-  EyeOffIcon,
   GridIcon,
   MoonIcon,
   PlusIcon,
@@ -2474,21 +2473,6 @@ export function App() {
               )}
               <button
                 type="button"
-                class={`icon-btn ${state.privacyMode ? 'is-pinned' : ''}`}
-                aria-label={state.privacyMode ? 'Show amounts and last 4' : 'Hide amounts and last 4'}
-                title={state.privacyMode ? 'Show amounts and last 4' : 'Hide amounts and last 4'}
-                aria-pressed={Boolean(state.privacyMode)}
-                onClick={() =>
-                  updateState((prev) => ({
-                    ...prev,
-                    privacyMode: !prev.privacyMode,
-                  }))
-                }
-              >
-                <EyeOffIcon size={18} />
-              </button>
-              <button
-                type="button"
                 class="icon-btn"
                 aria-label={effectiveIsLight ? 'Switch to dark theme' : 'Switch to light theme'}
                 onClick={() =>
@@ -2565,7 +2549,7 @@ export function App() {
                   },
                 }))
               }
-              privacyMode={Boolean(state.privacyMode)}
+              privacyMode={false}
               enabledCards={enabledCardsMap}
               activeCapUsage={activeCapUsage}
               channelByMerchant={state.channelByMerchant}
@@ -2763,7 +2747,7 @@ export function App() {
               data={data}
               userCards={activeCards}
               transactions={activeTransactions}
-              privacyMode={Boolean(state.privacyMode)}
+              privacyMode={false}
               categoryId={route.categoryId}
               merchantName={route.merchantName}
               titleLabel={route.label}
@@ -2855,7 +2839,7 @@ export function App() {
               caps={data.caps}
               transactions={activeTransactions}
               activeCapUsage={activeCapUsage}
-              privacyMode={Boolean(state.privacyMode)}
+              privacyMode={false}
               syncEnabled={Boolean(state.sync?.enabled)}
               syncStatus={syncStatus}
               lastSyncedAt={state.sync?.lastSyncedAt}
@@ -2880,7 +2864,7 @@ export function App() {
               categories={data.categories}
               cycleArchives={state.cycleArchives ?? []}
               autoArchiveEndedCycles={Boolean(state.autoArchiveEndedCycles)}
-              privacyMode={Boolean(state.privacyMode)}
+              privacyMode={false}
               onOpenTransactions={() => pushRoute({ view: 'transactions', overlay: null })}
               onOpenLogNew={() => {
                 setLogInitial(null);
@@ -2935,7 +2919,7 @@ export function App() {
                   state.dismissedDuplicatePairs ?? []
                 ).possibleDuplicates
               }
-              privacyMode={Boolean(state.privacyMode)}
+              privacyMode={false}
               onEditTransaction={(tx) => {
                 setLogInitial({ editingTx: tx });
                 openOverlay('log-tx');
@@ -3180,7 +3164,7 @@ export function App() {
           staleAfterDays={data.meta.stale_after_days}
           transactions={activeTransactions}
           activeCapUsage={activeCapUsage}
-          privacyMode={Boolean(state.privacyMode)}
+          privacyMode={false}
           onClose={closeOverlayOrGoBack}
           onUpdateCard={handleUpdateCard}
           onArchiveCard={handleArchiveCard}

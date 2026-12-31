@@ -64,7 +64,6 @@ import {
   CloudIcon,
   CopyIcon,
   DownloadIcon,
-  EyeOffIcon,
   InfoIcon,
   LockIcon,
   MoonIcon,
@@ -161,7 +160,6 @@ export function SettingsView({
   onOpenRules,
   onCloseRules,
   onThemeChange,
-  onTogglePrivacyMode,
   onUpdateAppLock,
   onLockNow,
   onInstallClick,
@@ -835,8 +833,28 @@ export function SettingsView({
               )}
             </div>
 
+              <div class="callout callout--info" role="note" style={{ marginBottom: '4px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
+                  <span style={{ fontSize: '0.8125rem' }}>
+                    <strong>Separate storage:</strong> The Android app and the Chrome app keep
+                    separate local data on your phone.
+                  </span>
+                  <button
+                    type="button"
+                    class="text-btn"
+                    style={{ alignSelf: 'flex-start', padding: 0, minHeight: '28px', fontSize: '0.8125rem' }}
+                    onClick={() => {
+                      const el = document.getElementById('export-import-file-group');
+                      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }}
+                  >
+                    Export or import to move data &darr;
+                  </button>
+                </div>
+              </div>
+
             {/* File Backup & Restore */}
-            <div class="list-group">
+            <div id="export-import-file-group" class="list-group">
               <button
                 type="button"
                 class="list-row"
@@ -956,7 +974,7 @@ export function SettingsView({
           <span class="settings-accordion__title-wrap">
             <strong>Privacy and security</strong>
             <span class="field-helper">
-              {appLockEnabled ? 'PIN lock on' : 'Hide numbers & optional PIN lock'}
+              {appLockEnabled ? 'PIN lock on' : 'Optional PIN lock'}
             </span>
           </span>
           <ChevronRightIcon
@@ -967,28 +985,6 @@ export function SettingsView({
 
         {openSection === 'privacy' && (
           <div class="settings-accordion__body">
-            <div class="list-group">
-              <div class="list-row">
-                <span class="list-row__left">
-                  <EyeOffIcon size={17} />
-                  <span>Privacy mode (hide ₹ &amp; last 4)</span>
-                </span>
-                <label class="toggle-switch" for="toggle-privacy-mode">
-                  <span class="sr-only">Hide amounts and last 4 digits</span>
-                  <input
-                    id="toggle-privacy-mode"
-                    type="checkbox"
-                    class="toggle-switch__input"
-                    checked={Boolean(state.privacyMode)}
-                    onChange={(e) => onTogglePrivacyMode(e.currentTarget.checked)}
-                  />
-                  <span class="toggle-switch__track" aria-hidden="true">
-                    <span class="toggle-switch__thumb" />
-                  </span>
-                </label>
-              </div>
-            </div>
-
             <div class="security-card">
               <div class="security-card__head">
                 <span class="list-row__left">
@@ -1370,7 +1366,7 @@ export function SettingsView({
                   <div>
                     <strong>4. Gemini AI Assistant (optional)</strong>
                     <p class="field-helper" style={{ margin: '2px 0 0' }}>
-                      Your Jio Gemini app plan does not cover website API calls. Create a free API key at{' '}
+                      Consumer Gemini app plans do not cover API calls from third-party apps. Create a free API key at{' '}
                       <strong>aistudio.google.com/apikey</strong> and paste it below. If live web search
                       hits free-tier quota, CardPick automatically falls back to its built-in reward engine.
                     </p>
@@ -1473,8 +1469,8 @@ export function SettingsView({
             <div class="security-card sync-card">
               <strong>AI Assistant (Gemini)</strong>
               <p class="field-helper" style={{ margin: 0 }}>
-                Your <strong>Jio Gemini subscription</strong> covers the Gemini mobile app, not API
-                calls from websites. To enable AI inside CardPick, create a{' '}
+                Consumer Gemini app subscriptions don&apos;t cover API calls from third-party apps
+                or websites. To enable AI inside CardPick, create a{' '}
                 <strong>free Gemini API key</strong> at{' '}
                 <a
                   href="https://aistudio.google.com/apikey"

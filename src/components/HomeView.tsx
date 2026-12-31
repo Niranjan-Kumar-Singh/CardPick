@@ -92,7 +92,6 @@ export function HomeView({
   onBackupNow,
   rotatingTip = null,
   onDismissTip,
-  privacyMode = false,
   enabledCards,
   activeCapUsage,
   channelByMerchant,
@@ -187,68 +186,119 @@ export function HomeView({
         </div>
       )}
 
-      <h1 class="home-headline">
-        {COPY.home.headlineLine1}
-        <br />
-        {COPY.home.headlineLine2}
-      </h1>
-
-      {summaryState.mode === 'no-cards' ? (
-        <div class="home-no-cards-group">
-          <button
-            type="button"
-            class="home-summary-strip"
-            onClick={onOpenAddCard}
-          >
-            <span class="home-summary-strip__left">
-              <ChartIcon size={16} />
-              <span>{summaryState.text}</span>
-            </span>
-            <ChevronRightIcon size={16} />
-          </button>
-          {onTryDemo && (
+      <div class="home-hero-deck">
+        <div class="home-hero-deck__glow" aria-hidden="true" />
+        <div class="home-hero-deck__top">
+          <div>
+            <span class="home-hero-eyebrow">Smart Checkout</span>
+            <h1 class="home-headline home-headline--hero">
+              {COPY.home.headlineLine1}
+              <br />
+              {COPY.home.headlineLine2}
+            </h1>
+          </div>
+          {hasActiveCards && onOpenLogSpend && (
             <button
               type="button"
-              class="btn btn--surface btn--small home-demo-btn"
-              onClick={onTryDemo}
+              class="btn btn--primary btn--compact home-hero-cta"
+              onClick={onOpenLogSpend}
             >
-              Try with sample cards
+              + Log spend
             </button>
           )}
         </div>
-      ) : (
-        insightsSummary &&
-        onOpenInsights && (
-          <button type="button" class="home-summary-strip" onClick={onOpenInsights}>
-            <span class="home-summary-strip__left">
-              <ChartIcon size={16} />
-              {summaryState.mode === 'no-spend' ? (
-                <span>
-                  {summaryState.text}
-                  {insightsSummary.nextOverallDue
-                    ? ` · Due ${formatShortDate(insightsSummary.nextOverallDue.dueDate)}`
-                    : ''}
+
+        {summaryState.mode === 'no-cards' ? (
+          <div class="home-no-cards-group">
+            <button
+              type="button"
+              class="home-summary-strip"
+              onClick={onOpenAddCard}
+            >
+              <span class="home-summary-strip__left">
+                <ChartIcon size={16} />
+                <span>{summaryState.text}</span>
+              </span>
+              <ChevronRightIcon size={16} />
+            </button>
+            {onTryDemo && (
+              <button
+                type="button"
+                class="btn btn--surface btn--small home-demo-btn"
+                onClick={onTryDemo}
+              >
+                Try with sample cards
+              </button>
+            )}
+          </div>
+        ) : (
+          insightsSummary &&
+          onOpenInsights && (
+            <div class="home-bento-grid" role="region" aria-label="Cycle snapshot">
+              <button type="button" class="home-bento-tile" onClick={onOpenInsights}>
+                <span class="home-bento-tile__label">This cycle</span>
+                <strong class="home-bento-tile__val tabular">
+                  <AnimatedMoney value={insightsSummary.totalCycleSpendPaise} privacyMode={false} />
+                </strong>
+                <span class="home-bento-tile__sub">
+                  {summaryState.mode === 'no-spend'
+                    ? 'No spend yet'
+                    : `${insightsSummary.activeCardsWithSpend} ${insightsSummary.activeCardsWithSpend === 1 ? 'card' : 'cards'} active`}
                 </span>
+              </button>
+
+              <button type="button" class="home-bento-tile home-bento-tile--ok" onClick={onOpenInsights}>
+                <span class="home-bento-tile__label">Earned</span>
+                <strong class="home-bento-tile__val tabular" style={{ color: 'var(--ok-text)' }}>
+                  +<AnimatedMoney value={insightsSummary.totalRewardEarnedPaise} concise privacyMode={false} />
+                </strong>
+                <span class="home-bento-tile__sub">Rewards this cycle</span>
+              </button>
+
+              {insightsSummary.nextOverallDue ? (
+                <button
+                  type="button"
+                  class="home-bento-tile"
+                  onClick={() => onOpenCardDetails(insightsSummary.nextOverallDue!.card as unknown as CardDef)}
+                >
+                  <span class="home-bento-tile__label">Next due</span>
+                  <strong class="home-bento-tile__val tabular">
+                    {formatShortDate(insightsSummary.nextOverallDue.dueDate)}
+                  </strong>
+                  <span class="home-bento-tile__sub">{insightsSummary.nextOverallDue.card.short}</span>
+                </button>
               ) : (
-                <span>
-                  This cycle{' '}
-                  <AnimatedMoney
-                    value={insightsSummary.totalCycleSpendPaise}
-                    privacyMode={privacyMode}
-                    class="home-summary-strip__amt"
-                  />{' '}
-                  across {insightsSummary.activeCardsWithSpend}{' '}
-                  {insightsSummary.activeCardsWithSpend === 1 ? 'card' : 'cards'}
-                  {insightsSummary.nextOverallDue
-                    ? ` · Due ${formatShortDate(insightsSummary.nextOverallDue.dueDate)}`
-                    : ''}
-                </span>
+                <button type="button" class="home-bento-tile" onClick={onOpenInsights}>
+                  <span class="home-bento-tile__label">Wallet</span>
+                  <strong class="home-bento-tile__val tabular">{activeWalletCount}</strong>
+                  <span class="home-bento-tile__sub">Active {activeWalletCount === 1 ? 'card' : 'cards'}</span>
+                </button>
               )}
-            </span>
-            <ChevronRightIcon size={16} />
-          </button>
-        )
-      )}
+
+              <button
+                type="button"
+                class={`home-bento-tile ${insightsSummary.totalRewardMissedPaise > 0 ? 'home-bento-tile--warn' : ''}`}
+                onClick={onOpenInsights}
+              >
+                <span class="home-bento-tile__label">Missed</span>
+                <strong
+                  class="home-bento-tile__val tabular"
+                  style={
+                    insightsSummary.totalRewardMissedPaise > 0
+                      ? { color: 'var(--warn-text)' }
+                      : undefined
+                  }
+                >
+                  <AnimatedMoney value={insightsSummary.totalRewardMissedPaise} concise privacyMode={false} />
+                </strong>
+                <span class="home-bento-tile__sub">
+                  {insightsSummary.totalRewardMissedPaise > 0 ? 'Could earn more' : 'Optimal choices'}
+                </span>
+              </button>
+            </div>
+          )
+        )}
+      </div>
 
       {showSetupChecklist && (
         (() => {
@@ -376,22 +426,6 @@ export function HomeView({
         </div>
       )}
 
-      {insightsSummary && transactionsCount > 0 && onOpenInsights && (
-        <button type="button" class="home-rewards-line" onClick={onOpenInsights}>
-          <span>
-            You&apos;ve earned about{' '}
-            <strong class="tabular">
-              <AnimatedMoney value={insightsSummary.totalRewardEarnedPaise} privacyMode={privacyMode} />
-            </strong>{' '}
-            this cycle and missed about{' '}
-            <strong class="tabular">
-              <AnimatedMoney value={insightsSummary.totalRewardMissedPaise} privacyMode={privacyMode} />
-            </strong>
-          </span>
-          <ChevronRightIcon size={15} />
-        </button>
-      )}
-
       {showNotBackedUp && onBackupNow && (
         <div class="home-sync-bar">
           <NotBackedUpChip onBackupNow={onBackupNow} busy={syncBusy} />
@@ -480,7 +514,7 @@ export function HomeView({
 
       <section class="home-section">
         <h2 class="section-heading">{COPY.home.quickTitle}</h2>
-        <div class="quick-rows">
+        <div class="quick-grid">
           {QUICK_PICKS.map((pick) => {
             const merchant = data.merchants.find(
               (m) => m.name.toLowerCase() === pick.query.toLowerCase()
@@ -506,37 +540,37 @@ export function HomeView({
               <button
                 key={pick.label}
                 type="button"
-                class="quick-row"
+                class="quick-tile"
                 onClick={() => onSelectQuick(pick)}
               >
-                <span
-                  class="quick-row__avatar"
-                  style={
-                    winAccent
-                      ? {
-                          background: `color-mix(in srgb, ${winAccent} 16%, var(--surface))`,
-                          borderColor: `color-mix(in srgb, ${winAccent} 34%, var(--hairline))`,
-                          color: `color-mix(in srgb, ${winAccent} 44%, var(--text))`,
-                        }
-                      : undefined
-                  }
-                >
-                  <CategoryIcon icon={pick.icon} size={18} />
-                </span>
-                <span class="quick-row__label">{pick.label}</span>
-                {win && (
-                  <span class="quick-row__win">
-                    <i
-                      class="winner-dot"
-                      style={{ background: getCardAccent(win.card) }}
-                      aria-hidden="true"
-                    />
-                    <span class="tabular">
-                      {win.card.short} · {formatRate(win.rate)}
+                <div class="quick-tile__top">
+                  <span
+                    class="quick-row__avatar"
+                    style={
+                      winAccent
+                        ? {
+                            background: `color-mix(in srgb, ${winAccent} 18%, var(--surface))`,
+                            borderColor: `color-mix(in srgb, ${winAccent} 38%, var(--hairline))`,
+                            color: `color-mix(in srgb, ${winAccent} 48%, var(--text))`,
+                          }
+                        : undefined
+                    }
+                  >
+                    <CategoryIcon icon={pick.icon} size={18} />
+                  </span>
+                  {win && (
+                    <span class="quick-tile__rate tabular" style={{ color: winAccent ?? 'var(--ok-text)' }}>
+                      {formatRate(win.rate)}
                     </span>
+                  )}
+                </div>
+                <span class="quick-tile__label">{pick.label}</span>
+                {win && (
+                  <span class="quick-tile__card">
+                    <i class="winner-dot" style={{ background: getCardAccent(win.card) }} aria-hidden="true" />
+                    <span>{win.card.short}</span>
                   </span>
                 )}
-                <ChevronRightIcon size={16} class="quick-row__chevron" />
               </button>
             );
           })}
@@ -575,7 +609,7 @@ export function HomeView({
                     card={card}
                     size="carousel"
                     last4={uCard?.last4}
-                    privacyMode={privacyMode}
+                    privacyMode={false}
                   />
                 </button>
               );
